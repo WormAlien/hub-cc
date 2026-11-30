@@ -361,6 +361,89 @@ console.log('\n9c. saveOwn: импорт дописывает, замена за
     for (const k of KEYS) { if (savedEnv[k] === undefined) delete process.env[k]; else process.env[k] = savedEnv[k]; }
 }
 
+// ── 9d. Чистая установка: конфига пула ещё нет ──
+//
+// 🔴 Живой случай 30.11.2026 (второй пользователь): `routing/proxy-pool.json` лежит в
+// .gitignore, потому что внутри креды. На свежей установке файла нет вовсе, и первое же
+// «добавить свои прокси» падало `ENOENT ... proxy-pool.json`. Вкладка при этом рисовалась:
+// `state()` читает конфиг через existsSync и на отсутствующем отдаёт пустой пул. Отсюда
+// «вкладка живая, но сохранить нельзя». Сохранение обязано САМО создать конфиг.
+console.log('\n9d. saveOwn на установке без конфига создаёт его, а не падает ENOENT');
+{
+    const KEYS = ['PROXY_POOL_OWN', 'PROXY_POOL_OWN_FILE', 'PROXY_POOL_OWN_FIRST', 'PROXY_POOL_FILE',
+        'PROXY_POOL_LIST', 'PROXY_POOL_HOSTS', 'PROXY_POOL_SOURCE', 'PROXY_POOL_ENABLED', 'PROXY_POOL_PREFLIGHT_TTL'];
+    const savedEnv = {};
+    for (const k of KEYS) { savedEnv[k] = process.env[k]; delete process.env[k]; }
+
+    const TMP2 = fs.mkdtempSync(path.join(os.tmpdir(), 'own-first-run-'));
+    fs.mkdirSync(path.join(TMP2, 'lib'));
+    for (const f of ['proxy-pool.js', 'proxy-admin.js']) {
+        fs.copyFileSync(path.join(ROOT, 'routing', 'lib', f), path.join(TMP2, 'lib', f));
+    }
+    const CFG = path.join(TMP2, 'proxy-pool.json');
+    check(!fs.existsSync(CFG), 'фикстура: конфига пула нет, как на свежей установке');
+    // Папка `lib` есть, а `proxy-pool.json` рядом с ней - нет. Модуль читает именно
+    // `__dirname/../proxy-pool.json`, то есть TMP2/proxy-pool.json.
+
+    let out;
+    try { out = require(path.join(TMP2, 'lib', 'proxy-admin.js')).saveOwn('socks5://10.0.0.9:1080'); }
+    catch (e) { out = { ok: false, error: e.message }; }
+    check(out.ok === true, `сохранение на пустой установке прошло (${out.ok ? 'ok' : out.error})`);
+    check(fs.existsSync(CFG), 'конфиг создан самим сохранением');
+    const doc = fs.existsSync(CFG) ? JSON.parse(fs.readFileSync(CFG, 'utf8')) : {};
+    check(Array.isArray(doc.ownList) && doc.ownList.length === 1, 'вставленная строка легла в ownList');
+    check(doc.enabled === true, 'первая запись включает пул - так задумано');
+
+    try { fs.rmSync(TMP2, { recursive: true, force: true }); } catch { /* песочница */ }
+    for (const k of KEYS) { if (savedEnv[k] === undefined) delete process.env[k]; else process.env[k] = savedEnv[k]; }
+}
+
+
+// ── 9e. Один шлюз, две сессии: две строки, а не одна ──
+//
+// 🔴 Живой случай 30.11.2026: владелец вставил две строки провайдера, который выдаёт
+// выход по ИМЕНИ пользователя на общем адресе (`...-session-A` и `...-session-B` на
+// одном host:port). В таблице появилась ОДНА строка: id строился только из host:port,
+// и вторая строка молча схлопывалась с первой - вместе с её выходами и ёмкостью.
+// Для ротации это два РАЗНЫХ адреса, поэтому id обязан различать креды, но наружу
+// (label/id в UI и логах) логин с паролем по-прежнему не уходят - только короткий тег.
+console.log('\n9e. два выхода одного шлюза не схлопываются в один прокси');
+{
+    const A = 'socks5://ipxi58rzow-country-DE-time-120-session-aaaa:wR8smWwA3N4Axxxx@proxy.noshadow.pro:9696';
+    const B = 'socks5://fjsf1qqlo5-country-DE-time-120-session-bbbb:s6FGIR4YLCyQxxxx@proxy.noshadow.pro:9696';
+    const two = PROXY.parseList([A, B], 'socks5');
+    check(two.proxies.length === 2, `две разные сессии на одном host:port - две строки (${two.proxies.length})`);
+    check(two.proxies[0].id !== two.proxies[1].id, 'у строк разные id - иначе пул их снова схлопнет');
+    const reversed = PROXY.parseList([B, A], 'socks5');
+    check(JSON.stringify(reversed.proxies.map(p => p.id).sort()) === JSON.stringify(two.proxies.map(p => p.id).sort()),
+        'id не зависят от порядка строк');
+    const dup = PROXY.parseList([A, A], 'socks5');
+    check(dup.proxies.length === 1, 'дословный повтор той же строки по-прежнему один');
+    const plain = PROXY.parseList(['socks5://10.0.0.1:1080', 'socks5://10.0.0.1:1080'], 'socks5');
+    check(plain.proxies.length === 1 && plain.proxies[0].id === 'socks5://10.0.0.1:1080',
+        'адрес без кредов держит прежний id - старые привязки не осиротеют');
+    const leak = JSON.stringify(two.proxies.map(p => [p.id, p.label]));
+    check(!/wR8sm|s6FGI|ipxi58|fjsf1q/.test(leak), 'логин и пароль в id/label не утекают');
+}
+{
+    const KEYS = ['PROXY_POOL_OWN', 'PROXY_POOL_OWN_FILE', 'PROXY_POOL_OWN_FIRST', 'PROXY_POOL_FILE',
+        'PROXY_POOL_LIST', 'PROXY_POOL_HOSTS', 'PROXY_POOL_SOURCE', 'PROXY_POOL_ENABLED', 'PROXY_POOL_PREFLIGHT_TTL'];
+    const savedEnv = {};
+    for (const k of KEYS) { savedEnv[k] = process.env[k]; delete process.env[k]; }
+    const TMP3 = fs.mkdtempSync(path.join(os.tmpdir(), 'own-two-sessions-'));
+    fs.mkdirSync(path.join(TMP3, 'lib'));
+    for (const f of ['proxy-pool.js', 'proxy-admin.js']) {
+        fs.copyFileSync(path.join(ROOT, 'routing', 'lib', f), path.join(TMP3, 'lib', f));
+    }
+    const A = 'socks5://ipxi58rzow-country-DE-time-120-session-aaaa:wR8smWwA3N4Axxxx@proxy.noshadow.pro:9696';
+    const B = 'socks5://fjsf1qqlo5-country-DE-time-120-session-bbbb:s6FGIR4YLCyQxxxx@proxy.noshadow.pro:9696';
+    const out = require(path.join(TMP3, 'lib', 'proxy-admin.js')).saveOwn(`${A}\n${B}`);
+    check(out.ok === true && out.saved === 2, `сохранение двух сессий даёт два прокси в пуле (saved=${out.saved})`);
+    check(out.proxies.length === 2 && out.proxies[0] !== out.proxies[1], 'в ответе вкладке две разные строки');
+    try { fs.rmSync(TMP3, { recursive: true, force: true }); } catch { /* песочница */ }
+    for (const k of KEYS) { if (savedEnv[k] === undefined) delete process.env[k]; else process.env[k] = savedEnv[k]; }
+}
+
 
 // ── 10. хост вне пула не ребалансируется ──
 //

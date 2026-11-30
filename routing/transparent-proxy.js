@@ -38669,12 +38669,7 @@ const MONEY_GW = {
     ax: { tag: 'apinex',     label: 'APINEX',     host: 'api.apinex.bond',     keyFile: AX_ACTIVE_KEY_FILE, load: axLoad, save: axSave, balanceFn: axBalance, applyFn: axApplyBalance },
     kv: { tag: 'kvotum',     label: 'KVOTUM',     host: 'myapi.buzz',     keyFile: KV_ACTIVE_KEY_FILE, load: kvLoad, save: kvSave, balanceFn: kvBalance, applyFn: kvApplyBalance },
     tr: { tag: 'threerouter',     label: 'ThreeRouter',     host: 'api.threerouter.com',     keyFile: TR_ACTIVE_KEY_FILE, load: trLoad, save: trSave, balanceFn: trBalance, applyFn: trApplyBalance },
-    // 🎯 Premier: `quotaMode` вместо прежнего `noAuto` (25.10). Денег у площадки нет вовсе -
-    // Free-план тарифицируется дневной квотой сообщений, - и пока стоял `noAuto`, ротация не
-    // работала совсем: keepalive ловил `429 Сообщения на сегодня закончились`, просил
-    // подмену, а дашборд отвечал «денежная авторотация отключена», и отказ уезжал клиенту
-    // при шести живых аккаунтах в пуле. Теперь у Premier своя единица: остаток сообщений
-    // берётся из `quota.remaining`, планка 1 сообщение, живой чек - прежний `pmBalance`.
+    // Premier ротируется по дневной квоте, а не по предоплате в долларах.
     pm: { tag: 'premier',     label: 'Premier',     host: 'eide.pro',     keyFile: PM_ACTIVE_KEY_FILE, load: pmLoad, save: pmSave, balanceFn: pmBalance, applyFn: pmApplyBalance, quotaMode: true },
     vn: { tag: 'vani',     label: 'Vani',     host: 'api.vani.ai',     keyFile: VN_ACTIVE_KEY_FILE, load: vnLoad, save: vnSave, balanceFn: vnBalance, applyFn: vnApplyBalance },
     dc: { tag: 'dacall',     label: 'dacall.AI',     host: 'api-ru.dacall.ai',     keyFile: DC_ACTIVE_KEY_FILE, load: dcLoad, save: dcSave, balanceFn: dcBalance, applyFn: dcApplyBalance },
@@ -38800,7 +38795,7 @@ function moneyKeyUsable(p, key) {
     const validator = p === 'ak' ? akIsRealKey : p === 'rm' ? rmIsRealKey : isRealKey;
     return validator(key);
 }
-// ── Ёмкость аккаунта: доллары или сообщения (2026-10-25) ─────────────────────
+// ── Ёмкость аккаунта: доллары или доля дневной квоты ────────────────────────
 // У денежных шлюзов кандидата отбирает баланс, у Premier денег нет вовсе: Free-план
 // тарифицируется дневной квотой сообщений, и «кончилось» там выглядит как `429 Сообщения
 // на сегодня закончились`. Пока Premier стоял с `noAuto`, ротация у него не работала
@@ -38811,20 +38806,27 @@ function moneyKeyUsable(p, key) {
 function moneyLeft(s, p) {
     if (MONEY_GW[p] && MONEY_GW[p].quotaMode) {
         const q = s && s.quota;
-        return q && Number.isFinite(q.remaining) ? q.remaining : null;
+        if (!q || q.unlimited) return null;
+        if (q.unit === 'percent') return Number.isFinite(q.remainingPct) ? q.remainingPct : null;
+        if (q.unit === 'messages' && Number.isFinite(q.remaining)) return q.limit > 0 ? q.remaining / q.limit * 100 : 0;
+        return null;
     }
     return typeof (s && s.balance) === 'number' ? s.balance : null;
 }
-// Планка годности. У денежных - доллары: шлюз просит предоплату под запрос (`need`), и
-// аккаунт дешевле неё умрёт на первом же запросе. У Premier предоплаты нет, цена запроса -
-// одно сообщение, поэтому планка ровно 1.
+// У денежных шлюзов порог задаётся предоплатой. Для Premier нужен ненулевой остаток:
+// дробный процент не равен дробному сообщению.
 function moneyBar(p, need) {
-    return MONEY_GW[p] && MONEY_GW[p].quotaMode ? 1 : Math.max(moneyMinBal(p), Number(need) || 0);
+    return MONEY_GW[p] && MONEY_GW[p].quotaMode ? 0 : Math.max(moneyMinBal(p), Number(need) || 0);
 }
-// Подпись цифры для логов и журнала подмен: `$77.16` или `46 сообщений`.
+function moneyCanAfford(s, p, need) {
+    const left = moneyLeft(s, p);
+    if (left === null) return false;
+    return MONEY_GW[p]?.quotaMode ? left > 0 : left >= moneyBar(p, need);
+}
+// Подпись цифры для логов и журнала подмен: `$77.16` или `46%`.
 function moneyFmt(v, p) {
     if (v === null || v === undefined) return '—';
-    return MONEY_GW[p] && MONEY_GW[p].quotaMode ? `${v} сообщений` : `$${Number(v).toFixed(2)}`;
+    return MONEY_GW[p] && MONEY_GW[p].quotaMode ? `${+Number(v).toFixed(2)}%` : `$${Number(v).toFixed(2)}`;
 }
 function moneyUsable(s, p) {
     return !!s && moneyKeyUsable(p, s.api_key) && moneyLeft(s, p) !== null
@@ -38844,10 +38846,9 @@ function moneyUsable(s, p) {
 // человека. Кеш трёх самых вероятных кандидатов и так обновляется живым чеком; если после
 // этого не годится никто, честный ответ — `pool-dry`, чтобы владелец увидел «пополни».
 function moneyRank(list, need, p) {
-    const bar = moneyBar(p, need);
     // Сортировка по остатку: у денежных это «самый маленький достаточный», у Premier -
     // «кто вот-вот кончится, тот и тратится первым» (тот же смысл: жирные в резерве).
-    return list.filter(s => moneyLeft(s, p) >= bar).sort((a, b) => moneyLeft(a, p) - moneyLeft(b, p));
+    return list.filter(s => moneyCanAfford(s, p, need)).sort((a, b) => moneyLeft(a, p) - moneyLeft(b, p));
 }
 
 // Переключение активного аккаунта = ровно два действия, как в handleGoActivate:
@@ -38893,8 +38894,11 @@ async function moneyRotate(p, opts = {}) {
                 // «сколько осталось» в тексте ошибки он не называет. Значит остаток 0
                 // до следующего живого чека: без этого аккаунт вернулся бы в кандидаты
                 // со старой цифрой и ротация ходила бы по кругу.
-                if (from.quota) { from.quota = { ...from.quota, remaining: 0, used: from.quota.limit ?? from.quota.used }; }
-                else from.quota = null;
+                if (from.quota?.unit === 'percent' && !from.quota.unlimited) {
+                    from.quota = { ...from.quota, remainingPct: 0, usedPct: Math.max(100, from.quota.usedPct || 0) };
+                } else if (from.quota?.unit === 'messages') {
+                    from.quota = { ...from.quota, remaining: 0, used: from.quota.limit ?? from.quota.used };
+                } else from.quota = null;
             } else {
             const left = Number(opts.leftUsd);
             // 🔴 Не затираем СВЕЖИЙ ТОЧНЫЙ чек цифрой шлюза.
@@ -38923,7 +38927,7 @@ async function moneyRotate(p, opts = {}) {
         const queue = moneyRank(sessions.filter(s => moneyUsable(s, p) && s.api_key !== cur && s.api_key !== opts.fromKey), need, p);
         if (!queue.length) {
             gw.save(sessions);
-            logLine(`money auto ${p}: замены нет — в пуле ни одного живого аккаунта с ${gw.quotaMode ? 'остатком сообщений' : 'балансом'}`);
+            logLine(`money auto ${p}: замены нет — в пуле ни одного живого аккаунта с ${gw.quotaMode ? 'ненулевой квотой' : 'балансом'}`);
             return { ok: false, error: 'pool-dry' };
         }
         let probes = 0;
@@ -38953,8 +38957,8 @@ async function moneyRotate(p, opts = {}) {
                     gw.applyFn(cand, bal);
                 } catch (e) { logLine(`money auto ${p}: чек ${cand.email || cand.name} не прошёл (${e.message}) — беру по кешу`); }
                 const leftNow = moneyLeft(cand, p);
-                if (!moneyUsable(cand, p) || leftNow < moneyBar(p, need)) {
-                    logLine(`money auto ${p}: ${cand.email || cand.name} на самом деле ${moneyFmt(leftNow, p)}${need ? ` (нужно ${moneyFmt(moneyBar(p, need), p)})` : ''} — следующий`);
+                if (!moneyUsable(cand, p) || !moneyCanAfford(cand, p, need)) {
+                    logLine(`money auto ${p}: ${cand.email || cand.name} на самом деле ${moneyFmt(leftNow, p)}${need && !gw.quotaMode ? ` (нужно ${moneyFmt(moneyBar(p, need), p)})` : ''} — следующий`);
                     continue;
                 }
             }
@@ -38966,14 +38970,14 @@ async function moneyRotate(p, opts = {}) {
                 ts: Date.now(), reason: opts.reason || 'manual',
                 from: from ? (from.email || from.name || '') : '',
                 to: cand.email || cand.name || '', balance: moneyLeft(cand, p),
-                needUsd: need || null,
+                needUsd: gw.quotaMode ? null : (need || null),
             });
             st.recent = st.recent.slice(0, 20);
-            logLine(`money auto ${p}: ${opts.reason || 'manual'} → ${cand.email || cand.name} (${moneyFmt(moneyLeft(cand, p), p)}, ***${cand.api_key.slice(-6)})${need ? `, шлюз просил $${need.toFixed(2)}` : ''}`);
+            logLine(`money auto ${p}: ${opts.reason || 'manual'} → ${cand.email || cand.name} (${moneyFmt(moneyLeft(cand, p), p)}, ***${cand.api_key.slice(-6)})${need && !gw.quotaMode ? `, шлюз просил $${need.toFixed(2)}` : ''}`);
             return { ok: true, email: cand.email || cand.name, mask: '***' + cand.api_key.slice(-6), balance: moneyLeft(cand, p) };
         }
         gw.save(sessions);
-        logLine(`money auto ${p}: проверено ${probes} кандидатов, ни у кого нет ${moneyFmt(moneyBar(p, need), p)}`);
+        logLine(`money auto ${p}: проверено ${probes} кандидатов, ни у кого нет ${gw.quotaMode ? 'ненулевой квоты' : moneyFmt(moneyBar(p, need), p)}`);
         return { ok: false, error: 'pool-dry' };
     })();
     st.rotating = run;
@@ -39019,13 +39023,12 @@ function moneyAutoStatus(p) {
         // Без признака новый фронт в паре со старым бэкендом показывал бы «включено»
         // на шлюзе, где включено не было.
         shared: true,
-        // Единица пула: у Premier остаток считают в сообщениях, а не в долларах, и
-        // складывать их с деньгами нельзя. Фронт по этому полю выбирает подпись.
-        unit: quota ? 'messages' : 'usd',
+        // Проценты относятся к каждому аккаунту, их нельзя складывать в баланс пула.
+        unit: quota ? 'percent' : 'usd',
         lastSwitch: st.lastAt, switches: st.switches, rotating: !!st.rotating,
         active, minBal: moneyBar(p, 0),
-        poolReady: pool.filter(s => moneyLeft(s, p) >= moneyBar(p, 0)).length,
-        poolBalance: quota ? pool.reduce((a, s) => a + Math.max(0, moneyLeft(s, p)), 0) : round2(pool.reduce((a, s) => a + Math.max(0, moneyLeft(s, p)), 0)),
+        poolReady: pool.filter(s => moneyCanAfford(s, p, 0)).length,
+        poolBalance: quota ? null : round2(pool.reduce((a, s) => a + Math.max(0, moneyLeft(s, p)), 0)),
         recent: st.recent,
     };
 }

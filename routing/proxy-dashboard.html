@@ -949,6 +949,11 @@ function randomThemeId() {
         <span class="flex-1">MEDIA</span>
         <span class="text-[10px] font-mono text-faint" id="nav-count-media" title="моделей картинок / видео у выбранного провайдера">—</span>
       </button>
+      <button class="nav-btn group w-full text-left px-3 py-2 rounded-md text-sm flex items-center gap-2.5 text-muted hover:text-ink hover:bg-elevated transition" data-tab="gazai" title="gazai.ai — пул сессий и генерация Nano Banana / gpt-image через локальный шим :20196">
+        <span class="text-base">🍌</span>
+        <span class="flex-1">GAZAI</span>
+        <span class="text-[10px] font-mono text-faint" id="nav-count-gazai" title="аккаунтов в пуле">—</span>
+      </button>
       <button class="nav-btn group w-full text-left px-3 py-2 rounded-md text-sm flex items-center gap-2.5 text-muted hover:text-ink hover:bg-elevated transition" data-tab="grok">
         <span class="text-base">🤖</span>
         <span class="flex-1">SuperGrok</span>
@@ -6086,6 +6091,11 @@ window.finNavCount = async () => {
       <div id="media-root"></div>
     </div>
 
+    <!-- GAZAI: скелет пустой, всю разметку строит /vendor/gazai-tab.js -->
+    <div data-tab-content="gazai" id="tab-gazai">
+      <div id="gazai-root"></div>
+    </div>
+
     <!-- ═════════ TAB: GROK ═════════ -->
     <div data-tab-content="grok">
       <div class="px-6 py-8 space-y-4">
@@ -8437,7 +8447,7 @@ window.finNavCount = async () => {
             <h1 class="text-2xl font-semibold tracking-tight flex items-center gap-2.5">
               <span class="text-amber">🅿️</span> <a href="https://eide.pro/developers" target="_blank" rel="noopener" title="Кабинет Premier API" class="text-ink underline underline-offset-4 hover:text-amber">Premier</a>
             </h1>
-            <p class="text-sm text-muted mt-1">50 сообщений в день на Free · общий лимит API и чата · GitHub-вход · <code class="font-mono text-xs">:20189</code></p>
+            <p class="text-sm text-muted mt-1">Общий дневной лимит API и чата · GitHub-вход · <code class="font-mono text-xs">:20189</code></p>
             <p class="text-xs text-muted mt-1">Claude в каталоге текущего ключа нет. Названия тиров ниже выбирают модели Premier; успешная генерация ещё не проверена.</p>
           </div>
         </header>
@@ -24249,12 +24259,19 @@ async function trSaveModelMap() {
 }
 function pmQuotaFresh(q, now = Date.now()) {
   const at = Date.parse(q && q.checkedAt), reset = Date.parse(q && q.resetAt);
-  return !!(q && q.unit === 'messages' && Number.isFinite(at) && now >= at - 60000
+  return !!(q && (q.unit === 'messages' || q.unit === 'percent') && Number.isFinite(at) && now >= at - 60000
     && now - at < 300000 && (!Number.isFinite(reset) || now < reset));
+}
+function pmQuotaRemainingPct(q) {
+  return q.unit === 'percent' ? q.remainingPct : (q.limit > 0 ? q.remaining / q.limit * 100 : 0);
+}
+function pmQuotaLabel(q) {
+  if (q.unlimited) return 'Без лимита';
+  return q.unit === 'percent' ? `${q.remainingPct}%` : `${q.remaining} / ${q.limit} сообщений`;
 }
 function pmQuotaCompare(a, b, mode) {
   const value = s => !s.quotaError && pmQuotaFresh(s.quota)
-    ? (s.quota.unlimited ? Infinity : s.quota.remaining) : null;
+    ? (s.quota.unlimited ? Infinity : pmQuotaRemainingPct(s.quota)) : null;
   const av = value(a), bv = value(b);
   if (av === bv) return 0;
   if (av == null) return 1;
@@ -24262,7 +24279,7 @@ function pmQuotaCompare(a, b, mode) {
   return mode === 'bal-asc' ? av - bv : bv - av;
 }
 function pmPoolStats(sessions) {
-  const st = { total: 0, live: 0, dead: 0, unknown: 0, known: 0, unlimited: 0, remaining: 0, limit: 0, remPct: null };
+  const st = { total: 0, live: 0, dead: 0, unknown: 0, known: 0, unlimited: 0, remaining: 0, limit: 0, remPct: null, percentMode: false };
   const accounts = new Map();
   for (const s of sessions || []) {
     st.total++;
@@ -24275,27 +24292,32 @@ function pmPoolStats(sessions) {
     const prev = accounts.get(key);
     if (!prev || Date.parse(q.checkedAt) > Date.parse(prev.checkedAt)) accounts.set(key, q);
   }
+  let leftPct = 0;
   for (const q of accounts.values()) {
     st.known++;
-    if (q.unlimited) st.unlimited++;
-    else { st.remaining += q.remaining; st.limit += q.limit; }
+    if (q.unit === 'percent') st.percentMode = true;
+    if (q.unlimited) { st.unlimited++; continue; }
+    leftPct += pmQuotaRemainingPct(q);
+    if (q.unit === 'messages') { st.remaining += q.remaining; st.limit += q.limit; }
   }
-  if (st.limit > 0) st.remPct = Math.round(st.remaining / st.limit * 100);
-  else if (st.known > st.unlimited) st.remPct = 0;
+  const limited = st.known - st.unlimited;
+  if (limited) st.remPct = st.percentMode ? leftPct / limited : (st.limit > 0 ? Math.round(st.remaining / st.limit * 100) : 0);
   return st;
 }
 function renderPmGauge() {
   const st = pmPoolStats(state.premier), box = $('pm-energy');
+  const title = 'Premier · дневная квота';
   const summary = `${st.total} ключей · ${st.known} аккаунтов с квотой · ${st.unknown} без данных`;
   if (st.remPct === null) {
-    box.innerHTML = `<h2 class="text-sm font-semibold">Premier · сообщения сегодня</h2><p class="text-ink mt-2">${st.unlimited ? 'Без лимита: ' + st.unlimited + ' аккаунтов' : 'Остаток неизвестен'}</p><p class="text-xs text-muted mt-2">${summary}. Войди в браузере аккаунта и нажми «Квоты всех».</p>`;
+    box.innerHTML = `<h2 class="text-sm font-semibold">${title}</h2><p class="text-ink mt-2">${st.unlimited ? 'Без лимита: ' + st.unlimited + ' аккаунтов' : 'Остаток неизвестен'}</p><p class="text-xs text-muted mt-2">${summary}.</p>`;
     delete box.dataset.egSig;
     return;
   }
+  const left = st.percentMode ? `В среднем осталось ${+st.remPct.toFixed(2)}%` : `Осталось ${st.remaining} / ${st.limit} сообщений`;
   renderEnergyGauge(box, {
-    title: 'Premier · сообщения сегодня', pct: st.remPct, color: 'sky',
-    sub: `<span class="text-ink font-semibold">Осталось ${st.remaining} / ${st.limit} сообщений</span><span>${summary}</span>${st.unlimited ? `<span>без лимита: ${st.unlimited}</span>` : ''}`,
-    note: 'Общий лимит API и чата. Запрос списывает вес модели; один запрос не всегда равен одному сообщению. Без автоматической смены аккаунта по дневному лимиту.',
+    title, pct: st.remPct, color: 'sky',
+    sub: `<span class="text-ink font-semibold">${left}</span><span>${summary}</span>${st.unlimited ? `<span>без лимита: ${st.unlimited}</span>` : ''}`,
+    note: st.percentMode ? 'Среднее по аккаунтам с известной квотой и лимитом.' : '',
   });
 }
 
@@ -24454,7 +24476,7 @@ function renderPm() {
       { label: 'Аккаунт', sort: 'email' },
       { label: 'API Key' },
       { label: 'Статус', align: 'center', w: 'w-16', sort: 'status' },
-      { label: 'Сообщения', align: 'center', w: 'w-40', sort: 'bal-desc' },
+      { label: 'Квота', align: 'center', w: 'w-40', sort: 'bal-desc' },
       { label: 'GitHub', align: 'center', w: 'w-28' },
       { label: 'Добавлен', align: 'center', w: 'w-24', sort: 'date-desc' },
       { label: 'Actions', align: 'right' },
@@ -24469,19 +24491,19 @@ function pmBalanceCell(s, kJ) {
   if (!isRealKey(s.api_key)) return '<span class="text-xs text-muted">нужен ключ</span>';
   if (s.status === 'dead') return '<span class="text-xs text-muted">🔴 ключ отозван</span>';
   const q = s.quota;
-  const check = `<button onclick='pmCheckBalance(${kJ})' title="Обновить серверную квоту сообщений" aria-label="Обновить квоту" class="px-2 py-1 text-muted hover:text-ink">↻</button>`;
+  const check = `<button onclick='pmCheckBalance(${kJ})' title="Обновить дневную квоту" aria-label="Обновить квоту" class="px-2 py-1 text-muted hover:text-ink">↻</button>`;
   const stamp = q && q.checkedAt ? new Date(q.checkedAt).toLocaleString('ru-RU') : '';
   if (s.quotaError || !pmQuotaFresh(q)) {
     const detail = s.quotaError || (q ? 'Данные устарели, обнови квоту' : 'Войди в браузере аккаунта');
     const unproven = /владелец/.test(s.quotaError || '');
-    const unknownLabel = unproven ? 'ключ не подтверждён' : (q ? '⚠ данные устарели' : 'остаток неизвестен');
+    const unknownLabel = s.authRequired ? 'нужен вход' : unproven ? 'ключ не подтверждён' : (q ? '⚠ данные устарели' : 'остаток неизвестен');
     return `<span class="inline-flex items-center text-xs text-muted" title="${esc(detail + (stamp ? ' · Проверено: ' + stamp : ''))}">${unknownLabel}${check}</span>`;
   }
   const reset = q.resetAt ? 'Сброс: ' + new Date(q.resetAt).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' }) + ' МСК' : 'Время сброса не сообщено';
-  const label = q.unlimited ? 'Без лимита' : `${q.remaining} / ${q.limit} сообщений`;
-  const pct = q.limit > 0 ? Math.max(0, Math.min(100, q.remaining / q.limit * 100)) : 0;
-  const bar = q.unlimited ? '' : `<div role="meter" aria-label="Осталось сообщений сегодня" aria-valuemin="0" aria-valuemax="${q.limit}" aria-valuenow="${q.remaining}" class="w-full h-1.5 rounded bg-elevated overflow-hidden"><div class="h-full bg-sky rounded" style="width:${pct}%"></div></div>`;
-  return `<span class="inline-flex items-center gap-1 text-xs text-ink" title="${esc(reset + ' · Проверено: ' + stamp)}"><span class="flex flex-col gap-1 text-left"><span>${q.remaining === 0 && !q.unlimited ? '🪫 ' : ''}${label}</span>${bar}<span class="text-[10px] text-muted">сегодня</span></span>${check}</span>`;
+  const label = esc(pmQuotaLabel(q));
+  const pct = Math.max(0, Math.min(100, pmQuotaRemainingPct(q)));
+  const bar = q.unlimited ? '' : `<div role="meter" aria-label="Остаток дневной квоты" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-valuetext="${label}" class="w-full h-1.5 rounded bg-elevated overflow-hidden"><div class="h-full bg-sky rounded" style="width:${pct}%"></div></div>`;
+  return `<span class="inline-flex items-center gap-1 text-xs text-ink" title="${esc(reset + ' · Проверено: ' + stamp)}"><span class="flex flex-col gap-1 text-left"><span>${pct === 0 && !q.unlimited ? '🪫 ' : ''}${label}</span>${bar}<span class="text-[10px] text-muted">сегодня</span></span>${check}</span>`;
 }
 
 // Реф-ссылка на вкладке Premier. Код аккаунта = его user.id на Premier; известен
@@ -24776,12 +24798,12 @@ async function pmPing(api_key) {
 
 async function pmCheckBalance(api_key) {
   try {
-    toast('↻ читаю квоту сообщений…', 'info', 2000);
+    toast('↻ читаю дневную квоту…', 'info', 2000);
     const res = await fetch('/__switch/api/pm/balance?api_key=' + encodeURIComponent(api_key));
     const data = await res.json();
     if (!res.ok) throw new Error(data.error);
     await loadPmSessionsLight();
-    toast(data.quota ? (data.quota.unlimited ? 'Без лимита' : `Осталось ${data.quota.remaining} / ${data.quota.limit} сообщений сегодня`)
+    toast(data.quota ? (data.quota.unlimited ? 'Без лимита' : `Осталось ${pmQuotaLabel(data.quota)} сегодня`)
       : (data.error || 'Квота неизвестна'), data.quota ? 'success' : 'warn', 5000);
   } catch (e) { toast('квота: ' + e.message, 'error'); }
 }
@@ -39877,20 +39899,16 @@ function paintSideAuto() {
     // А вот ЦИФРЫ пула — только свои: чужие соврали бы про этот шлюз.
     lbl.textContent = `авторотация · rotate ${st && Number.isFinite(st.switches) ? st.switches : 0}`;
     const ready = st && typeof st.poolReady === 'number' ? st.poolReady : null;
-    // Единица пула приходит с бэкенда (`unit`): у Premier это сообщения, у остальных доллары.
-    // Считать их одной подписью нельзя - «$46.00 в пуле» на квоте сообщений врёт в разы.
-    const quotaUnit = !!(st && st.unit === 'messages') || !!mp.quotaUnit;
-    const poolTail = st && st.poolBalance != null
-      ? (quotaUnit ? ` (${st.poolBalance} сообщений в пуле)` : ` (${mp.sym || '$'}${st.poolBalance.toFixed(2)} в пуле)`) : '';
+    const quotaUnit = !!mp.quotaUnit;
+    const poolTail = !quotaUnit && st && st.poolBalance != null ? ` (${mp.sym || '$'}${st.poolBalance.toFixed(2)} в пуле)` : '';
     title = `${mp.label}: авторотация аккаунтов внутри этого шлюза.\n`
       + (quotaUnit
-        ? `Шлюз отказал «сообщения на сегодня закончились» → прокси уходит на следующий аккаунт пула и повторяет запрос, `
+        ? `Шлюз отказал по дневному лимиту → прокси уходит на следующий аккаунт пула и повторяет запрос, `
         : `Шлюз отказал «нет баланса» или ключ мёртв → прокси уходит на следующий аккаунт с деньгами и повторяет запрос, `)
       + `Claude Code ошибки не видит.\n`
       + `Тумблер ОДИН на все шлюзы: включил здесь — работает и на AgentRouter, GoRouter, JustWoker, Tabi, XPeach, Premier. Смена провайдера его не выключает.\n`
       + (quotaUnit
-        ? `Порога в долларах нет: цена запроса у Premier — одно сообщение, аккаунт берётся, пока остаток не ноль.\n`
-          + `Кандидат - тот, у кого меньше всего сообщений: доедаем почти пустые аккаунты, полные остаются в резерве.`
+        ? `Порога в долларах нет. Среди аккаунтов с известной ненулевой квотой первым проверяется тот, у кого меньше всего осталось в процентах.`
         : `Порога по балансу нет — реагируем на отказ, а не на цифру в кеше (она обновляется раз в минуту и врёт).\n`
           + `Кандидат — самый маленький баланс, которому хватает: доедаем огрызки, жирные аккаунты остаются в резерве.`)
       + (ready != null ? `\nГодных к подмене сейчас у ${mp.label}: ${ready}${poolTail}.` : '')
@@ -39979,9 +39997,11 @@ function moneyRotateToHistory(prov) {
     const key = `${prov}|${r.ts}|${r.from || ''}|${r.to || ''}`;
     if (_moneyRotateSeen.has(key)) continue;
     _moneyRotateSeen.add(key);
-    const bal = typeof r.balance === 'number' ? ` · ${sym}${r.balance.toFixed(2)}` : '';
+    const bal = typeof r.balance !== 'number' ? '' : mp.quotaUnit
+      ? (st.unit === 'percent' ? ` · ${+r.balance.toFixed(2)}%` : ` · ${r.balance} сообщений`)
+      : ` · ${sym}${r.balance.toFixed(2)}`;
     const why = MONEY_ROTATE_REASON[r.reason] || r.reason || '';
-    const need = r.needUsd ? ` (шлюз требовал ${sym}${r.needUsd})` : '';
+    const need = !mp.quotaUnit && r.needUsd ? ` (шлюз требовал ${sym}${r.needUsd})` : '';
     state.toastLog.push({
       // Штамп — момент САМОЙ подмены, а не импорта: иначе события, случившиеся при
       // закрытой странице, встали бы в историю с временем загрузки и порядок бы соврал.

@@ -204,16 +204,16 @@ test('daily message exhaustion is not a retryable 429', () => {
     assert.equal(sandbox.isTransientBody(429, Buffer.from('{"error":{"message":"Daily message limit reached; it resets at 00:00 Moscow time."}}')), false);
     assert.equal(sandbox.isTransientBody(429, Buffer.from('Too many requests, retry later')), true);
 });
-test('message quota sorting does not depend on dollar balances', () => {
+test('Premier quota sorting compares relative remaining quota, not USD or mixed units', () => {
     const html = source('routing/proxy-dashboard.html');
-    const marker = 'function pmQuotaCompare(';
-    const start = html.indexOf(marker), end = html.indexOf('\n}\n', start) + 2;
-    assert.ok(start >= 0, 'message quota comparator missing');
+    const start = html.indexOf('function pmQuotaRemainingPct('), end = html.indexOf('\nfunction pmPoolStats(', start);
+    assert.ok(start >= 0 && end > start, 'Premier quota comparator missing');
     const box = { pmQuotaFresh: q => !!q };
     vm.createContext(box); vm.runInContext(html.slice(start, end), box);
-    const a = { quota: { remaining: 0 } }, b = { quota: { remaining: 30 } };
-    assert.ok(box.pmQuotaCompare(a, b, 'bal-asc') < 0);
-    assert.ok(box.pmQuotaCompare(a, b, 'bal-desc') > 0);
+    const a = { quota: { unit: 'messages', remaining: 20, limit: 50 } };
+    const b = { quota: { unit: 'percent', remainingPct: 30 } };
+    assert.ok(box.pmQuotaCompare(a, b, 'bal-asc') > 0);
+    assert.ok(box.pmQuotaCompare(a, b, 'bal-desc') < 0);
     assert.ok(box.pmQuotaCompare({}, b, 'bal-asc') > 0);
 });
 test('gateway generator anchors message billing to the right registry', () => {
@@ -265,6 +265,46 @@ if (session) testAsync('session import scopes cookies and localStorage to their 
     assert.deepEqual(run('https://ide.kgpix.bond'), {});
 });
 if (api) {
+    testAsync('live Premier percentage quota is checked and stored for its own key', async () => {
+        const key = 'prm_' + 'p'.repeat(43);
+        const now = Date.parse('2026-11-29T19:40:00Z');
+        const reset = Date.parse('2026-11-29T21:00:00Z');
+        const cabinet = {
+            user: { email: 'owner@example.com' }, plan: { name: 'Free' },
+            usage: { pct: 28.125, left: 71.875, state: 'ok', unlimited: false, resets_at: reset },
+            keys: [{ id: 'k1', hint: api.maskKey(key) }],
+        };
+        const result = await api.fetchQuota('premier_session=fixture', {
+            now, apiKey: key, fetchImpl: async () => Response.json(cabinet),
+        });
+        assert.ok(result.quota, result.error);
+        const row = { api_key: key, status: 'live', quotaError: 'old failure', authRequired: true };
+        api.applyResult(row, result, now);
+        assert.deepEqual(row.quota, {
+            unit: 'percent', accountId: 'email:owner@example.com', plan: 'Free',
+            usedPct: 28.125, remainingPct: 71.875, unlimited: false,
+            resetAt: '2026-11-29T21:00:00.000Z', checkedAt: '2026-11-29T19:40:00.000Z',
+        });
+        assert.equal(row.quotaError, undefined);
+        assert.equal(row.authRequired, false);
+        assert.equal(row.balanceSource, 'percent');
+        assert.equal(api.bindingMatches(row.quotaBinding, key, row.quota), true);
+        assert.equal(api.quotaFresh(row.quota, now), true);
+        assert.equal(api.quotaFresh(row.quota, reset), false);
+    });
+    test('percentage quotas preserve zero, overrun and explicit unlimited separately', () => {
+        const user = { email: 'owner@example.com' };
+        const empty = api.normalizeState({ user, usage: { pct: 103.25, left: 0, unlimited: false } });
+        assert.equal(empty?.remainingPct, 0);
+        assert.equal(empty.usedPct, 103.25);
+        assert.equal(empty.unlimited, false);
+        const unlimited = api.normalizeState({ user, usage: { unlimited: true } });
+        assert.equal(unlimited?.unlimited, true);
+        assert.equal(unlimited.remainingPct, null);
+        assert.equal(api.normalizeState({ user, usage: { pct: 30, left: '70', unlimited: false } }), null);
+        assert.equal(api.normalizeState({ user, usage: { pct: 30, left: 101, unlimited: false } }), null);
+        assert.equal(api.normalizeState({ user, usage: { pct: 30, unlimited: false } }), null);
+    });
     testAsync('quota probe prefers the canonical domain and keeps the former one as fallback', async () => {
     const key = 'prm_' + 'z'.repeat(43);
     const seen = [];

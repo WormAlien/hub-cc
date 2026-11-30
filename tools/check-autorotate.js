@@ -116,6 +116,7 @@ const parts = [
     // (та же ловушка, что была с `moneyKeyUsable` 17.09).
     cutFn(src, 'function moneyLeft('),
     cutFn(src, 'function moneyBar('),
+    cutFn(src, 'function moneyCanAfford('),
     cutFn(src, 'function moneyFmt('),
     cutFn(src, 'function moneyUsable('),
     cutFn(src, 'function moneyRank('),
@@ -211,8 +212,8 @@ function makeWorld(opts = {}) {
                 balanceFn: async (target) => {
                     world.probes.push(target.email);
                     const live = (opts.liveQuota || {})[target.email];
-                    const remaining = live === undefined ? (target.quota && target.quota.remaining) : live;
-                    return { quota: { unit: 'messages', remaining, limit: 50, used: 50 - remaining, resetAt: null }, status: 'live' };
+                    const quota = live === undefined ? target.quota : { ...target.quota, remaining: live, used: target.quota.limit - live };
+                    return { quota, status: 'live' };
                 },
                 applyFn: (target, bal) => {
                     if (bal.quota) target.quota = bal.quota;
@@ -943,6 +944,23 @@ async function main() {
         await off.api.moneyRotate('pm', { reason: 'manual', fromKey: 'prm_a' });
         check(off.api.moneyState('pm').enabled === false,
             'premier: тумблер остаётся выключенным по умолчанию, ротация не включает его сама');
+    }
+
+    // A fractional percentage is not a fractional message. Compare mixed readings by share.
+    {
+        const q = remainingPct => ({ unit: 'percent', remainingPct, usedPct: 100 - remainingPct });
+        const w = makeWorld({ pmPool: [
+            { name: 'spent', active: true, quota: q(15) },
+            { name: 'empty', quota: q(0) },
+            { name: 'legacy', quota: { unit: 'messages', remaining: 1, limit: 50 } },
+            { name: 'partial', quota: q(0.25) },
+        ] });
+        const r = await w.api.moneyRotate('pm', { reason: 'out-of-balance', fromKey: 'prm_spent' });
+        check(r.ok && w.keyFile['pm.txt'] === 'prm_partial' && w.probes.includes('partial'),
+            'premier: ненулевая дробная квота участвует в выборе и подтверждается чеком');
+        const spent = w.pmPool[0].quota;
+        check(spent.remainingPct === 0 && spent.usedPct === 100 && !('remaining' in spent),
+            'premier: отказ обнуляет процентную квоту без выдуманных сообщений');
     }
 
     // 21. UncensoredLabs (24.11): 402 «Insufficient available credit» обязан ротировать

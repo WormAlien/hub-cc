@@ -1,5 +1,5 @@
 'use strict';
-// Premier has a shared daily message allowance, not a New API money balance.
+// Premier has a shared daily quota, not a New API money balance.
 // Contract: /developers.js -> GET /api/dev/state with the account's site cookie.
 const fs = require('fs');
 const path = require('path');
@@ -65,19 +65,30 @@ function bindingMatches(binding, apiKey, quota) {
 function normalizeState(data, now = Date.now()) {
     const u = data && data.usage;
     const accountId = accountIdentity(data);
-    if (!accountId || !u || !Number.isFinite(u.used) || u.used < 0) return null;
-    if (u.limit !== null && (!Number.isFinite(u.limit) || u.limit < 0)) return null;
-    const reset = typeof u.resets_at === 'number' ? u.resets_at : Date.parse(u.resets_at);
+    if (!accountId || !u || typeof u !== 'object') return null;
+    let amount;
+    if ('pct' in u || 'left' in u || ('unlimited' in u && !('used' in u) && !('limit' in u))) {
+        // The cabinet now publishes percentages, not the absolute number of messages.
+        if (typeof u.unlimited !== 'boolean') return null;
+        if (!u.unlimited && (!Number.isFinite(u.pct) || u.pct < 0
+            || !Number.isFinite(u.left) || u.left < 0 || u.left > 100)) return null;
+        amount = { unit: 'percent', usedPct: u.unlimited ? null : u.pct,
+            remainingPct: u.unlimited ? null : u.left, unlimited: u.unlimited };
+    } else {
+        if (!Number.isFinite(u.used) || u.used < 0) return null;
+        if (u.limit !== null && (!Number.isFinite(u.limit) || u.limit < 0)) return null;
+        amount = { unit: 'messages', used: u.used, limit: u.limit,
+            remaining: u.limit === null ? null : Math.max(0, u.limit - u.used), unlimited: u.limit === null };
+    }
+    const reset = new Date(typeof u.resets_at === 'number' ? u.resets_at : Date.parse(u.resets_at));
     return {
-        unit: 'messages', accountId, plan: data.plan && data.plan.name || null,
-        used: u.used, limit: u.limit, remaining: u.limit === null ? null : Math.max(0, u.limit - u.used),
-        unlimited: u.limit === null,
-        resetAt: Number.isFinite(reset) && reset > 0 ? new Date(reset).toISOString() : null,
+        ...amount, accountId, plan: data.plan && data.plan.name || null,
+        resetAt: reset.getTime() > 0 ? reset.toISOString() : null,
         checkedAt: new Date(now).toISOString(),
     };
 }
 function quotaFresh(q, now = Date.now(), ttl = FRESH_MS) {
-    if (!q || q.unit !== 'messages') return false;
+    if (!q || (q.unit !== 'messages' && q.unit !== 'percent')) return false;
     const checked = Date.parse(q.checkedAt), reset = Date.parse(q.resetAt);
     return Number.isFinite(checked) && now >= checked - 60_000 && now - checked < ttl
         && (!Number.isFinite(reset) || now < reset);
@@ -86,7 +97,6 @@ function applyResult(target, result, now = Date.now()) {
     if (!target || !result) return;
     // Never let copied money fields feed financial totals or USD rotation thresholds.
     for (const key of ['balance', 'balanceLocal', 'granted', 'spent', 'grantManual', 'bonus', 'referral']) delete target[key];
-    target.balanceSource = 'messages';
     target.quotaCheckedAt = new Date(now).toISOString();
     if (result.unverified) {
         // Owner of the reading is not proven: keep the key, drop the number.
@@ -95,6 +105,7 @@ function applyResult(target, result, now = Date.now()) {
         target.quota = result.quota;
         if (result.binding) target.quotaBinding = result.binding;
     }
+    target.balanceSource = target.quota?.unit || 'messages';
     if (result.error) target.quotaError = result.error; else delete target.quotaError;
     target.authRequired = !!result.authRequired;
 }

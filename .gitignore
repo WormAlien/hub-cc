@@ -788,6 +788,8 @@ gemini/src/constants.js
 /_sandbox/a6api-public-contract.json
 /_sandbox/worklog-a6api-api.md
 /_sandbox/worklog-a6api-ui.md
+# Одноразовые патчи и бэкапы разбора (25.11): не исходники, а следы ручной работы.
+/_sandbox/stale-patches/
 /tools/ar-model-probe.js
 /tools/ar-switch-opus55.js
 /vani/_probe_mail.py

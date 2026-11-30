@@ -1,5 +1,5 @@
 {
-  "opus": "gpt-6.1-terra",
-  "sonnet": "gpt-6.1-terra",
-  "haiku": "gpt-6.1-terra"
+  "opus": null,
+  "sonnet": null,
+  "haiku": null
 }

@@ -1,0 +1,101 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const { createPremierModelCatalog } = require('../routing/lib/premier-model-catalog');
+
+function fixture(t, keys = ['active', 'pool']) {
+    let now = 1_000;
+    const replies = new Map(), calls = [], changes = [];
+    const catalog = createPremierModelCatalog({
+        getKeys: () => keys,
+        getPublishedModels: () => ['vendor/exact-model', 'other'],
+        fetchModels: async key => {
+            calls.push(key);
+            const reply = replies.get(key);
+            if (reply instanceof Error) throw reply;
+            return reply;
+        },
+        now: () => now,
+        ttlMs: 200,
+        onChange: () => changes.push(catalog.availability()('vendor/exact-model')),
+    });
+    t.after(() => catalog.close());
+    const answer = (key, ids) => replies.set(key, { ok: true, json: async () => ({ data: ids.map(id => ({ id })) }) });
+    return { catalog, calls, changes, reply: (key, value) => replies.set(key, value), answer, advance: value => { now += value; } };
+}
+
+test('a missing ID requires complete fresh evidence; a successful empty catalog is evidence', async t => {
+    const f = fixture(t);
+    assert.equal(f.catalog.availability()('vendor/exact-model'), 'unknown');
+    f.answer('active', ['other']);
+    f.answer('pool', ['vendor/exact-model']);
+    await f.catalog.refresh();
+    assert.equal(f.catalog.availability()('vendor/exact-model'), 'listed');
+    assert.deepEqual(f.catalog.snapshot().models.map(model => model.id), ['other', 'vendor/exact-model']);
+    f.answer('pool', []);
+    await f.catalog.refresh(true);
+    assert.equal(f.catalog.snapshot().complete, true);
+    assert.equal(f.catalog.availability()('vendor/exact-model'), 'missing');
+    f.answer('active', []);
+    await f.catalog.refresh(true);
+    assert.equal(f.catalog.snapshot().complete, true);
+    assert.deepEqual(f.catalog.snapshot().models, []);
+    assert.equal(f.catalog.availability()('other'), 'missing');
+    f.answer('active', ['vendor/exact-model', 'other']);
+    f.calls.length = 0;
+    await f.catalog.refresh(true);
+    assert.equal(f.catalog.availability()('vendor/exact-model'), 'listed');
+    assert.deepEqual(f.calls, ['active'], 'do not check the pool when the first catalog already confirms all publications');
+    assert.deepEqual(f.changes, ['listed', 'missing', 'missing', 'listed']);
+});
+
+test('HTTP 429, timeout and invalid or paginated successes never mean missing', async t => {
+    const f = fixture(t);
+    f.answer('active', ['other']);
+    f.answer('pool', []);
+    await f.catalog.refresh();
+    assert.equal(f.catalog.availability()('vendor/exact-model'), 'missing');
+    for (const reply of [
+        { ok: false, status: 429 }, new Error('timeout'),
+        { ok: true, json: async () => ({}) },
+        { ok: true, json: async () => ({ data: [], has_more: true }) },
+        { ok: true, json: async () => ({ data: [{ id: 'invalid id' }] }) },
+    ]) {
+        f.reply('pool', reply);
+        await f.catalog.refresh(true);
+        assert.equal(f.catalog.snapshot().complete, false);
+        assert.equal(f.catalog.availability()('vendor/exact-model'), 'unknown');
+        assert.equal(f.catalog.availability()('other'), 'listed');
+    }
+});
+
+test('expired evidence and changed route keys cannot label a model missing', async t => {
+    const keys = ['active'];
+    const f = fixture(t, keys);
+    f.answer('active', []);
+    await f.catalog.refresh();
+    assert.equal(f.catalog.availability()('vendor/exact-model'), 'missing');
+    f.advance(201);
+    assert.equal(f.catalog.availability()('vendor/exact-model'), 'unknown');
+    await f.catalog.refresh();
+    assert.equal(f.catalog.availability()('vendor/exact-model'), 'missing');
+    keys.push('new');
+    assert.equal(f.catalog.availability()('vendor/exact-model'), 'unknown');
+    keys.length = 0;
+    await f.catalog.refresh(true);
+    assert.equal(f.catalog.availability()('vendor/exact-model'), 'unknown');
+    assert.equal(f.catalog.snapshot().complete, false);
+});
+
+test('per-key reads do not confuse one key catalog with another or with pool evidence', async t => {
+    const f = fixture(t);
+    f.answer('active', ['other']);
+    f.answer('pool', ['vendor/exact-model']);
+    assert.deepEqual((await f.catalog.readKey('active')).models.map(model => model.id), ['other']);
+    assert.deepEqual((await f.catalog.readKey('pool')).models.map(model => model.id), ['vendor/exact-model']);
+    assert.equal(f.catalog.availability()('vendor/exact-model'), 'unknown');
+    await f.catalog.refresh();
+    assert.deepEqual(f.calls, ['active', 'pool'], 'the scope reuses fresh per-key evidence');
+    assert.equal(f.catalog.availability()('vendor/exact-model'), 'listed');
+});

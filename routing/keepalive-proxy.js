@@ -3090,22 +3090,21 @@ const server = http.createServer((req, res) => {
           if (status < 200 || status >= 300 || isCompressedBody(hdrs)) {
             // Падение конвертации (400 content-blocked, отказ схемы инструмента) приходит
             // МЕДЛЕННО: AgentRouter отвечает 400 через 16-58 с, а пре-коммит пробелов
-            // срабатывает на 15-й. Тело отказа при этом непустое и разбирается — раньше
-            // мы его выбрасывали и рвали соединение, клиент видел только «upstream failed»
-            // и причину найти было негде. Дописываем объект ошибки в тот же открытый JSON:
-            // пробелы перед значением легальны, клиент читает честный код и message.
+            // срабатывает на 15-й. Статус к этому моменту уже отправлен клиенту.
+            // 🪤 Дописать объект ошибки в открытый JSON нельзя: клиент читает тело ответа
+            // 200 как СООБЩЕНИЕ модели. Живой случай 30.11.2026: «body is JSON but not a
+            // Message», запрос не повторяется, а причина видна только в логе. Поэтому
+            // причина пишется сюда, а клиенту отдаётся обрыв — Claude Code читает его как
+            // сетевую ошибку и ретраит сам (контракт jsonHoldFail выше).
             let upstreamError = null;
             try {
               const parsed = JSON.parse(String(body || '').toString('utf8'));
               if (parsed && parsed.error) upstreamError = parsed;
-            } catch { /* тело не JSON — ниже обрыв, как раньше */ }
-            if (upstreamError && !isCompressedBody(hdrs)) {
-              stopTimer();
-              log(`${req.method} ${reqPath} отказ ${status} дописан в открытый JSON (${jsonDrips} капель): ${String(upstreamError.error.message || upstreamError.error.type || '').slice(0, 160)}`);
-              res.end(body);
-              return;
-            }
-            return jsonHoldFail(`апстрим ответил ${status}${isCompressedBody(hdrs) ? ' сжатым телом' : ''}`);
+            } catch { /* тело не JSON — в обрыв уходит только код статуса */ }
+            const detail = upstreamError
+              ? `: ${String(upstreamError.error.message || upstreamError.error.type || '').slice(0, 160)}`
+              : '';
+            return jsonHoldFail(`апстрим ответил ${status}${isCompressedBody(hdrs) ? ' сжатым телом' : ''}${detail}`);
           }
           stopTimer();
           log(`${req.method} ${reqPath} дописываю тело в открытый JSON (${jsonDrips} капель, ${body.length}Б)`);

@@ -1035,6 +1035,40 @@ async function main() {
             `uncensoredlabs: ушедшему записан остаток из текста отказа (получили ${w.ucPool.find(s => s.email === 'dry').balance})`);
     }
 
+    // 22. Premier (01.12.2026): кабинет сменил счётчик квоты, и вместе с ним сменился
+    //     ТЕКСТ отказа. Живой замер прямым запросом на исчерпанном аккаунте:
+    //     `429 rate_limit_error` «Дневной лимит исчерпан (он общий с чатом)…
+    //     / Daily limit reached; it resets at 00:00 Moscow time.»
+    //     Ни одной фразы из OUT_OF_BALANCE_RE там не было, rotateReason отвечал null,
+    //     и 429 уезжал клиенту: keepalive повторял тот же аккаунт, а пул с 98-100%
+    //     стоял нетронутым. Ловилось как «авторотация не работает после смены счётчика».
+    {
+        const PREMIER_429 = JSON.stringify({
+            type: 'error',
+            error: {
+                type: 'rate_limit_error',
+                message: 'Дневной лимит исчерпан (он общий с чатом). Обновится в 00:00 по Москве '
+                    + '— через 21 ч 48 мин. Увеличить лимит можно на https://eide.pro/chat. '
+                    + '/ Daily limit reached; it resets at 00:00 Moscow time.',
+            },
+        });
+        const rotate = new Function('deps', `
+            ${cutConst(kaSrc, 'OUT_OF_BALANCE_RE')}
+            ${cutConst(kaSrc, 'DEAD_KEY_RE')}
+            ${cutFn(kaSrc, 'function rotateReason(')}
+            return rotateReason;
+        `)({});
+        check(rotate(429, Buffer.from(PREMIER_429)) === 'out-of-balance',
+            'premier: «Дневной лимит исчерпан» на 429 распознан как конец квоты, а не как транзиент');
+        // Обе половины двуязычного текста обязаны работать по отдельности: вендор может
+        // отдать только английскую строку, и тогда русская половина не поможет.
+        check(rotate(429, Buffer.from('{"error":{"message":"Daily limit reached; it resets at 00:00 Moscow time."}}')) === 'out-of-balance',
+            'premier: английская половина «Daily limit reached» тоже распознана');
+        // Защита от расширения regex: лимит НА МОДЕЛЬ по-прежнему не повод менять аккаунт.
+        check(rotate(429, Buffer.from('{"error":{"message":"quota exceeded for this model"}}')) === null,
+            'лимит на модель не считается концом аккаунта — ротация не жжёт пул зря');
+    }
+
     // Итог
     for (const m of ok) console.log(`  ok   ${m}`);
     for (const m of fails) console.log(`  FAIL ${m}`);

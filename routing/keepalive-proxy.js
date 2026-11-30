@@ -2049,7 +2049,13 @@ function isFastFail5xx(status, buf, elapsedMs) {
 // $0.016115400 reserved for input and up to 32000 output tokens». Прежний шаблон требовал
 // сразу `balance|quota|credit` после `insufficient `, слово `available` его рвало, и отказ
 // по деньгам уезжал клиенту как чужая ошибка запроса.
-const OUT_OF_BALANCE_RE = /insufficient (?:account |user |available )?(?:balance|quota|credit)|existing requests are holding enough credit|exceeds your available credit|credit balance is empty|credit balance is empty|pre[- ]?consumed?\s+quota\s+failed|user\s+quota\s+is\s+not\s+enough|余额不足|额度不足|预扣费额度失败|额度已用完|欠费|(?:day|week|month)'?s allowance|need(?:s)? a paid plan|daily message limit|message limit reached|daily free limit(?:\s*\([^)]*\))?\s+is\s+used\s+up|сообщения\s+(?:на сегодня\s+)?закончились|недостаточно\s+средств/i;
+// 🪤 `daily limit reached` / `дневной лимит исчерпан` — новая формулировка Premier (01.12.2026).
+// Кабинет перешёл со «сколько сообщений» на проценты, и вместе с счётчиком сменился ТЕКСТ
+// отказа: «Дневной лимит исчерпан (он общий с чатом)… / Daily limit reached; it resets at
+// 00:00 Moscow time». Ни одна прежняя метка его не ловила, rotateReason отвечал null,
+// 429 уезжал клиенту, и в пуле стояли аккаунты с 98-100% - снаружи «авторотация сломалась».
+// Ущерб ограничен: лимит НА МОДЕЛЬ (`quota exceeded for this model`) по-прежнему не ловится.
+const OUT_OF_BALANCE_RE = /insufficient (?:account |user |available )?(?:balance|quota|credit)|existing requests are holding enough credit|exceeds your available credit|credit balance is empty|credit balance is empty|pre[- ]?consumed?\s+quota\s+failed|user\s+quota\s+is\s+not\s+enough|余额不足|额度不足|预扣费额度失败|额度已用完|欠费|(?:day|week|month)'?s allowance|need(?:s)? a paid plan|daily message limit|daily\s+limit\s+reached|message limit reached|daily free limit(?:\s*\([^)]*\))?\s+is\s+used\s+up|сообщения\s+(?:на сегодня\s+)?закончились|дневной\s+лимит\s+исчерпан|недостаточно\s+средств/i;
 // Ключ отозван/забанен — деньги на нём не помогут, аккаунт надо пометить мёртвым.
 // `无效的令牌` = «недействительный токен», `令牌已过期` = «токен истёк».
 const DEAD_KEY_RE = /has been banned|account (?:is )?(?:banned|disabled|suspended)|无效的令牌|令牌已过期|令牌不存在|用户已被封禁|token has expired|invalid (?:api[ _-]?key|token|access token)/i;

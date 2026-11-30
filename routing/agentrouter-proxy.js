@@ -954,6 +954,14 @@ const CONTENT_FILTER_REFUSAL_TEXT = "I'm sorry, but I cannot assist with that re
 // reduce the measured all-filtered chance to about 1%. Only usage 0/0 terminals use it.
 const RESPONSES_CONTENT_FILTER_ATTEMPTS = 12;
 
+// 🪤 Живой случай 30.11.2026 (macOS у второго пользователя): вендор отдавал `200` и
+// закрывал SSE, не прислав ни одного содержательного события. 11 ответов 502 из 13
+// запросов за три минуты, при этом соседние запросы того же вида проходили. `empty_stream`
+// дешёвый (контента и usage нет), а до commit() клиенту не ушло ни байта, поэтому один
+// повтор безопасен и не дублирует ответ. Только пустой поток: rate-limit и прочие отказы
+// по-прежнему уходят клиенту честно, он ретраит сам.
+const RESPONSES_EMPTY_STREAM_ATTEMPTS = 2;
+
 // Текст отказа из события `response.failed`/`error`. Формы различаются: у `error` полезное
 // лежит в `.error`, у `response.failed` — в `.response.error`. Читаем обе, не угадывая.
 // 🪤 Третья форма, найденная живьём 23.10 на `gpt-6.1-sol`: у события `error`
@@ -1029,18 +1037,25 @@ function handleResponsesStreaming(clientRes, claudeReq, makeRequest, blockedBody
                     claudeError(clientRes, 429, info.message, 'rate_limit_error');
                 },
                 onHardFail: (info) => {
-                    finished = true;
                     // 🪤 Уход клиента — НЕ отказ апстрима. Раньше оба случая сходились в
                     // empty_stream, и в журнале появлялся «502 upstream вернул поток без
                     // содержимого» там, где на самом деле клиент закрыл соединение
                     // (живой случай 22.11: [frontdoor] клиент ушёл → ECONNRESET →
                     // [ar] empty_stream - отдаю 502). Клиенту писать уже некуда, а
-                    // ложный 502 уводил разбор в чужую сторону.
+                    // ложный 502 уводил разбор в чужую сторону. Повторять нечего.
                     if (info.code === 'client_gone') {
                         stats.clientGone = (stats.clientGone || 0) + 1;
                         logLine('responses: клиент ушёл до контента - не считаю отказом апстрима');
                         return;
                     }
+                    // Пустой поток до commit(): клиенту не ушло ни байта, повтор не
+                    // дублирует ответ (живой случай 30.11.2026, см. константу выше).
+                    if (info.code === 'empty_stream' && attempt < RESPONSES_EMPTY_STREAM_ATTEMPTS) {
+                        stats.emptyStreamRetries = (stats.emptyStreamRetries || 0) + 1;
+                        logLine(`responses: пустой поток апстрима, повтор ${attempt + 1}/${RESPONSES_EMPTY_STREAM_ATTEMPTS}`);
+                        return run();
+                    }
+                    finished = true;
                     logLine(`responses: отказ до контента (${info.code}) - отдаю 502`);
                     claudeError(clientRes, 502, info.message, 'api_error');
                 },
@@ -1385,7 +1400,7 @@ function createResponsesEmitter(clientRes, claudeReq, { onCommit, onContentFilte
 
 // ══════════════════════ HANDLERS ══════════════════════
 
-const stats = { requests: 0, streamed: 0, errors: 0, sanitized: 0, blocked: 0, contentFilterRetries: 0, contentFilterExhausted: 0, clientGone: 0, lastBlockedDump: '', lastModel: '', started: new Date().toISOString() };
+const stats = { requests: 0, streamed: 0, errors: 0, sanitized: 0, blocked: 0, contentFilterRetries: 0, contentFilterExhausted: 0, emptyStreamRetries: 0, clientGone: 0, lastBlockedDump: '', lastModel: '', started: new Date().toISOString() };
 
 function claudeError(res, code, message, errType) {
     stats.errors++;

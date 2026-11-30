@@ -30,7 +30,7 @@ const PROXY = path.join(ROOT, 'routing', 'agentrouter-proxy.js');
 // mode='empty'  — закрывает поток, не прислав ни одного события контента;
 // mode='ok'     — присылает нормальный текст (контроль: это не должно быть отказом).
 function startUpstream() {
-    const state = { mode: 'empty' };
+    const state = { mode: 'empty', hits: 0 };
     const server = http.createServer((req, res) => {
         const url = (req.url || '').split('?')[0];
         if (url === '/v1/models') {
@@ -40,6 +40,7 @@ function startUpstream() {
         if (url !== '/v1/responses') { res.writeHead(404); return res.end('no'); }
         req.resume();
         req.on('end', () => {
+            state.hits += 1;
             if (state.mode === 'empty') {
                 res.writeHead(200, { 'content-type': 'text/event-stream' });
                 res.end();                       // ни одного data-события
@@ -134,17 +135,23 @@ function postMessages(port, { timeoutMs = 4000 } = {}) {
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-test('пустой поток апстрима = empty_stream (это про вендора)', async () => {
+test('пустой поток апстрима = empty_stream, с одним повтором и честным отказом', async () => {
     const up = await startUpstream();
     const px = await startProxy(up.port);
     try {
         up.state.mode = 'empty';
-        const r = await postMessages(px.port);
+        const r = await postMessages(px.port, { timeoutMs: 8000 });
         await sleep(300);
         const log = px.log();
         assert.match(log, /empty_stream/, 'пустой поток апстрима обязан дать empty_stream');
         assert.doesNotMatch(log, /клиент ушёл до контента/,
             'нельзя называть это уходом клиента: клиент как раз ждал ответа');
+        // 🔴 Живой случай 30.11.2026 (macOS): вендор отдавал 200 + пустой SSE на один и
+        // тот же короткий запрос минутами, а соседние проходили. Пустой поток дешёвый
+        // (контента нет), и до commit() дубля ответа быть не может — поэтому один повтор
+        // обязателен, а не «клиент сам разберётся».
+        assert.equal(up.state.hits, 2, `апстрим должен получить 2 попытки, получил ${up.state.hits}`);
+        assert.match(log, /пустой поток апстрима, повтор 2\/2/, 'повтор должен быть виден в логе');
         // Наружу должен уйти отказ, а не пустой 200.
         assert.ok(r.status >= 400 || /"type":"error"/.test(r.text),
             `ожидали отказ, получили ${r.status} ${r.text.slice(0, 80)}`);

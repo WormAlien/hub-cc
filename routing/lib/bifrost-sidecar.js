@@ -287,12 +287,45 @@ function readCatalogLock(lockPath = DEFAULT_LOCK_PATH) {
     return { lock, catalogs };
 }
 
+// CRLF -> LF по БАЙТАМ: снимаем только пары 0D 0A, одиночный CR остаётся как есть.
+// Перевод строки не «портит» содержимое JSON - пины посчитаны по LF-блобам из git.
+function crlfToLf(raw) {
+    if (!raw.includes(0x0d)) return raw;
+    const out = Buffer.allocUnsafe(raw.length);
+    let n = 0;
+    for (let i = 0; i < raw.length; i++) {
+        if (raw[i] === 0x0d && raw[i + 1] === 0x0a) continue;
+        out[n++] = raw[i];
+    }
+    return out.subarray(0, n);
+}
+
+// 🔴 Живой случай 30.11.2026: у второго пользователя после switch ветки каталоги ушли в
+// CRLF, а `.gitattributes` его не поймал (checkout на ветку без правил, `git status`
+// молчит: core.autocrlf нормализует при сравнении). Сторогая сверка байтов падала с
+// bifrost_catalog_invalid, и Bifrost не поднимался - то есть обновление кода само
+// ломало у человека рабочий OpenAI-тракт. Поэтому каталог принимается, если он равен
+// пину ЛИБО после снятия CRLF; во втором случае в runtime кладутся LF-байты, и целевой
+// файл всё равно проверяется строго. Содержимое при этом не меняется: совпадение с
+// пином доказывает, что строки те же.
+function pinnedCatalogBytes(source, expectedSha256) {
+    const raw = fs.readFileSync(source);
+    if (verifyFile(source, expectedSha256).ok) return raw;
+    const lf = crlfToLf(raw);
+    if (lf !== raw) {
+        const hash = crypto.createHash('sha256').update(lf).digest('hex');
+        if (hash === String(expectedSha256).toLowerCase()) return lf;
+    }
+    return null;
+}
+
 function copyPinnedCatalog(source, target, expectedSha256) {
     const stat = fs.lstatSync(source);
-    if (!stat.isFile() || stat.isSymbolicLink() || !verifyFile(source, expectedSha256).ok) {
+    const bytes = stat.isFile() && !stat.isSymbolicLink() ? pinnedCatalogBytes(source, expectedSha256) : null;
+    if (!bytes) {
         throw new BifrostSidecarError('bifrost_catalog_invalid', 'Pinned Bifrost catalog failed identity verification');
     }
-    writeAtomic(target, fs.readFileSync(source));
+    writeAtomic(target, bytes);
     if (!verifyFile(target, expectedSha256).ok) {
         throw new BifrostSidecarError('bifrost_catalog_invalid', 'Projected Bifrost catalog failed identity verification');
     }

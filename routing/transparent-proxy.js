@@ -39500,6 +39500,9 @@ const server = http.createServer((req, res) => {
     // на чужие возвращает false — на это стоит проверка в tools/check-media.js.
     if (require('./lib/media-routes').handle(req, res)) return;
     if (require('./lib/a6api-routes').handle(req, res)) return;
+    // ── Вкладка GAZAI: пул сессий и генерация через локальный шим :20196 ──────
+    // Своего тракта у площадки нет (сессионная кука, не ключ), поэтому — модуль, как MEDIA.
+    if (require('./lib/gazai-routes').handle(req, res)) return;
 
     // ── Вкладка Google (пул аккаунтов): весь её HTTP живёт в модуле ───────────
     // У вкладок аккаунтов ручки разбросаны по этой лестнице и сравнивают `req.url`

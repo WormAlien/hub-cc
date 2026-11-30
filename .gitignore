@@ -801,3 +801,8 @@ routing/threerouter-proxy-ledger.json
 kvotum/profiles/
 kvotum/sessions/
 kvotum/gh-sessions/
+
+# ── GAZAI (gazai.ai): сессии — это куки, они же ключи ────────────────────────
+# bank.jsonl держит живые __Secure-authjs.session-token, shim.log — адреса аккаунтов.
+routing/gazai/sessions/
+routing/gazai/bank.jsonl

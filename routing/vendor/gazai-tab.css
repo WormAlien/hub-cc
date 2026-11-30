@@ -1,0 +1,66 @@
+/* gazai-tab.css — только токены тем дашборда, ни одного своего hex.
+   Акценты: azure (основное действие), crimson (ошибка), emerald (живой статус). */
+#gazai-root { max-width: 1240px; margin: 0 auto; padding: 30px 24px; color: var(--color-ink); font-size: 13px; }
+#gazai-root * { box-sizing: border-box; }
+#gazai-root [hidden] { display: none !important; }
+#gazai-root h1 { margin: 0; font-size: 24px; line-height: 1.2; font-weight: 600; letter-spacing: -.025em; }
+#gazai-root h2 { margin: 0; font-size: 14px; font-weight: 600; }
+#gazai-root p { margin: 6px 0 0; line-height: 1.5; }
+.gz-muted { color: var(--color-muted); }
+.gz-mono { font-family: 'Geist Mono', ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+.gz-head, .gz-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.gz-head { justify-content: space-between; margin-bottom: 20px; }
+.gz-grow { flex: 1; }
+.gz-btn, .gz-select, .gz-input {
+  font: inherit; color: var(--color-ink); background: var(--color-elevated);
+  border: 1px solid var(--color-line); border-radius: 7px; padding: 9px 12px; min-height: 38px; max-width: 100%;
+}
+.gz-btn { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; text-decoration: none; line-height: 1.35; }
+.gz-btn:hover:not(:disabled) { background: color-mix(in oklab, var(--color-azure) 10%, var(--color-elevated)); border-color: var(--color-azure); }
+.gz-btn:disabled { cursor: not-allowed; opacity: .55; }
+.gz-btn:focus-visible, .gz-select:focus-visible, .gz-input:focus-visible { outline: 2px solid var(--color-azure); outline-offset: 2px; }
+.gz-primary { background: color-mix(in oklab, var(--color-azure) 13%, var(--color-surface)); border-color: var(--color-azure); font-weight: 600; }
+.gz-small { padding: 6px 10px; min-height: 32px; font-size: 12px; }
+.gz-input { width: 100%; resize: vertical; }
+.gz-notice { border: 1px solid var(--color-line); border-radius: 7px; padding: 11px 13px; margin-bottom: 14px; color: var(--color-muted); line-height: 1.55; }
+.gz-notice code { font-family: 'Geist Mono', ui-monospace, Consolas, monospace; color: var(--color-ink); }
+.gz-error { border-color: var(--color-crimson); color: var(--color-ink); }
+.gz-error-text { color: var(--color-crimson); }
+.gz-chip { display: inline-flex; align-items: center; gap: 7px; font-size: 11px; color: var(--color-muted); border: 1px solid var(--color-line); border-radius: 999px; padding: 4px 10px; }
+.gz-chip strong { font-weight: 500; }
+.gz-chip[data-alive="true"] strong { color: var(--color-emerald); }
+.gz-chip[data-alive="false"] strong { color: var(--color-crimson); }
+.gz-layout { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.gz-panel { background: var(--color-surface); border: 1px solid var(--color-line-soft); border-radius: 10px; padding: 18px; min-width: 0; }
+.gz-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+.gz-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.gz-field > span { font-size: 11px; color: var(--color-muted); }
+.gz-out { display: grid; gap: 12px; min-height: 120px; align-content: start; }
+.gz-frame { margin: 0; display: grid; gap: 6px; }
+.gz-frame img { width: 100%; border-radius: 8px; border: 1px solid var(--color-line-soft); background: var(--color-elevated); display: block; }
+.gz-frame figcaption { font-size: 11px; }
+.gz-frame a { color: var(--color-azure); }
+.gz-empty { min-height: 40px; display: flex; align-items: center; }
+.gz-pool { margin-top: 18px; }
+.gz-accounts { display: grid; gap: 8px; }
+.gz-acc { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 14px;
+  border: 1px solid var(--color-line-soft); border-radius: 8px; padding: 10px 12px; }
+.gz-acc-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.gz-acc-main strong { font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.gz-acc-facts { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; font-size: 11px; }
+.gz-acc-facts [data-left="ok"] { color: var(--color-emerald); }
+.gz-acc-facts [data-left="na"] { color: var(--color-amber); }
+.gz-del { color: var(--color-muted); }
+.gz-add { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.4fr) auto; gap: 8px; margin-top: 14px; }
+.gz-hint { font-size: 11px; }
+.gz-hint code { font-family: 'Geist Mono', ui-monospace, Consolas, monospace; }
+@media (max-width: 900px) {
+  .gz-layout { grid-template-columns: 1fr; }
+  .gz-add { grid-template-columns: 1fr; }
+}
+@media (max-width: 520px) {
+  #gazai-root { padding: 18px 12px; }
+  .gz-acc { grid-template-columns: 1fr auto; }
+  .gz-acc-facts { grid-column: 1 / -1; align-items: flex-start; }
+  .gz-btn, .gz-select { min-height: 42px; }
+}

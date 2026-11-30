@@ -167,6 +167,7 @@ function children() {
         { port: 20161, name: 'KKtoken keepalive', respawn: false },
         { port: 20193, name: 'UncensoredLabs keepalive', respawn: false },
         { port: 20194, name: 'UncensoredLabs конвертер', respawn: false },
+        { port: 20196, name: 'GAZAI шим', respawn: false },
         { port: 20186, name: 'Xingchi keepalive', respawn: false },
         { port: 20187, name: 'Xingchi конвертер', respawn: false },
         { port: 20184, name: 'FreeGG keepalive', respawn: false },

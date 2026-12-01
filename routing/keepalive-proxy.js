@@ -1758,6 +1758,16 @@ function catalogHas(id) {
   if (catalogOff() || !catalog.ids) return null;
   return catalog.ids.has(String(id || ''));
 }
+// 🔴 Только СВЕЖИЙ и полный каталог имеет право объявить модель отсутствующей.
+// Живой случай 01.12.2026: agentrouter.org снял `gpt-6.2-astra` из каталога, а тир-карты
+// остались на мёртвых id. Клиент ждал отказ 2-30 с (а через конвертер и дольше), хотя
+// ответ был известен заранее. Каталог при этом ошибается в обе стороны - пустой `200`
+// и `401` без CC-заголовков уже видели, - поэтому устаревший или выключенный каталог
+// ничего не блокирует: пропускаем запрос и работаем как до этой проверки.
+function catalogSaysMissing(id) {
+  if (!id || catalogStale() || catalogHas(id) === null) return false;
+  return catalogHas(id) === false;
+}
 function refreshCatalog(force, cb) {
   const done = (ok) => { catalog.fetching = false; if (cb) cb(ok); };
   if (catalogOff()) { if (cb) cb(false); return; }
@@ -4109,6 +4119,29 @@ const server = http.createServer((req, res) => {
       const sent = String(JSON.parse(reqBody.toString('utf8') || '{}').model || '');
       if (sent && !res.headersSent) res.setHeader('x-actual-model', sent);
     } catch (e) { /* не-JSON тело: реальную модель знать неоткуда, заголовка не будет */ }
+    // ── Модель, которую вендор убрал: отвечаем сразу ───────────────────────────
+    // Свежий каталог говорит, что модели нет → наверх не идём. Тело клиенту - только
+    // ФАКТ, без списка доступных моделей: перечисление приглашает поставить вслепую
+    // другую модель, а это подмена владельца, а не наша. 404 выбран потому, что
+    // Claude Code и Hermes его не ретраят: ошибка видна сразу, без ожидания.
+    if (!exactMode && req.method === 'POST' && /^\/v1\/messages(\?|$)/.test(reqPath)
+        && !isModelValidationProbe(req.method, reqPath, reqBody)) {
+      let wire = '';
+      try { wire = String(JSON.parse(reqBody.toString('utf8') || '{}').model || ''); } catch { /* не-JSON тело */ }
+      wire = wire.replace(/\s*\[[^\]]*\]\s*$/, '');   // `[1m]` - метка окна клиента, не модель
+      if (catalogSaysMissing(wire)) {
+        stats.catalogMissing = (stats.catalogMissing || 0) + 1;
+        log(`${req.method} ${reqPath} модели «${wire}» нет в каталоге ${upstream.host} - отвечаю 404 без запроса к шлюзу`);
+        refreshCatalog(true);   // следующий заход увидит свежий список, если модель вернули
+        const errBody = JSON.stringify({ type: 'error', error: { type: 'not_found_error',
+          message: `model ${wire} is not available - the provider removed it from its catalog` } });
+        res.writeHead(404, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(errBody) });
+        res.end(errBody);
+        return;
+      }
+      // Каталог протух — освежаем в фоне, но запрос не держим: старое поведение цело.
+      if (catalogStale()) refreshCatalog(false);
+    }
     streaming = wantsStream(req.method, reqPath, req.headers, reqBody);
     // Гейт NOSTREAM: клиент просит поток, а шлюз отдаёт по стриму пустоту. Просим у него
     // готовый JSON (не-стрим у justwoker работает), а SSE нарисуем сами в forward().
@@ -4721,6 +4754,18 @@ if (process.argv[2] === 'selftest') {
   catalog.ids = new Set(['gpt-5.6-sol']);
   assert.strictEqual(availableTarget('sonnet', 'claude-opus-4-8', 'claude-sonnet-5', { opus: '', sonnet: 'claude-opus-4-8', haiku: '' }), null,
     'нечем заменить внутри семейства — не подменяем вовсе');
+  // Свежий каталог объявляет модель отсутствующей; протухший, пустой и выключенный - нет.
+  catalog.ids = new Set(['gpt-6.2-sol']);
+  catalog.at = Date.now();
+  assert.strictEqual(catalogSaysMissing('gpt-6.2-astra'), true,
+    'свежий каталог без модели - основание ответить 404 сразу, не дожидаясь шлюза');
+  assert.strictEqual(catalogSaysMissing('gpt-6.2-sol'), false, 'модель из каталога не блокируется');
+  assert.strictEqual(catalogSaysMissing(''), false, 'пустое имя модели не повод отказывать');
+  catalog.at = Date.now() - cfg.catalogTtlMs - 1;
+  assert.strictEqual(catalogSaysMissing('gpt-6.2-astra'), false,
+    'протухший каталог ничего не блокирует - он уже врал');
+  catalog.ids = null; catalog.at = 0;
+  assert.strictEqual(catalogSaysMissing('gpt-6.2-astra'), false, 'без каталога не судим о моделях');
   catalog.ids = null; catalog.at = 0;   // не оставляем каталог селфтеста живому процессу
   // Выключатель: `catalogTtlMs: 0` возвращает поведение «строго по карте», как до 04.09.
   catalog.ids = new Set(['claude-opus-5']);

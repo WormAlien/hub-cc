@@ -1,7 +1,7 @@
 /* Compact iOS-style publication switch; keep the dashboard's own palette. */
 .mp-chip {
   display: inline-flex;
-  align-items: flex-start;
+  align-items: center;
   flex-wrap: wrap;
   gap: 2px 7px;
   max-width: 100%;
@@ -19,12 +19,23 @@
   padding: 4px 2px;
   overflow-wrap: anywhere;
 }
+.pm-model-apply { min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.pm-model-apply:not(:disabled):hover { color: var(--color-ink, #f1f5f9); }
+.pm-model-apply:disabled { opacity: .75; cursor: not-allowed; }
+.mp-catalog-badge {
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: var(--color-elevated, #25364a);
+  color: var(--color-ink, #e2e8f0);
+  font: 10px/1.3 system-ui, sans-serif;
+}
+.mp-catalog-badge[data-availability="missing"] { color: var(--color-amber, #fbbf24); }
 .mp-model-header > * { min-width: 0; max-width: 100%; }
 .mp-model-header > div { flex-wrap: wrap; }
 .mp-model-panel > div:first-child { flex-wrap: wrap; gap: 8px; }
 .mp-model-panel > div:first-child > * { min-width: 0; max-width: 100%; }
 .mp-model-panel > div:first-child > div { flex-wrap: wrap; }
-.mp-slot { display: inline-flex; flex-direction: column; justify-content: center; min-width: 0; max-width: 100%; }
+.mp-slot { display: inline-flex; flex-direction: column; justify-content: center; align-self: center; min-width: 0; max-width: 100%; }
 .mp-toggle {
   position: relative;
   display: inline-flex;

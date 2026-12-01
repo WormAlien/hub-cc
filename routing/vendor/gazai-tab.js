@@ -17,7 +17,7 @@
   'use strict';
 
   const API = '/__switch/api/gazai/';
-  const S = { wired: false, loading: false, busy: false, data: null, err: null, out: [] };
+  const S = { wired: false, loading: false, busy: false, autoBusy: false, autoTimer: null, proxyTimer: null, data: null, err: null, out: [] };
 
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => (
@@ -102,6 +102,48 @@
       </div>
       <section class="gz-panel gz-pool">
         <div class="gz-panel-head">
+          <h2>Авторега <span class="gz-muted" id="gz-auto-stage">—</span></h2>
+          <button class="gz-btn gz-small gz-primary" id="gz-auto-go" data-gz="auto-go">Запустить</button>
+          <button class="gz-btn gz-small" id="gz-auto-stop" data-gz="auto-stop">Стоп</button>
+        </div>
+        <div class="gz-settings" id="gz-settings">
+          <label class="gz-field"><span>Сколько аккаунтов</span>
+            <input class="gz-input gz-num" id="gz-auto-count" type="number" min="1" max="50" value="5">
+          </label>
+          <label class="gz-field"><span>С индекса</span>
+            <input class="gz-input gz-num" id="gz-auto-start" type="number" min="0" value="10">
+          </label>
+          <label class="gz-field"><span>Прокси на аккаунт</span>
+            <select class="gz-select" id="gz-auto-proxy">
+              <option value="on">свой IP на каждую регу</option>
+              <option value="off">напрямую (палево)</option>
+            </select>
+          </label>
+          <label class="gz-field"><span>Адресов искать</span>
+            <input class="gz-input gz-num" id="gz-auto-proxycount" type="number" min="1" max="60" value="10">
+          </label>
+          <label class="gz-field"><span>Окно браузера</span>
+            <select class="gz-select" id="gz-auto-headless">
+              <option value="on">скрытое (быстрее)</option>
+              <option value="off">видимое (видно ход)</option>
+            </select>
+          </label>
+          <label class="gz-field gz-wide"><span>Донор почты (IMAP)</span>
+            <select class="gz-select" id="gz-auto-donor"><option value="">любой живой</option></select>
+          </label>
+        </div>
+        <div class="gz-row gz-proxybar">
+          <span class="gz-chip" id="gz-proxy-chip"><span>прокси</span><strong id="gz-proxy-state">—</strong></span>
+          <button class="gz-btn gz-small" id="gz-proxy-find" data-gz="proxy-find">Найти прокси под gazai</button>
+          <span class="gz-muted gz-hint" id="gz-proxy-note">проверка живым HTTPS до gazai.ai; список живёт минуты</span>
+        </div>
+        <p class="gz-muted gz-hint">Один адрес — одна регистрация, без повторов: второй аккаунт с того же
+          выхода и есть палево. Рега без капчи, verify-письмо приходит на IMAP, ~50% попыток падают
+          на флаках браузера — это не антифрод.</p>
+        <pre class="gz-log gz-mono" id="gz-auto-log">—</pre>
+      </section>
+      <section class="gz-panel gz-pool">
+        <div class="gz-panel-head">
           <h2>Пул аккаунтов <span class="gz-muted" id="gz-count">—</span></h2>
           <button class="gz-btn gz-small" id="gz-balance" data-gz="balance">Сверить кредиты</button>
         </div>
@@ -109,10 +151,8 @@
         <div class="gz-add">
           <input class="gz-input" id="gz-add-email" placeholder="email (необязательно)" autocomplete="off">
           <input class="gz-input gz-mono" id="gz-add-session" placeholder="__Secure-authjs.session-token" autocomplete="off">
-          <button class="gz-btn gz-small" id="gz-add" data-gz="add">Добавить аккаунт</button>
+          <button class="gz-btn gz-small" id="gz-add" data-gz="add">Добавить вручную</button>
         </div>
-        <p class="gz-muted gz-hint">Состав пула правится здесь. Регистрация новых идёт фермой вручную:
-          <code>python routing/gazai/gazai_farm.py 10 0</code> (нужны GAZAI_GMAIL/GAZAI_GPASS).</p>
       </section>`;
     S.wired = true;
     root.addEventListener('click', onClick);
@@ -128,6 +168,9 @@
     if (act === 'add') return addAccount();
     if (act === 'go') return generate();
     if (act === 'del') return delAccount(Number(b.dataset.index));
+    if (act === 'auto-go') return autoregStart();
+    if (act === 'auto-stop') return autoregStop();
+    if (act === 'proxy-find') return findProxies();
   }
 
   function render() {
@@ -166,6 +209,9 @@
       S.data = await api('sessions');
       error(null);
       render();
+      autoregStatus();
+      proxiesState();
+      loadDonors();
       const chip = $('gz-shim-state');
       const alive = S.data.shim && S.data.shim.alive;
       chip.dataset.ok = alive ? 'true' : 'false';
@@ -228,6 +274,132 @@
     finally { S.busy = false; }
   }
 
+  async function autoregStart() {
+    const count = Number($('gz-auto-count').value) || 5;
+    const start = Number($('gz-auto-start').value) || 10;
+    const useProxy = $('gz-auto-proxy').value !== 'off';
+    const proxyCount = Number($('gz-auto-proxycount').value) || count;
+    const headless = $('gz-auto-headless').value !== 'off';
+    const donor = $('gz-auto-donor').value || '';
+    if (S.autoBusy) return;
+    // 🪤 Выключенный прокси — это не «меньше настроек», а явное палево. Спрашиваем
+    // подтверждение и передаём allowDirect: без него сервер откажет 409.
+    let allowDirect = false;
+    if (!useProxy) {
+      if (!window.confirm('Прокси выключен: аккаунты пойдут с домашнего IP. Это палево. Точно?')) return;
+      allowDirect = true;
+    }
+    S.autoBusy = true;
+    try {
+      const r = await api('autoreg/start', { count, start, proxy: useProxy, proxyCount, headless, donor, allowDirect });
+      if (r.pending === 'proxies') {
+        say('⏳ ' + (r.message || 'ищу прокси под gazai…'), 'info');
+        pollProxies(true);
+        return;
+      }
+      say('▶ авторега пошла, донор ' + r.donor, 'info');
+      pollAutoreg();
+    } catch (e) { say('авторега: ' + e.message, 'error'); error(e.message); }
+    finally { S.autoBusy = false; }
+  }
+
+  async function findProxies() {
+    const want = Number($('gz-auto-proxycount').value) || Number($('gz-auto-count').value) || 10;
+    try {
+      await api('proxies/find', { want });
+      say('⏳ ищу прокси под gazai.ai…', 'info');
+      pollProxies(false);
+    } catch (e) { say('поиск прокси: ' + e.message, 'error'); }
+  }
+
+  function paintProxies(d) {
+    const st = $('gz-proxy-state');
+    const f = d.find || {};
+    if (st) st.textContent = f.running ? 'ищу…' : (d.count ? d.count + ' живых' : 'нет');
+    const chip = $('gz-proxy-chip');
+    if (chip) chip.dataset.alive = f.running ? 'pending' : (d.count ? 'true' : 'false');
+    const note = $('gz-proxy-note');
+    if (note && f.running) note.textContent = f.phase || 'поиск…';
+    else if (note && f.error) note.textContent = 'ошибка поиска: ' + f.error;
+    else if (note) note.textContent = 'проверка живым HTTPS до gazai.ai; список живёт минуты';
+    const btn = $('gz-proxy-find'); if (btn) btn.disabled = !!f.running;
+    if (f.running && f.log && f.log.length) {
+      const log = $('gz-auto-log'); if (log) { log.textContent = f.log.slice(-12).join('\n'); log.scrollTop = log.scrollHeight; }
+    }
+    return !f.running;
+  }
+
+  async function proxiesState() {
+    try { const d = await api('proxies'); paintProxies(d); return d; } catch { return null; }
+  }
+
+  function pollProxies(autoStart) {
+    clearTimeout(S.proxyTimer);
+    const tick = async () => {
+      let d = null;
+      try { d = await api('proxies/status'); } catch { /* сеть */ }
+      if (d) {
+        paintProxies({ count: d.count, find: d });
+        if (d.running) { S.proxyTimer = setTimeout(tick, 4000); return; }
+        say(d.error ? 'прокси: ' + d.error : `✓ живых ${d.count}`, d.error ? 'error' : 'success');
+      }
+      // Список готов — если прогон просил прокси, стартуем сразу: владелец нажал
+      // «Запустить», и второй раз жать ту же кнопку он не должен.
+      if (autoStart) await autoregStart();
+    };
+    tick();
+  }
+
+  async function loadDonors() {
+    try {
+      const d = await api('donors');
+      const sel = $('gz-auto-donor'); if (!sel) return;
+      const cur = sel.value;
+      sel.innerHTML = '<option value="">любой живой</option>' + (d.donors || []).map(x =>
+        `<option value="${esc(x.email)}">${esc(x.email)}${x.personal ? ' · personal' : ''}</option>`).join('');
+      if (cur) sel.value = cur;
+    } catch { /* выпадашка не критична */ }
+  }
+
+  async function autoregStop() {
+    try {
+      await api('autoreg/stop', {});
+      say('■ стоп отправлен', 'warn');
+      pollAutoreg();
+    } catch (e) { say('стоп: ' + e.message, 'error'); }
+  }
+
+  function paintAutoreg(st) {
+    const stage = $('gz-auto-stage');
+    if (stage) stage.textContent = st.running ? '▶ ' + (st.stage || 'идёт') : '■ ' + (st.stage || 'стоит');
+    const log = $('gz-auto-log');
+    if (log) {
+      const lines = [...(st.stdout || []), ...(st.stderr || []).map(l => '! ' + l)];
+      log.textContent = lines.length ? lines.slice(-25).join('\n') : '—';
+      log.scrollTop = log.scrollHeight;
+    }
+    const go = $('gz-auto-go'); if (go) go.disabled = !!st.running;
+    const stop = $('gz-auto-stop'); if (stop) stop.disabled = !st.running;
+  }
+
+  async function autoregStatus() {
+    try {
+      const st = await api('autoreg/status');
+      paintAutoreg(st);
+      return st.running;
+    } catch { return false; }
+  }
+
+  function pollAutoreg() {
+    clearTimeout(S.autoTimer);
+    const tick = async () => {
+      const running = await autoregStatus();
+      if (running) { load(); S.autoTimer = setTimeout(tick, 4000); }
+      else { load(); say('авторега завершена — пул обновлён', 'info'); }
+    };
+    tick();
+  }
+
   async function generate() {
     const prompt = $('gz-prompt').value.trim();
     if (!prompt) return say('нужен промпт', 'warn');
@@ -255,7 +427,8 @@
     } finally { S.busy = false; $('gz-go').disabled = false; }
   }
 
-  window.GAZAI = { load };
+  // Опрос автореги переживает перезагрузку вкладки: статус тянем при каждой загрузке.
+  window.GAZAI = { load, status: autoregStatus };
   const boot = () => { if (document.querySelector('[data-tab-content="gazai"].active')) load(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();

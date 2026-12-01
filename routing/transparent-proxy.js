@@ -43,6 +43,8 @@ const leagueInstance = require('./lib/league-instance');
 // наш снимок каталога. Разбор цепочки — в самом модуле.
 const routesCatalogLib = require('./lib/routes-catalog');
 const { createProductionApiGateway } = require('./lib/api-gateway-integration');
+const { readManifest: readApiGatewayManifest } = require('./lib/api-gateway');
+const { createPremierModelCatalog, createPremierModelsHandler } = require('./lib/premier-model-catalog');
 
 // ---- Load routing/.env (gitignored real keys) ------------------------------
 // Tiny inline parser — no dotenv dep required.
@@ -17035,7 +17037,26 @@ const PM_UPSTREAM = 'https://eide.pro';
 const PM_KEEPALIVE_PORT = Number(process.env.PM_KEEPALIVE_PORT || 20189);
 const PM_KEEPALIVE_URL = `http://localhost:${PM_KEEPALIVE_PORT}`;
 const PM_MODELMAP_FILE = path.join(__dirname, 'premier-modelmap.json');
-const PM_MODELS_CACHE = { data: null, ts: 0, TTL: 300_000 };
+const PM_MODEL_CATALOG = createPremierModelCatalog({
+    getKeys: () => [pmReadActiveKey(), ...pmLoad().filter(row => row?.status !== 'dead').map(row => row?.api_key)]
+        .filter(isRealKey).map(key => key.trim()),
+    getPublishedModels: () => {
+        try {
+            const manifest = readApiGatewayManifest(apiGatewayProduction.paths);
+            return manifest.enabled ? Object.keys(manifest.models).filter(id => id.startsWith('premier/')).map(id => id.slice('premier/'.length)) : [];
+        } catch { return []; }
+    },
+    fetchModels: (key, signal) => fetch(`${PM_BASE_URL}/models`, {
+        signal, headers: { ...PM_CC_HEADERS, Authorization: `Bearer ${key}` },
+    }),
+    onChange: refreshPmPickerAvailability,
+});
+const handlePmModels = createPremierModelsHandler({ catalog: PM_MODEL_CATALOG, canRefresh: a6Routes.canWrite, json: jsonRes });
+
+function refreshPmPickerAvailability() {
+    try { apiGatewayProduction.refreshClaudeAvailability(); }
+    catch (error) { logLine('Premier picker: не удалось обновить отметки (' + (error.code || 'write_failed') + ')'); }
+}
 
 const VN_SESSIONS_FILE = path.join(__dirname, 'vani-sessions.json');
 const VN_ACTIVE_KEY_FILE = path.join(os.homedir(), '.claude', 'vani-active-key.txt');
@@ -28031,40 +28052,6 @@ async function handleTrModels(req, res) {
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (TR_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: TR_MODELS_CACHE.data, cached: true, note: e.message });
-        else jsonRes(res, 200, { ok: true, models: [], note: e.message });
-    }
-}
-async function handlePmModels(req, res) {
-    try {
-        const url = new URL(req.url, `http://${req.headers.host}`);
-        const api_key = url.searchParams.get('api_key');
-        const force = url.searchParams.get('force') === '1';
-        if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
-
-        if (PM_MODELS_CACHE.data && Date.now() - PM_MODELS_CACHE.ts < PM_MODELS_CACHE.TTL && !force) {
-            return jsonRes(res, 200, { ok: true, models: PM_MODELS_CACHE.data, cached: true });
-        }
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 10000);
-        const resp = await fetch(`${PM_BASE_URL}/models`, {
-            signal: controller.signal,
-            headers: { ...PM_CC_HEADERS, 'Authorization': `Bearer ${api_key}` },
-        });
-        clearTimeout(timeout);
-        if (!resp.ok) {
-            return jsonRes(res, 200, { ok: true, models: [], note: `HTTP ${resp.status}` });
-        }
-        const data = await resp.json();
-        const models = (data.data || []).map(m => ({
-            id: m.id,
-            owned_by: m.owned_by,
-            supported_endpoint_types: m.supported_endpoint_types || [],
-        }));
-        PM_MODELS_CACHE.data = models;
-        PM_MODELS_CACHE.ts = Date.now();
-        jsonRes(res, 200, { ok: true, models, cached: false });
-    } catch (e) {
-        if (PM_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: PM_MODELS_CACHE.data, cached: true, note: e.message });
         else jsonRes(res, 200, { ok: true, models: [], note: e.message });
     }
 }
@@ -39452,6 +39439,10 @@ const apiGatewayProduction = createProductionApiGateway({
     opencodeJournalPath: process.env.API_GATEWAY_OPENCODE_JOURNAL || undefined,
     canWrite: a6Routes.canWrite,
     validatePublication: input => a6Gateway.validatePublication(input),
+    getModelAvailability: () => {
+        const premier = PM_MODEL_CATALOG.availability();
+        return id => id.startsWith('premier/') ? premier(id.slice('premier/'.length)) : undefined;
+    },
     candidateOptions: {
         providers: [],
         getLiveModels: routesCandidateLiveModels,
@@ -40735,7 +40726,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/ax/models'))   return handleAxModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kv/models'))   return handleKvModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/tr/models'))   return handleTrModels(req, res);
-    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/pm/models'))   return handlePmModels(req, res);
+    if (req.method === 'GET'  && req.url.split('?')[0] === '/__switch/api/pm/models') return handlePmModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/vn/models'))   return handleVnModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/dc/models'))   return handleDcModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/cp/models'))   return handleCpModels(req, res);
@@ -41976,7 +41967,7 @@ if (req.method === 'POST' && req.url === '/__switch/api/custom/scan')           
             // вкладкой «Свои прокси»: её `proxies-tab.js` и `.css` попали в исключение не
             // сразу, и сделанное в них было не проверить перезагрузкой. Дописывая вкладку
             // с внешними файлами - дописывай сюда её префикс.
-            const FRESH_PREFIXES = ['models-tab', 'api-gateway-tab', 'proxies-tab', 'media-tab', 'google-tab', 'gemini-tab', 'a6api-tab'];
+            const FRESH_PREFIXES = ['models-tab', 'api-gateway-tab', 'model-publication', 'proxies-tab', 'media-tab', 'google-tab', 'gemini-tab', 'a6api-tab'];
             const name = parts[parts.length - 1];
             const fresh = FRESH_PREFIXES.some(p => name.startsWith(p));
             res.writeHead(200, {
@@ -42197,6 +42188,8 @@ server.listen(LISTEN_PORT, () => {
     console.log(`  edits ${SETTINGS_FILE}`);
     console.log(`  current target: ${currentTarget()}`);
     console.log(`  API Gateway OpenCode recovery: ${apiGatewayOpenCodeRecovery.recovered || 'none'}`);
+    // Catalog evidence is in-memory. Do not leave last run's missing labels after restart.
+    refreshPmPickerAvailability();
     console.log(`  backends: ${Object.keys(BACKENDS).join(', ')}`);
 
     // Громко про нативный модуль: без собранного better-sqlite3 куки профилей не

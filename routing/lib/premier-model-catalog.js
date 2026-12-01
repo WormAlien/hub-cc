@@ -4,7 +4,7 @@ const DEFAULT_TTL_MS = 300_000;
 const RETRY_MS = 45_000;
 
 function parseModels(data) {
-    if (!Array.isArray(data?.data) || data.has_more === true || data.next || data.next_cursor
+    if (!Array.isArray(data?.data) || data.error || data.ok === false || data.has_more === true || data.next || data.next_cursor
         || (data.total !== undefined && data.total !== data.data.length)) return null;
     const models = new Map();
     for (const row of data.data) {
@@ -44,7 +44,10 @@ function createPremierModelCatalog({ getKeys, getPublishedModels, fetchModels, o
                 const timeout = AbortSignal.timeout(4_500);
                 const signal = deadline ? AbortSignal.any([timeout, deadline]) : timeout;
                 const response = await fetchModels(key, signal);
-                if (response.ok && !signal.aborted) models = parseModels(await response.json());
+                if (response.ok && !signal.aborted) {
+                    const data = await response.json();
+                    if (!signal.aborted) models = parseModels(data);
+                }
             } catch { /* errors are not empty successful catalogues */ }
             const checkedAt = now();
             const result = { ok: models !== null, models: models || [], expiresAt: checkedAt + (models ? ttlMs : RETRY_MS) };
@@ -59,13 +62,14 @@ function createPremierModelCatalog({ getKeys, getPublishedModels, fetchModels, o
     }
 
     function snapshot() {
+        if (!scope) return { models: [], complete: false, freshForMs: 0 };
         const currentKeys = keys();
         const time = now();
         const models = new Map();
         let verified = 0;
         let expiresAt = Infinity;
         for (const key of currentKeys) {
-            const result = scope?.checked.get(key);
+            const result = scope.checked.get(key);
             if (!result?.ok || result.expiresAt <= time) continue;
             verified++;
             expiresAt = Math.min(expiresAt, result.expiresAt);
@@ -132,4 +136,25 @@ function createPremierModelCatalog({ getKeys, getPublishedModels, fetchModels, o
     return Object.freeze({ readKey, refresh, snapshot, availability, close: () => clearTimeout(expiration) });
 }
 
-module.exports = { createPremierModelCatalog };
+function createPremierModelsHandler({ catalog, canRefresh, json }) {
+    return async (req, res) => {
+        res.setHeader('Cache-Control', 'no-store');
+        try {
+            const { searchParams } = new URL(req.url, 'http://127.0.0.1');
+            const local = canRefresh(req);
+            const force = local && searchParams.get('force') === '1';
+            if (searchParams.has('api_key')) {
+                const key = searchParams.get('api_key');
+                if (!key) return json(res, 400, { ok: false, error: 'api_key required' });
+                const { ok, models } = await catalog.readKey(key, force);
+                return json(res, 200, { ok, models });
+            }
+            const result = local ? await catalog.refresh(force) : catalog.snapshot();
+            return json(res, 200, { ok: true, ...result });
+        } catch {
+            return json(res, 503, { ok: false, models: [], complete: false, freshForMs: 0 });
+        }
+    };
+}
+
+module.exports = { createPremierModelCatalog, createPremierModelsHandler };

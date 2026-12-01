@@ -863,6 +863,30 @@ section('маршруты и обвязка · полнота спеки (уро
     }
 }
 
+// ── общий список моделей ──────────────────────────────────────────────────────
+// Урок 01.12.2026 (AgentRouter/astra): пока каждая вкладка держала свою копию
+// цикла по моделям, исчезнувшая из каталога модель пропадала вместе с тумблером
+// OFF - выключить её было нечем. Новая вкладка обязана рисовать список через
+// общий MODEL_PUBLICATION, иначе регресс вернётся в копии.
+section('общий список моделей · новые вкладки не приезжают копией');
+{
+    const dashboard = read(path.join(REPO, 'routing', 'proxy-dashboard.html')) || '';
+    const vendor = read(path.join(REPO, 'routing', 'vendor', 'model-publication.js')) || '';
+    check(/renderModelList/.test(vendor) && /modelRows/.test(vendor),
+        'model-publication.js экспортирует общий рендер списка моделей');
+    const renderers = [...dashboard.matchAll(/async function (render[A-Za-z]*Models)\(/g)].map((m) => m[1]);
+    check(renderers.length > 0, 'рендереры моделей найдены в дашборде');
+    const own = renderers.filter((name) => {
+        const start = dashboard.indexOf(`async function ${name}(`);
+        const slice = dashboard.slice(start, start + 4000);
+        return /innerHTML\s*=\s*list\.map\(/.test(slice) && !/MODEL_PUBLICATION/.test(slice);
+    });
+    check(own.length === 0,
+        `ни одна вкладка не держит свой цикл по моделям мимо MODEL_PUBLICATION${own.length ? ': ' + own.join(', ') : ''}`);
+    check(/model-publication\.js\?v=/.test(dashboard),
+        'ассет общего списка версионирован (иначе старый immutable-кеш возвращает старое поведение)');
+}
+
 // ── итог ──────────────────────────────────────────────────────────────────────
 if (warns.length) console.log(`\n! замечаний без провала: ${warns.length} (в вердикт не идут)`);
 console.log(`\ncheck-add-gateway: ${total - fails.length}/${total}`);

@@ -625,6 +625,10 @@ repository-wide check-hub/check-deps gates. Canon: Obsidian's
 `ABUSE HUB - Model publication - Surface Canon`. Source/UI acceptance is not live
 deployment, which still requires a separate approved reload.
 
+Premier availability (01.12.2026): `routing/lib/premier-model-catalog.js` tracks fresh exact IDs per routable key. Only a complete fresh snapshot can establish that an ID is missing; failures, partial coverage and stale evidence do not. Provider Models retains published IDs with copy and OFF; Gateway and the existing managed Claude picker project the same status without altering wire IDs, metadata, manifest revision or current model. OpenCode and Hermes keep their existing allowlist projections. `node tools/check-premier-model-publication-ui.js` uses the real HTTP handlers and disposable configs.
+
+The publication helper assets use versioned dashboard URLs and revalidate, so pre-existing immutable copies cannot block model rendering. For native Premier requests only, Front Door removes a managed `[1m]` picker decoration before forwarding, with literal published IDs taking precedence. The public response keeps the exact client selection. No tier map or alternate model is involved.
+
 Provider advanced UI (23.11.2026): UncensoredLabs/Xingchi/FreeGG/Fxqidian retain
 the full Models catalog/select/copy/publication. The existing tier compatibility
 selects/save now live in a default-closed details block below Models. Prefix-local

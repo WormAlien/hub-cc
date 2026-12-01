@@ -98,7 +98,8 @@
      Отдаёт их тот же :8200 маршрутом /vendor/*, как и остальную локальную вендор-пачку. -->
 <link rel="stylesheet" href="/vendor/models-tab.css">
 <link rel="stylesheet" href="/vendor/api-gateway-tab.css">
-<link rel="stylesheet" href="/vendor/model-publication.css">
+<!-- Новые URL обходят уже сохранённые до исправления immutable-версии. -->
+<link rel="stylesheet" href="/vendor/model-publication.css?v=2">
 <link rel="stylesheet" href="/vendor/a6api-tab.css">
 <link rel="stylesheet" href="/vendor/gazai-tab.css">
 <link rel="stylesheet" href="/vendor/media-tab.css">
@@ -8494,7 +8495,7 @@ window.finNavCount = async () => {
         <div id="pm-modelmap" class="rounded-xl bg-surface border border-line-soft p-4">
           <div class="flex items-center justify-between mb-3">
             <h2 class="text-sm font-semibold tracking-tight">Тиры клиента - модели Premier</h2>
-            <button onclick="loadPmModels(false)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
+            <button onclick="loadPmModels(true)" title="Обновить каталог Premier" aria-label="Обновить каталог Premier" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
           </div>
           <div id="pm-modelmap-sel" class="flex gap-2 items-end flex-wrap">
             <span class="text-[10px] text-faint">загрузка…</span>
@@ -8550,7 +8551,7 @@ window.finNavCount = async () => {
 
         <!-- Models list -->
         <div id="pm-models" class="rounded-xl bg-surface border border-line-soft p-4">
-          <div class="flex items-center justify-between mb-3">
+          <div class="mp-model-header flex flex-wrap gap-2 items-center justify-between mb-3">
             <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
             <div class="flex items-center gap-2"><code id="pm-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model premier[1m]</code><button onclick='copyToClipboard("/model premier[1m]", "команда /model premier[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadPmModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
           </div>
@@ -12522,7 +12523,11 @@ function showTab(name) {
   if (name === 'apinex') { if (!state.loaded.apinex) { state.loaded.apinex = true; loadAxSessions(false); } axLoadKeepalive(); }
   if (name === 'kvotum') { if (!state.loaded.kvotum) { state.loaded.kvotum = true; loadKvSessions(false); } kvLoadKeepalive(); }
   if (name === 'threerouter') { if (!state.loaded.threerouter) { state.loaded.threerouter = true; loadTrSessions(false); } trLoadKeepalive(); }
-  if (name === 'premier') { if (!state.loaded.premier) { state.loaded.premier = true; loadPmSessions(false); } pmLoadKeepalive(); }
+  if (name === 'premier') {
+    if (!state.loaded.premier) { state.loaded.premier = true; loadPmSessions(false); }
+    loadPmModels();
+    pmLoadKeepalive();
+  }
   if (name === 'vani') { if (!state.loaded.vani) { state.loaded.vani = true; loadVnSessions(false); } vnLoadKeepalive(); vnVisionLoad(); }
   if (name === 'dacall') { if (!state.loaded.dacall) { state.loaded.dacall = true; loadDcSessions(false); } dcLoadKeepalive(); }
   if (name === 'cleanapis') { if (!state.loaded.cleanapis) { state.loaded.cleanapis = true; loadCpSessions(false); } cpLoadKeepalive(); }
@@ -16745,7 +16750,7 @@ async function loadArModels(force) {
         continue;
       }
       sawCatalog = true;
-      if (data.models.length) { await renderArModels(data.models); return; }
+      if (data.models.length) { state.arCatalog = { models: data.models, complete: true }; await renderArModels(data.models); return; }
     } catch (e) { lastNote = e.message; }
   }
   state.arModels = [];
@@ -16761,6 +16766,7 @@ function arModelCommand(id) {
 }
 
 async function renderArModels(models) {
+  if (models) state.arCatalog = { models, complete: true };
   if (models) state.arModels = (models || []).filter(m => m && m.id);
   const list = state.arModels || [];
   let active = state.arActiveModel || '';
@@ -16769,9 +16775,16 @@ async function renderArModels(models) {
     const j = await r.json();
     if (j.ok && j.model) { state.arActiveModel = j.model; active = j.model; }
   } catch {}
-  $('ar-models-list').innerHTML = list.map(m => {
-    const id = m.id;
-    const isActive = active && id === active;
+  const publication = window.MODEL_PUBLICATION || null;
+  if (!publication?.renderModelList) return;
+  publication.renderModelList({
+    provider: "agentrouter",
+    container: 'ar-models-list',
+    models: list,
+    catalog: models ? { models, complete: true } : state.arCatalog,
+    active,
+    chipOf: (id, row, ctx) => { const isActive = ctx.active;
+    const m = row?.source || row || { id };
     // openai-only модель (у agentrouter это gpt-*): /v1/messages у неё сломан, идёт
     // через конвертер :20132 за keepalive. Показываем, чтобы клик не выглядел лотереей.
     const types = m.supported_endpoint_types || [];
@@ -16790,7 +16803,9 @@ async function renderArModels(models) {
       <button onclick='event.stopPropagation();copyToClipboard(${cmdJ}, ${cmdJ})' title="Копировать ${esc(cmd)}"
         class="text-faint hover:text-ink px-1">📋</button>
     </span>`);
-  }).join('');
+    },
+  });
+
   renderArModelMap();
 }
 
@@ -19838,6 +19853,7 @@ async function loadGoModels(force) {
 }
 
 async function renderGoModels(models) {
+  if (models) state.goCatalog = { models, complete: true };
   if (models) state.goModels = models;
   const list = state.goModels || [];
   let active = state.goActiveModel || '';
@@ -19846,9 +19862,16 @@ async function renderGoModels(models) {
     const j = await r.json();
     if (j.ok && j.model) { state.goActiveModel = j.model; active = j.model; }
   } catch {}
-  $('go-models-list').innerHTML = list.map(m => {
-    const id = m.id;
-    const isActive = active && id === active;
+  const publication = window.MODEL_PUBLICATION || null;
+  if (!publication?.renderModelList) return;
+  publication.renderModelList({
+    provider: "gorouter",
+    container: 'go-models-list',
+    models: list,
+    catalog: models ? { models, complete: true } : state.goCatalog,
+    active,
+    chipOf: (id, row, ctx) => { const isActive = ctx.active;
+    const m = row?.source || row || { id };
     return modelPublicationChip("gorouter", id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer ${isActive ? 'bg-emerald/15 border border-emerald/50 text-emerald' : 'bg-teal/10 border border-teal/30 text-teal'}"
       onclick='goSelectModel(${JSON.stringify(id)})'
       title="клик = применить модель (settings.json + gorouter-active-model.txt) · 📋 = копия">
@@ -19856,7 +19879,9 @@ async function renderGoModels(models) {
       <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "gorouter")' title="Копировать /model id[1m]"
         class="text-faint hover:text-ink px-1">📋</button>
     </span>`);
-  }).join('');
+    },
+  });
+
   // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
   // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
   renderGoModelMap();
@@ -20375,6 +20400,7 @@ async function loadKkModels(force) {
 }
 
 async function renderKkModels(models) {
+  if (models) state.kkCatalog = { models, complete: true };
   if (models) state.kkModels = models;
   const list = state.kkModels || [];
   let active = state.kkActiveModel || '';
@@ -20383,9 +20409,16 @@ async function renderKkModels(models) {
     const j = await r.json();
     if (j.ok && j.model) { state.kkActiveModel = j.model; active = j.model; }
   } catch {}
-  $('kk-models-list').innerHTML = list.map(m => {
-    const id = m.id;
-    const isActive = active && id === active;
+  const publication = window.MODEL_PUBLICATION || null;
+  if (!publication?.renderModelList) return;
+  publication.renderModelList({
+    provider: "kktoken",
+    container: 'kk-models-list',
+    models: list,
+    catalog: models ? { models, complete: true } : state.kkCatalog,
+    active,
+    chipOf: (id, row, ctx) => { const isActive = ctx.active;
+    const m = row?.source || row || { id };
     // 🪤 Акцент вкладки — emerald, а emerald же во всём дашборде значит «активно».
     // Красить неактивные чипы в акцент, как это делают go/jw/sk, здесь нельзя: активная
     // модель перестала бы отличаться от остальных. Неактивные — нейтральные.
@@ -20396,7 +20429,9 @@ async function renderKkModels(models) {
       <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "kktoken")' title="Копировать /model id[1m]"
         class="text-faint hover:text-ink px-1">📋</button>
     </span>`);
-  }).join('');
+    },
+  });
+
   // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
   // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
   renderKkModelMap();
@@ -20895,8 +20930,16 @@ async function loadUcModels(force) {
 }
 
 async function renderUcModels(models) {
+  if (models) state.ucCatalog = { models, complete: true };
   if (models) state.ucModels = models;
-  const list = state.ucModels || [];
+  const publication = window.MODEL_PUBLICATION || null;
+
+  const rows = publication
+    ? publication.modelRows({ provider: "uncensoredlabs",
+    models: state.ucModels || [],
+    catalog: models ? { models, complete: true } : state.ucCatalog,
+    rowOf: row => row.source || row }).rows
+    : (models || []).map(row => ({ ...row, availability: 'listed' }));
   let active = state.ucActiveModel || '';
   // Доступность моделей — только ФАКТ, не расчёт. Площадка резервирует баланс по-своему для
   // каждой модели, и формула «резерв = prefix*in + max_out*out» врала (показывала 💸 всем).
@@ -20925,7 +20968,7 @@ async function renderUcModels(models) {
     const j = await r.json();
     if (j.ok && j.model) { state.ucActiveModel = j.model; active = j.model; }
   } catch {}
-  $('uc-models-list').innerHTML = list.map(m => {
+  $('uc-models-list').innerHTML = rows.map(m => {
     const id = m.id;
     const isActive = active && id === active;
     // 🪤 Акцент вкладки — crimson, а crimson же во всём дашборде значит «активно».
@@ -21571,15 +21614,23 @@ async function loadXcModels(force) {
 }
 
 async function renderXcModels(models) {
+  if (models) state.xcCatalog = { models, complete: true };
   if (models) state.xcModels = models;
-  const list = state.xcModels || [];
+  const publication = window.MODEL_PUBLICATION || null;
+
+  const rows = publication
+    ? publication.modelRows({ provider: "xingchi",
+    models: state.xcModels || [],
+    catalog: models ? { models, complete: true } : state.xcCatalog,
+    rowOf: row => row.source || row }).rows
+    : (models || []).map(row => ({ ...row, availability: 'listed' }));
   let active = state.xcActiveModel || '';
   try {
     const r = await fetch('/__switch/api/xc/active-model');
     const j = await r.json();
     if (j.ok && j.model) { state.xcActiveModel = j.model; active = j.model; }
   } catch {}
-  $('xc-models-list').innerHTML = list.map(m => {
+  $('xc-models-list').innerHTML = rows.map(m => {
     const id = m.id;
     const isActive = active && id === active;
     // 🪤 Акцент вкладки — purple, а purple же во всём дашборде значит «активно».
@@ -22112,6 +22163,7 @@ async function loadFgModels(force) {
 }
 
 async function renderFgModels(models) {
+  if (models) state.fgCatalog = { models, complete: true };
   if (models) state.fgModels = models;
   const list = state.fgModels || [];
   let active = state.fgActiveModel || '';
@@ -22120,9 +22172,16 @@ async function renderFgModels(models) {
     const j = await r.json();
     if (j.ok && j.model) { state.fgActiveModel = j.model; active = j.model; }
   } catch {}
-  $('fg-models-list').innerHTML = list.map(m => {
-    const id = m.id;
-    const isActive = active && id === active;
+  const publication = window.MODEL_PUBLICATION || null;
+  if (!publication?.renderModelList) return;
+  publication.renderModelList({
+    provider: "freegg",
+    container: 'fg-models-list',
+    models: list,
+    catalog: models ? { models, complete: true } : state.fgCatalog,
+    active,
+    chipOf: (id, row, ctx) => { const isActive = ctx.active;
+    const m = row?.source || row || { id };
     // 🪤 Акцент вкладки — red, а red же во всём дашборде значит «активно».
     // Красить неактивные чипы в акцент, как это делают go/jw/sk, здесь нельзя: активная
     // модель перестала бы отличаться от остальных. Неактивные — нейтральные.
@@ -22133,7 +22192,9 @@ async function renderFgModels(models) {
       <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "freegg")' title="Копировать /model id[1m]"
         class="text-faint hover:text-ink px-1">📋</button>
     </span>`);
-  }).join('');
+    },
+  });
+
   // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
   // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
   renderFgModelMap();
@@ -22655,15 +22716,23 @@ async function loadAxModels(force) {
 }
 
 async function renderAxModels(models) {
+  if (models) state.axCatalog = { models, complete: true };
   if (models) state.axModels = models;
-  const list = state.axModels || [];
+  const publication = window.MODEL_PUBLICATION || null;
+
+  const rows = publication
+    ? publication.modelRows({ provider: "apinex",
+    models: state.axModels || [],
+    catalog: models ? { models, complete: true } : state.axCatalog,
+    rowOf: row => row.source || row }).rows
+    : (models || []).map(row => ({ ...row, availability: 'listed' }));
   let active = state.axActiveModel || '';
   try {
     const r = await fetch('/__switch/api/ax/active-model');
     const j = await r.json();
     if (j.ok && j.model) { state.axActiveModel = j.model; active = j.model; }
   } catch {}
-  $('ax-models-list').innerHTML = list.map(m => {
+  $('ax-models-list').innerHTML = rows.map(m => {
     const id = m.id;
     const isActive = active && id === active;
     // Бесплатные модели площадка отдаёт с префиксом `free/` — это и есть признак.
@@ -23195,6 +23264,7 @@ async function loadKvModels(force) {
 }
 
 async function renderKvModels(models) {
+  if (models) state.kvCatalog = { models, complete: true };
   if (models) state.kvModels = models;
   const list = state.kvModels || [];
   let active = state.kvActiveModel || '';
@@ -23203,9 +23273,16 @@ async function renderKvModels(models) {
     const j = await r.json();
     if (j.ok && j.model) { state.kvActiveModel = j.model; active = j.model; }
   } catch {}
-  $('kv-models-list').innerHTML = list.map(m => {
-    const id = m.id;
-    const isActive = active && id === active;
+  const publication = window.MODEL_PUBLICATION || null;
+  if (!publication?.renderModelList) return;
+  publication.renderModelList({
+    provider: "kvotum",
+    container: 'kv-models-list',
+    models: list,
+    catalog: models ? { models, complete: true } : state.kvCatalog,
+    active,
+    chipOf: (id, row, ctx) => { const isActive = ctx.active;
+    const m = row?.source || row || { id };
     // 🪤 Акцент вкладки — violet, а violet же во всём дашборде значит «активно».
     // Красить неактивные чипы в акцент, как это делают go/jw/sk, здесь нельзя: активная
     // модель перестала бы отличаться от остальных. Неактивные — нейтральные.
@@ -23216,7 +23293,9 @@ async function renderKvModels(models) {
       <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "kvotum")' title="Копировать /model id[1m]"
         class="text-faint hover:text-ink px-1">📋</button>
     </span>`);
-  }).join('');
+    },
+  });
+
   // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
   // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
   renderKvModelMap();
@@ -23715,6 +23794,7 @@ async function loadTrModels(force) {
 }
 
 async function renderTrModels(models) {
+  if (models) state.trCatalog = { models, complete: true };
   if (models) state.trModels = models;
   const list = state.trModels || [];
   let active = state.trActiveModel || '';
@@ -23723,9 +23803,16 @@ async function renderTrModels(models) {
     const j = await r.json();
     if (j.ok && j.model) { state.trActiveModel = j.model; active = j.model; }
   } catch {}
-  $('tr-models-list').innerHTML = list.map(m => {
-    const id = m.id;
-    const isActive = active && id === active;
+  const publication = window.MODEL_PUBLICATION || null;
+  if (!publication?.renderModelList) return;
+  publication.renderModelList({
+    provider: "threerouter",
+    container: 'tr-models-list',
+    models: list,
+    catalog: models ? { models, complete: true } : state.trCatalog,
+    active,
+    chipOf: (id, row, ctx) => { const isActive = ctx.active;
+    const m = row?.source || row || { id };
     // 🪤 Акцент вкладки — sky, а sky же во всём дашборде значит «активно».
     // Красить неактивные чипы в акцент, как это делают go/jw/sk, здесь нельзя: активная
     // модель перестала бы отличаться от остальных. Неактивные — нейтральные.
@@ -23736,7 +23823,9 @@ async function renderTrModels(models) {
       <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "threerouter")' title="Копировать /model id[1m]"
         class="text-faint hover:text-ink px-1">📋</button>
     </span>`);
-  }).join('');
+    },
+  });
+
   // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
   // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
   renderTrModelMap();
@@ -24356,55 +24445,77 @@ async function loadPmSessionsLight() {
     paintSideBalance();   // сайдбар: цифра активного аккаунта и пул — из тех же данных
   } catch (e) { /* молча — следующий тик повторит */ }
 }
-async function loadPmModels(force) {
-  const keys = state.premier
-    .slice()
-    .sort((a, b) => (b.active ? 1 : 0) - (a.active ? 1 : 0))
-    .map(s => s.api_key)
-    .filter(Boolean);
-  if (!keys.length) return $('pm-models-list').innerHTML = '<span class="text-[10px] text-faint">нет ключей</span>';
-  $('pm-models-list').innerHTML = '<span class="text-[10px] text-faint">загрузка…</span>';
-  let lastNote = 'нет данных';
-  for (const key of keys) {
-    try {
-      const res = await fetch('/__switch/api/pm/models?api_key=' + encodeURIComponent(key) + (force ? '&force=1' : ''));
-      const data = await res.json();
-      if (data.ok && data.models?.length) { renderPmModels(data.models); return; }
-      if (data.note) lastNote = data.note;
-    } catch (e) { lastNote = e.message; }
-  }
-  $('pm-models-list').innerHTML = `<span class="text-[10px] text-faint">${esc(lastNote)} · все ключи не вернули моделей</span>`;
+// The allowlist keeps published chips visible outside the live catalog, but does not
+// make them selectable or add them to the tier-mapping catalog.
+async function loadPmModels(force = false) {
+  if (state.pmCatalogRequest) return state.pmCatalogRequest;
+  if (!force && Date.now() < (state.pmCatalogReadNext || 0)) return;
+  window.MODEL_PUBLICATION?.refresh();
+  const request = (async () => {
+    const [data, active] = await Promise.all([
+      fetch('/__switch/api/pm/models' + (force ? '?force=1' : ''), { cache: 'no-store', signal: AbortSignal.timeout(15000) })
+        .then(r => r.ok ? r.json() : null).catch(() => null),
+      fetch('/__switch/api/pm/active-model', { signal: AbortSignal.timeout(5000) }).then(r => r.json()).catch(() => null),
+    ]);
+    const fresh = data?.ok && Array.isArray(data.models) && Number.isFinite(data.freshForMs) && data.freshForMs > 0;
+    const models = fresh ? data.models : [];
+    const changed = JSON.stringify(state.pmModels || []) !== JSON.stringify(models);
+    state.pmModels = models;
+    state.pmCatalogComplete = !!(fresh && data.complete === true);
+    state.pmCatalogExpires = fresh ? Date.now() + data.freshForMs : 0;
+    state.pmCatalogReadNext = Date.now() + (state.pmCatalogComplete ? data.freshForMs : Math.min(45000, fresh ? data.freshForMs : 45000));
+    if (active && Object.hasOwn(active, 'model')) state.pmActiveModel = active.model;
+    clearTimeout(state.pmCatalogTimer);
+    if (fresh) state.pmCatalogTimer = setTimeout(() => {
+      state.pmModels = [];
+      renderPmModels();
+      if (models.length) renderPmModelMap(true);
+      window.MODEL_PUBLICATION?.refresh(true);
+    }, data.freshForMs);
+    renderPmModels();
+    if (changed) renderPmModelMap(true);
+    await window.MODEL_PUBLICATION?.refresh(true);
+  })();
+  state.pmCatalogRequest = request;
+  try { await request; } finally { state.pmCatalogRequest = null; }
 }
 
-async function renderPmModels(models) {
-  if (models) state.pmModels = models;
-  const list = state.pmModels || [];
-  let active = state.pmActiveModel || '';
-  try {
-    const r = await fetch('/__switch/api/pm/active-model');
-    const j = await r.json();
-    if (j.ok && j.model) { state.pmActiveModel = j.model; active = j.model; }
-  } catch {}
-  $('pm-models-list').innerHTML = list.map(m => {
-    const id = m.id;
-    const isActive = active && id === active;
-    // 🪤 Акцент вкладки — amber, а amber же во всём дашборде значит «активно».
-    // Красить неактивные чипы в акцент, как это делают go/jw/sk, здесь нельзя: активная
-    // модель перестала бы отличаться от остальных. Неактивные — нейтральные.
-    return modelPublicationChip("premier", id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer ${isActive ? 'bg-amber/15 border border-amber/50 text-amber' : 'bg-elevated border border-line-soft text-muted hover:border-line'}"
-      onclick='pmSelectModel(${JSON.stringify(id)})'
-      title="клик = применить модель (settings.json + premier-active-model.txt) · 📋 = копия">
-      ${esc(id)}
-      <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "premier")' title="Копировать /model id[1m]"
-        class="text-faint hover:text-ink px-1">📋</button>
+function renderPmModels() {
+  const host = $('pm-models-list');
+  const fresh = Date.now() < (state.pmCatalogExpires || 0);
+  const list = fresh ? state.pmModels || [] : [];
+  const publication = window.MODEL_PUBLICATION || null;
+  const published = publication?.publishedFor?.('premier') || [];
+  const publishedById = new Map(published.map(model => [model.model, model]));
+  const ids = new Set(list.map(model => model.id));
+  const rows = list.map(({ id }) => ({ id, availability: 'listed', model: publishedById.get(id) }));
+  for (const model of published) {
+    if (ids.has(model.model)) continue;
+    rows.push({ id: model.model, availability: fresh && model.availability === 'missing' ? 'missing' : 'unknown', model });
+  }
+  const signature = JSON.stringify([rows.map(({ id, availability, model }) => [id, availability, model?.contextTokens]), state.pmActiveModel, fresh, state.pmCatalogComplete]);
+  if (host.dataset.pmModels === signature) return;
+  host.dataset.pmModels = signature;
+  const jsArg = id => esc(JSON.stringify(id)).replace(/'/g, '&#39;');
+  host.innerHTML = rows.map(({ id, availability, model }) => {
+    const listed = availability === 'listed';
+    const status = publication?.catalogStatus?.(availability);
+    const active = id === state.pmActiveModel;
+    const command = model ? '/model ' + model.id + (model.contextTokens >= 1000000 && !model.id.includes('[') ? '[1m]' : '') : '';
+    return modelPublicationChip('premier', id, `<span class="pm-model-choice inline-flex flex-wrap items-center gap-1 text-[11px] font-mono">
+      <button type="button" class="pm-model-apply ${active && listed ? 'text-amber' : 'text-muted'}" ${listed ? `onclick='pmSelectModel(${jsArg(id)})'` : 'disabled'}
+        title="${listed ? 'Применить модель' : status?.detail || 'Нет подтверждения каталога'}">${esc(id)}</button>
+      <button type="button" class="text-faint hover:text-ink px-1" title="Копировать команду /model" aria-label="Копировать команду /model"
+        onclick='${model ? `copyToClipboard(${jsArg(command)}, ${jsArg('команда /model скопирована')})` : `copyModelCmd(${jsArg(id)}, "premier")`}'>📋</button>
+      ${status ? `<span class="mp-catalog-badge" data-availability="${availability}" title="${status.detail}">${status.label}</span>` : ''}
     </span>`);
-  }).join('');
-  // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
-  // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
-  renderPmModelMap();
+  }).join('') || `<span class="text-[10px] text-faint">${fresh && state.pmCatalogComplete ? 'Каталог пуст' : 'Доступность не проверена'}</span>`;
 }
+document.addEventListener('abuse-hub:model-publications', () => {
+  if (state.loaded.premier) renderPmModels();
+});
 async function pmSelectModel(id) {
-  if (!id) return toast('нет model id', 'warn');
+  if (Date.now() >= (state.pmCatalogExpires || 0) || !state.pmModels?.some(model => model.id === id)) return;
   try {
     toast('⏳ применяю ' + id + '…', 'info', 2000);
     const res = await fetch('/__switch/api/pm/set-model', {
@@ -24418,7 +24529,7 @@ async function pmSelectModel(id) {
       ? ` (в settings.json как ${data.settingsModel})` : '';
     toast('✓ ' + (data.model || id) + written + ' записана. ПЕРЕЗАПУСТИ Claude Code — '
       + 'живая сессия модель не меняет (или /model ' + (data.model || id) + ' внутри неё)', 'success', 9000);
-    renderPmModels(state.pmModels);
+    renderPmModels();
   } catch (e) { toast('pmSelectModel: ' + e.message, 'error'); }
 }
 
@@ -24862,7 +24973,7 @@ async function loadPmModelMap() {
   } catch (e) { /* модельмап может отсутствовать — не критично */ }
 }
 
-async function renderPmModelMap() {
+function renderPmModelMap(preserveDraft = false) {
   const mm = state.pmModelMap || {};
   const models = (state.pmModels || []).map(m => m.id);
   // Сохранённые цели держим в опциях ВСЕГДА: /pm/models ходит в апстрим и приезжает
@@ -24871,8 +24982,9 @@ async function renderPmModelMap() {
   // 💾 Сохранить в этот момент затирал его null'ами). Дубли режет Set.
   const opts = [...new Set(['', ...models, mm.opus, mm.sonnet, mm.haiku].filter(v => typeof v === 'string'))];
   const sel = (name) => {
-    const val = mm[name] || '';
-    const o = opts.map(id => `<option value="${esc(id)}"${id === val ? ' selected' : ''}>${id ? esc(id) : '— как есть —'}</option>`).join('');
+    const val = (preserveDraft ? $('pm-mm-' + name)?.value : undefined) ?? (mm[name] || '');
+    const choices = opts.includes(val) ? opts : [...opts, val];
+    const o = choices.map(id => `<option value="${esc(id)}"${id === val ? ' selected' : ''}>${id ? esc(id) : '— как есть —'}</option>`).join('');
     return `<label class="flex flex-col gap-1"><span class="text-[10px] text-faint">${name}</span>
       <select id="pm-mm-${name}" class="text-xs bg-elevated border border-line-soft rounded-lg px-2 py-1.5 w-full">${o}</select></label>`;
   };
@@ -25142,6 +25254,7 @@ function vnModelRank(id) {
   return base + Math.min(ver * 10, 90) + cheap;
 }
 async function renderVnModels(models) {
+  if (models) state.vnCatalog = { models, complete: true };
   if (models) state.vnModels = models;
   const list = [...(state.vnModels || [])].sort((a, b) => vnModelRank(b.id) - vnModelRank(a.id));
   let active = state.vnActiveModel || '';
@@ -25150,9 +25263,16 @@ async function renderVnModels(models) {
     const j = await r.json();
     if (j.ok && j.model) { state.vnActiveModel = j.model; active = j.model; }
   } catch {}
-  $('vn-models-list').innerHTML = list.map(m => {
-    const id = m.id;
-    const isActive = active && id === active;
+  const publication = window.MODEL_PUBLICATION || null;
+  if (!publication?.renderModelList) return;
+  publication.renderModelList({
+    provider: "vani",
+    container: 'vn-models-list',
+    models: list,
+    catalog: models ? { models, complete: true } : state.vnCatalog,
+    active,
+    chipOf: (id, row, ctx) => { const isActive = ctx.active;
+    const m = row?.source || row || { id };
     // 🪤 Акцент вкладки — indigo, а indigo же во всём дашборде значит «активно».
     // Красить неактивные чипы в акцент, как это делают go/jw/sk, здесь нельзя: активная
     // модель перестала бы отличаться от остальных. Неактивные — нейтральные.
@@ -25163,7 +25283,9 @@ async function renderVnModels(models) {
       <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "vani")' title="Копировать /model id[1m]"
         class="text-faint hover:text-ink px-1">📋</button>
     </span>`);
-  }).join('');
+    },
+  });
+
   // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
   // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
   renderVnModelMap();
@@ -25688,6 +25810,7 @@ async function loadDcModels(force) {
 }
 
 async function renderDcModels(models) {
+  if (models) state.dcCatalog = { models, complete: true };
   if (models) state.dcModels = models;
   const list = state.dcModels || [];
   let active = state.dcActiveModel || '';
@@ -25696,9 +25819,16 @@ async function renderDcModels(models) {
     const j = await r.json();
     if (j.ok && j.model) { state.dcActiveModel = j.model; active = j.model; }
   } catch {}
-  $('dc-models-list').innerHTML = list.map(m => {
-    const id = m.id;
-    const isActive = active && id === active;
+  const publication = window.MODEL_PUBLICATION || null;
+  if (!publication?.renderModelList) return;
+  publication.renderModelList({
+    provider: "dacall",
+    container: 'dc-models-list',
+    models: list,
+    catalog: models ? { models, complete: true } : state.dcCatalog,
+    active,
+    chipOf: (id, row, ctx) => { const isActive = ctx.active;
+    const m = row?.source || row || { id };
     // 🪤 Акцент вкладки — orange, а orange же во всём дашборде значит «активно».
     // Красить неактивные чипы в акцент, как это делают go/jw/sk, здесь нельзя: активная
     // модель перестала бы отличаться от остальных. Неактивные — нейтральные.
@@ -25709,7 +25839,9 @@ async function renderDcModels(models) {
       <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "dacall")' title="Копировать /model id[1m]"
         class="text-faint hover:text-ink px-1">📋</button>
     </span>`);
-  }).join('');
+    },
+  });
+
   // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
   // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
   renderDcModelMap();
@@ -26208,6 +26340,7 @@ async function loadCpModels(force) {
 }
 
 async function renderCpModels(models) {
+  if (models) state.cpCatalog = { models, complete: true };
   if (models) state.cpModels = models;
   const list = state.cpModels || [];
   let active = state.cpActiveModel || '';
@@ -26216,9 +26349,16 @@ async function renderCpModels(models) {
     const j = await r.json();
     if (j.ok && j.model) { state.cpActiveModel = j.model; active = j.model; }
   } catch {}
-  $('cp-models-list').innerHTML = list.map(m => {
-    const id = m.id;
-    const isActive = active && id === active;
+  const publication = window.MODEL_PUBLICATION || null;
+  if (!publication?.renderModelList) return;
+  publication.renderModelList({
+    provider: "cleanapis",
+    container: 'cp-models-list',
+    models: list,
+    catalog: models ? { models, complete: true } : state.cpCatalog,
+    active,
+    chipOf: (id, row, ctx) => { const isActive = ctx.active;
+    const m = row?.source || row || { id };
     // 🪤 Акцент вкладки — blue, а blue же во всём дашборде значит «активно».
     // Красить неактивные чипы в акцент, как это делают go/jw/sk, здесь нельзя: активная
     // модель перестала бы отличаться от остальных. Неактивные — нейтральные.
@@ -26229,7 +26369,9 @@ async function renderCpModels(models) {
       <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "cleanapis")' title="Копировать /model id[1m]"
         class="text-faint hover:text-ink px-1">📋</button>
     </span>`);
-  }).join('');
+    },
+  });
+
   // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
   // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
   renderCpModelMap();
@@ -26728,6 +26870,7 @@ async function loadAbModels(force) {
 }
 
 async function renderAbModels(models) {
+  if (models) state.abCatalog = { models, complete: true };
   if (models) state.abModels = models;
   const list = state.abModels || [];
   let active = state.abActiveModel || '';
@@ -26736,9 +26879,16 @@ async function renderAbModels(models) {
     const j = await r.json();
     if (j.ok && j.model) { state.abActiveModel = j.model; active = j.model; }
   } catch {}
-  $('ab-models-list').innerHTML = list.map(m => {
-    const id = m.id;
-    const isActive = active && id === active;
+  const publication = window.MODEL_PUBLICATION || null;
+  if (!publication?.renderModelList) return;
+  publication.renderModelList({
+    provider: "artbloom",
+    container: 'ab-models-list',
+    models: list,
+    catalog: models ? { models, complete: true } : state.abCatalog,
+    active,
+    chipOf: (id, row, ctx) => { const isActive = ctx.active;
+    const m = row?.source || row || { id };
     // 🪤 Акцент вкладки — pink, а pink же во всём дашборде значит «активно».
     // Красить неактивные чипы в акцент, как это делают go/jw/sk, здесь нельзя: активная
     // модель перестала бы отличаться от остальных. Неактивные — нейтральные.
@@ -26749,7 +26899,9 @@ async function renderAbModels(models) {
       <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "artbloom")' title="Копировать /model id[1m]"
         class="text-faint hover:text-ink px-1">📋</button>
     </span>`);
-  }).join('');
+    },
+  });
+
   // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
   // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
   renderAbModelMap();
@@ -27250,15 +27402,23 @@ async function loadFxModels(force) {
 }
 
 async function renderFxModels(models) {
+  if (models) state.fxCatalog = { models, complete: true };
   if (models) state.fxModels = models;
-  const list = state.fxModels || [];
+  const publication = window.MODEL_PUBLICATION || null;
+
+  const rows = publication
+    ? publication.modelRows({ provider: "fxqidian",
+    models: state.fxModels || [],
+    catalog: models ? { models, complete: true } : state.fxCatalog,
+    rowOf: row => row.source || row }).rows
+    : (models || []).map(row => ({ ...row, availability: 'listed' }));
   let active = state.fxActiveModel || '';
   try {
     const r = await fetch('/__switch/api/fx/active-model');
     const j = await r.json();
     if (j.ok && j.model) { state.fxActiveModel = j.model; active = j.model; }
   } catch {}
-  $('fx-models-list').innerHTML = list.map(m => {
+  $('fx-models-list').innerHTML = rows.map(m => {
     const id = m.id;
     const isActive = active && id === active;
     // Каталог врёт: снятые модели (410/503) остаются в /v1/models. На «Обновить»
@@ -27801,6 +27961,7 @@ async function loadLsModels(force) {
 }
 
 async function renderLsModels(models) {
+  if (models) state.lsCatalog = { models, complete: true };
   if (models) state.lsModels = models;
   const list = state.lsModels || [];
   let active = state.lsActiveModel || '';
@@ -27809,9 +27970,16 @@ async function renderLsModels(models) {
     const j = await r.json();
     if (j.ok && j.model) { state.lsActiveModel = j.model; active = j.model; }
   } catch {}
-  $('ls-models-list').innerHTML = list.map(m => {
-    const id = m.id;
-    const isActive = active && id === active;
+  const publication = window.MODEL_PUBLICATION || null;
+  if (!publication?.renderModelList) return;
+  publication.renderModelList({
+    provider: "lsapi",
+    container: 'ls-models-list',
+    models: list,
+    catalog: models ? { models, complete: true } : state.lsCatalog,
+    active,
+    chipOf: (id, row, ctx) => { const isActive = ctx.active;
+    const m = row?.source || row || { id };
     // 🪤 Акцент вкладки — violet, а violet же во всём дашборде значит «активно».
     // Красить неактивные чипы в акцент, как это делают go/jw/sk, здесь нельзя: активная
     // модель перестала бы отличаться от остальных. Неактивные — нейтральные.
@@ -27822,7 +27990,9 @@ async function renderLsModels(models) {
       <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "lsapi")' title="Копировать /model id[1m]"
         class="text-faint hover:text-ink px-1">📋</button>
     </span>`);
-  }).join('');
+    },
+  });
+
   // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
   // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
   renderLsModelMap();
@@ -28322,6 +28492,7 @@ async function loadBdModels(force) {
 }
 
 async function renderBdModels(models) {
+  if (models) state.bdCatalog = { models, complete: true };
   if (models) state.bdModels = models;
   const list = state.bdModels || [];
   let active = state.bdActiveModel || '';
@@ -28844,6 +29015,7 @@ async function loadNvModels(force) {
 }
 
 async function renderNvModels(models) {
+  if (models) state.nvCatalog = { models, complete: true };
   if (models) state.nvModels = models;
   const list = state.nvModels || [];
   let active = state.nvActiveModel || '';
@@ -28852,9 +29024,16 @@ async function renderNvModels(models) {
     const j = await r.json();
     if (j.ok && j.model) { state.nvActiveModel = j.model; active = j.model; }
   } catch {}
-  $('nv-models-list').innerHTML = list.map(m => {
-    const id = m.id;
-    const isActive = active && id === active;
+  const publication = window.MODEL_PUBLICATION || null;
+  if (!publication?.renderModelList) return;
+  publication.renderModelList({
+    provider: "nova",
+    container: 'nv-models-list',
+    models: list,
+    catalog: models ? { models, complete: true } : state.nvCatalog,
+    active,
+    chipOf: (id, row, ctx) => { const isActive = ctx.active;
+    const m = row?.source || row || { id };
     // 🪤 Акцент вкладки — cyan, а cyan же во всём дашборде значит «активно».
     // Красить неактивные чипы в акцент, как это делают go/jw/sk, здесь нельзя: активная
     // модель перестала бы отличаться от остальных. Неактивные — нейтральные.
@@ -28865,7 +29044,9 @@ async function renderNvModels(models) {
       <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "nova")' title="Копировать /model id[1m]"
         class="text-faint hover:text-ink px-1">📋</button>
     </span>`);
-  }).join('');
+    },
+  });
+
   // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
   // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
   renderNvModelMap();
@@ -29364,6 +29545,7 @@ async function loadOdModels(force) {
 }
 
 async function renderOdModels(models) {
+  if (models) state.odCatalog = { models, complete: true };
   if (models) state.odModels = models;
   const list = state.odModels || [];
   let active = state.odActiveModel || '';
@@ -29372,9 +29554,16 @@ async function renderOdModels(models) {
     const j = await r.json();
     if (j.ok && j.model) { state.odActiveModel = j.model; active = j.model; }
   } catch {}
-  $('od-models-list').innerHTML = list.map(m => {
-    const id = m.id;
-    const isActive = active && id === active;
+  const publication = window.MODEL_PUBLICATION || null;
+  if (!publication?.renderModelList) return;
+  publication.renderModelList({
+    provider: "odyssey",
+    container: 'od-models-list',
+    models: list,
+    catalog: models ? { models, complete: true } : state.odCatalog,
+    active,
+    chipOf: (id, row, ctx) => { const isActive = ctx.active;
+    const m = row?.source || row || { id };
     // 🪤 Акцент вкладки — lime, а lime же во всём дашборде значит «активно».
     // Красить неактивные чипы в акцент, как это делают go/jw/sk, здесь нельзя: активная
     // модель перестала бы отличаться от остальных. Неактивные — нейтральные.
@@ -29385,7 +29574,9 @@ async function renderOdModels(models) {
       <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "odyssey")' title="Копировать /model id[1m]"
         class="text-faint hover:text-ink px-1">📋</button>
     </span>`);
-  }).join('');
+    },
+  });
+
   // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
   // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
   renderOdModelMap();
@@ -29919,6 +30110,7 @@ async function loadBaiModels(force) {
 }
 
 async function renderBaiModels(models) {
+  if (models) state.baiCatalog = { models, complete: true };
   if (models) state.baiModels = models;
   const list = state.baiModels || [];
   let active = state.baiActiveModel || '';
@@ -29927,9 +30119,16 @@ async function renderBaiModels(models) {
     const j = await r.json();
     if (j.ok && j.model) { state.baiActiveModel = j.model; active = j.model; }
   } catch {}
-  $('bai-models-list').innerHTML = list.map(m => {
-    const id = m.id;
-    const isActive = active && id === active;
+  const publication = window.MODEL_PUBLICATION || null;
+  if (!publication?.renderModelList) return;
+  publication.renderModelList({
+    provider: "bai",
+    container: 'bai-models-list',
+    models: list,
+    catalog: models ? { models, complete: true } : state.baiCatalog,
+    active,
+    chipOf: (id, row, ctx) => { const isActive = ctx.active;
+    const m = row?.source || row || { id };
     // 🪤 Акцент вкладки — amber, а amber же во всём дашборде значит «активно».
     // Красить неактивные чипы в акцент, как это делают go/jw/sk, здесь нельзя: активная
     // модель перестала бы отличаться от остальных. Неактивные — нейтральные.
@@ -29940,7 +30139,9 @@ async function renderBaiModels(models) {
       <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "bai")' title="Копировать /model id[1m]"
         class="text-faint hover:text-ink px-1">📋</button>
     </span>`);
-  }).join('');
+    },
+  });
+
   // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
   // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
   renderBaiModelMap();
@@ -30442,6 +30643,7 @@ async function loadUkModels(force) {
 }
 
 async function renderUkModels(models) {
+  if (models) state.ukCatalog = { models, complete: true };
   if (models) state.ukModels = models;
   const list = state.ukModels || [];
   let active = state.ukActiveModel || '';
@@ -30450,9 +30652,16 @@ async function renderUkModels(models) {
     const j = await r.json();
     if (j.ok && j.model) { state.ukActiveModel = j.model; active = j.model; }
   } catch {}
-  $('uk-models-list').innerHTML = list.map(m => {
-    const id = m.id;
-    const isActive = active && id === active;
+  const publication = window.MODEL_PUBLICATION || null;
+  if (!publication?.renderModelList) return;
+  publication.renderModelList({
+    provider: "getunikey",
+    container: 'uk-models-list',
+    models: list,
+    catalog: models ? { models, complete: true } : state.ukCatalog,
+    active,
+    chipOf: (id, row, ctx) => { const isActive = ctx.active;
+    const m = row?.source || row || { id };
     // 🪤 Акцент вкладки — sky, а sky же во всём дашборде значит «активно».
     // Красить неактивные чипы в акцент, как это делают go/jw/sk, здесь нельзя: активная
     // модель перестала бы отличаться от остальных. Неактивные — нейтральные.
@@ -30463,7 +30672,9 @@ async function renderUkModels(models) {
       <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "getunikey")' title="Копировать /model id[1m]"
         class="text-faint hover:text-ink px-1">📋</button>
     </span>`);
-  }).join('');
+    },
+  });
+
   // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
   // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
   renderUkModelMap();
@@ -30979,6 +31190,7 @@ async function loadApModels(force) {
 }
 
 async function renderApModels(models) {
+  if (models) state.kkCatalog = { models, complete: true };
   if (models) state.kkModels = models;
   const list = state.kkModels || [];
   let active = state.kkActiveModel || '';
@@ -30987,9 +31199,16 @@ async function renderApModels(models) {
     const j = await r.json();
     if (j.ok && j.model) { state.kkActiveModel = j.model; active = j.model; }
   } catch {}
-  $('ap-models-list').innerHTML = list.map(m => {
-    const id = m.id;
-    const isActive = active && id === active;
+  const publication = window.MODEL_PUBLICATION || null;
+  if (!publication?.renderModelList) return;
+  publication.renderModelList({
+    provider: "aipm",
+    container: 'ap-models-list',
+    models: list,
+    catalog: models ? { models, complete: true } : state.kkCatalog,
+    active,
+    chipOf: (id, row, ctx) => { const isActive = ctx.active;
+    const m = row?.source || row || { id };
     // 🪤 Акцент вкладки — indigo, а indigo же во всём дашборде значит «активно».
     // Красить неактивные чипы в акцент, как это делают go/jw/sk, здесь нельзя: активная
     // модель перестала бы отличаться от остальных. Неактивные — нейтральные.
@@ -31000,7 +31219,9 @@ async function renderApModels(models) {
       <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "aipm")' title="Копировать /model id[1m]"
         class="text-faint hover:text-ink px-1">📋</button>
     </span>`);
-  }).join('');
+    },
+  });
+
   // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
   // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
   renderApModelMap();
@@ -31560,15 +31781,23 @@ function hnModelsSorted() {
 }
 
 async function renderHnModels(models) {
+  if (models) state.hnCatalog = { models, complete: true };
   if (models) state.hnModels = models;
-  const list = hnModelsSorted();
+  const publication = window.MODEL_PUBLICATION || null;
+
+  const rows = publication
+    ? publication.modelRows({ provider: "hcnsec",
+    models: state.hnModels || [],
+    catalog: models ? { models, complete: true } : state.hnCatalog,
+    rowOf: row => row.source || row }).rows
+    : (models || []).map(row => ({ ...row, availability: 'listed' }));
   let active = state.hnActiveModel || '';
   try {
     const r = await fetch('/__switch/api/hn/active-model');
     const j = await r.json();
     if (j.ok && j.model) { state.hnActiveModel = j.model; active = j.model; }
   } catch {}
-  $('hn-models-list').innerHTML = list.map(m => {
+  $('hn-models-list').innerHTML = rows.map(m => {
     const id = m.id;
     const isActive = active && id === active;
     const bad = HN_MODEL_BAD[id];
@@ -32217,14 +32446,21 @@ async function loadAkModels(force) {
   renderAkModels();
 }
 
-async function renderAkModels() {
-  const list = state.akModels?.length ? state.akModels : AK_MODELS.map(id => ({ id }));
+async function renderAkModels(models) {
+  const publication = window.MODEL_PUBLICATION || null;
+
+  const rows = publication
+    ? publication.modelRows({ provider: "aikeysapi",
+    models: state.akModels || [],
+    catalog: models ? { models, complete: true } : state.akCatalog,
+    rowOf: row => row.source || row }).rows
+    : (models || []).map(row => ({ ...row, availability: 'listed' }));
   let active = state.akActiveModel || '';
   try {
     const d = await fetch('/__switch/api/ak/active-model').then(r => r.json());
     if (d.ok && d.model) state.akActiveModel = active = d.model;
   } catch {}
-  $('ak-models-list').innerHTML = list.map(({ id }) => modelPublicationChip("aikeysapi", id, `<span onclick='akSelectModel(${JSON.stringify(id)})'
+  $('ak-models-list').innerHTML = rows.map(({ id }) => modelPublicationChip("aikeysapi", id, `<span onclick='akSelectModel(${JSON.stringify(id)})'
     class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer border ${id === active ? 'bg-teal/15 border-teal/50 text-teal' : 'bg-cyan/10 border-cyan/30 text-cyan'}">
     ${esc(id)}<button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "aikeysapi")' title="Копировать /model id (AIKeysAPI — БЕЗ [1m], решение владельца 12.09)" class="text-faint hover:text-ink px-1">📋</button></span>`)).join('');
   renderAkModelMap();
@@ -33794,14 +34030,21 @@ async function loadRmModels(force) {
   renderRmModels();
 }
 
-async function renderRmModels() {
-  const list = state.rmModels?.length ? state.rmModels : RM_MODELS_FALLBACK.map(id => ({ id }));
+async function renderRmModels(models) {
+  const publication = window.MODEL_PUBLICATION || null;
+
+  const rows = publication
+    ? publication.modelRows({ provider: "rumeng",
+    models: state.rmModels || [],
+    catalog: models ? { models, complete: true } : state.rmCatalog,
+    rowOf: row => row.source || row }).rows
+    : (models || []).map(row => ({ ...row, availability: 'listed' }));
   let active = state.rmActiveModel || '';
   try {
     const d = await fetch('/__switch/api/rm/active-model').then(r => r.json());
     if (d.ok && d.model) state.rmActiveModel = active = d.model;
   } catch {}
-  $('rm-models-list').innerHTML = list.map(({ id }) => modelPublicationChip("rumeng", id, `<span onclick='rmSelectModel(${JSON.stringify(id)})'
+  $('rm-models-list').innerHTML = rows.map(({ id }) => modelPublicationChip("rumeng", id, `<span onclick='rmSelectModel(${JSON.stringify(id)})'
     class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer border ${id === active ? 'bg-violet/15 border-violet/50 text-violet' : 'bg-azure/10 border-azure/30 text-azure'}">
     ${esc(id)}<button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "rumeng")' title="Копировать /model id[1m]" class="text-faint hover:text-ink px-1">📋</button></span>`)).join('');
   renderRmModelMap();
@@ -34451,6 +34694,7 @@ async function loadJwModels(force) {
 }
 
 async function renderJwModels(models) {
+  if (models) state.jwCatalog = { models, complete: true };
   if (models) state.jwModels = models;
   const list = state.jwModels || [];
   let active = state.jwActiveModel || '';
@@ -34459,9 +34703,16 @@ async function renderJwModels(models) {
     const j = await r.json();
     if (j.ok && j.model) { state.jwActiveModel = j.model; active = j.model; }
   } catch {}
-  $('jw-models-list').innerHTML = list.map(m => {
-    const id = m.id;
-    const isActive = active && id === active;
+  const publication = window.MODEL_PUBLICATION || null;
+  if (!publication?.renderModelList) return;
+  publication.renderModelList({
+    provider: "justwoker",
+    container: 'jw-models-list',
+    models: list,
+    catalog: models ? { models, complete: true } : state.jwCatalog,
+    active,
+    chipOf: (id, row, ctx) => { const isActive = ctx.active;
+    const m = row?.source || row || { id };
     return modelPublicationChip("justwoker", id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer ${isActive ? 'bg-emerald/15 border border-emerald/50 text-emerald' : 'bg-amber/10 border border-amber/30 text-amber'}"
       onclick='jwSelectModel(${JSON.stringify(id)})'
       title="клик = применить модель (settings.json + justwoker-active-model.txt) · 📋 = копия">
@@ -34469,7 +34720,9 @@ async function renderJwModels(models) {
       <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "justwoker")' title="Копировать /model id[1m]"
         class="text-faint hover:text-ink px-1">📋</button>
     </span>`);
-  }).join('');
+    },
+  });
+
   // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
   // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
   renderJwModelMap();
@@ -34995,6 +35248,7 @@ async function loadSkModels(force) {
 }
 
 async function renderSkModels(models) {
+  if (models) state.skCatalog = { models, complete: true };
   if (models) state.skModels = models;
   const list = state.skModels || [];
   let active = state.skActiveModel || '';
@@ -35003,9 +35257,16 @@ async function renderSkModels(models) {
     const j = await r.json();
     if (j.ok && j.model) { state.skActiveModel = j.model; active = j.model; }
   } catch {}
-  $('sk-models-list').innerHTML = list.map(m => {
-    const id = m.id;
-    const isActive = active && id === active;
+  const publication = window.MODEL_PUBLICATION || null;
+  if (!publication?.renderModelList) return;
+  publication.renderModelList({
+    provider: "seekai",
+    container: 'sk-models-list',
+    models: list,
+    catalog: models ? { models, complete: true } : state.skCatalog,
+    active,
+    chipOf: (id, row, ctx) => { const isActive = ctx.active;
+    const m = row?.source || row || { id };
     return modelPublicationChip("seekai", id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer ${isActive ? 'bg-emerald/15 border border-emerald/50 text-emerald' : 'bg-cyan/10 border border-cyan/30 text-cyan'}"
       onclick='skSelectModel(${JSON.stringify(id)})'
       title="клик = применить модель (settings.json + seekai-active-model.txt) · 📋 = копия">
@@ -35013,7 +35274,9 @@ async function renderSkModels(models) {
       <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "seekai")' title="Копировать /model id[1m]"
         class="text-faint hover:text-ink px-1">📋</button>
     </span>`);
-  }).join('');
+    },
+  });
+
   // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
   // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
   renderSkModelMap();
@@ -35544,15 +35807,23 @@ async function loadTsModels(force) {
 }
 
 async function renderTsModels(models) {
+  if (models) state.tsCatalog = { models, complete: true };
   if (models) state.tsModels = models;
-  const list = state.tsModels || [];
+  const publication = window.MODEL_PUBLICATION || null;
+
+  const rows = publication
+    ? publication.modelRows({ provider: "truesota",
+    models: state.tsModels || [],
+    catalog: models ? { models, complete: true } : state.tsCatalog,
+    rowOf: row => row.source || row }).rows
+    : (models || []).map(row => ({ ...row, availability: 'listed' }));
   let active = state.tsActiveModel || '';
   try {
     const r = await fetch('/__switch/api/ts/active-model');
     const j = await r.json();
     if (j.ok && j.model) { state.tsActiveModel = j.model; active = j.model; }
   } catch {}
-  $('ts-models-list').innerHTML = list.map(m => {
+  $('ts-models-list').innerHTML = rows.map(m => {
     const id = m.id;
     const isActive = active && id === active;
     // 🪤 Непригодные модели не скрываем, но и не показываем как равные: шлюз отвечает
@@ -36143,6 +36414,7 @@ async function loadTbModels(force) {
 }
 
 async function renderTbModels(models) {
+  if (models) state.tbCatalog = { models, complete: true };
   if (models) state.tbModels = models;
   const list = state.tbModels || [];
   let active = state.tbActiveModel || '';
@@ -36151,9 +36423,16 @@ async function renderTbModels(models) {
     const j = await r.json();
     if (j.ok && j.model) { state.tbActiveModel = j.model; active = j.model; }
   } catch {}
-  $('tb-models-list').innerHTML = list.map(m => {
-    const id = m.id;
-    const isActive = active && id === active;
+  const publication = window.MODEL_PUBLICATION || null;
+  if (!publication?.renderModelList) return;
+  publication.renderModelList({
+    provider: "tabi",
+    container: 'tb-models-list',
+    models: list,
+    catalog: models ? { models, complete: true } : state.tbCatalog,
+    active,
+    chipOf: (id, row, ctx) => { const isActive = ctx.active;
+    const m = row?.source || row || { id };
     return modelPublicationChip("tabi", id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer ${isActive ? 'bg-emerald/15 border border-emerald/50 text-emerald' : 'bg-violet/10 border border-violet/30 text-violet'}"
       onclick='tbSelectModel(${JSON.stringify(id)})'
       title="клик = применить модель (settings.json + tabi-active-model.txt) · 📋 = копия">
@@ -36161,7 +36440,9 @@ async function renderTbModels(models) {
       <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "tabi")' title="Копировать /model id[1m]"
         class="text-faint hover:text-ink px-1">📋</button>
     </span>`);
-  }).join('');
+    },
+  });
+
   // как в renderArModels/renderGoModels: без этого селекты маппинга остаются пустыми.
   renderTbModelMap();
 }
@@ -36680,6 +36961,7 @@ const XP_DEAD_MODELS = {
 };
 
 async function renderXpModels(models) {
+  if (models) state.xpCatalog = { models, complete: true };
   if (models) state.xpModels = models;
   const list = state.xpModels || [];
   let active = state.xpActiveModel || '';
@@ -36688,9 +36970,16 @@ async function renderXpModels(models) {
     const j = await r.json();
     if (j.ok && j.model) { state.xpActiveModel = j.model; active = j.model; }
   } catch {}
-  $('xp-models-list').innerHTML = list.map(m => {
-    const id = m.id;
-    const isActive = active && id === active;
+  const publication = window.MODEL_PUBLICATION || null;
+  if (!publication?.renderModelList) return;
+  publication.renderModelList({
+    provider: "xpeach",
+    container: 'xp-models-list',
+    models: list,
+    catalog: models ? { models, complete: true } : state.xpCatalog,
+    active,
+    chipOf: (id, row, ctx) => { const isActive = ctx.active;
+    const m = row?.source || row || { id };
     // Модель без anthropic в supported_endpoint_types на этом шлюзе пойдёт только
     // через OpenAI-эндпоинт — keepalive её не вытянет, поэтому помечаем бейджем.
     const eps = m.supported_endpoint_types || [];
@@ -36705,7 +36994,9 @@ async function renderXpModels(models) {
       <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "xpeach")' title="Копировать /model id[1m]"
         class="text-faint hover:text-ink px-1">📋</button>
     </span>`);
-  }).join('');
+    },
+  });
+
   // как в renderTbModels: без этого селекты маппинга остаются пустыми.
   renderXpModelMap();
 }
@@ -44267,7 +44558,7 @@ function autoRefreshTick() {
       case 'apinex':       loadAxSessionsLight(); break;
       case 'kvotum':       loadKvSessionsLight(); break;
       case 'threerouter':       loadTrSessionsLight(); break;
-      case 'premier':       loadPmSessionsLight(); break;
+      case 'premier':       loadPmSessionsLight(); loadPmModels(); break;
       case 'vani':       loadVnSessionsLight(); break;
       case 'dacall':       loadDcSessionsLight(); break;
       case 'cleanapis':       loadCpSessionsLight(); break;
@@ -50504,7 +50795,7 @@ setTimeout(() => { ladProbeRole(); }, 2500);
 <!-- Вкладка «Модели» — весь её код (window.MODELS) снаружи. Подключаем последним, после
      всех инлайновых блоков: скрипт рассчитывает, что showTab и DOM панели уже есть. -->
 <script src="/vendor/models-tab.js"></script>
-<script src="/vendor/model-publication.js"></script>
+<script src="/vendor/model-publication.js?v=2"></script>
 <script src="/vendor/xingchi-model-test.js"></script>
 <script src="/vendor/api-gateway-tab.js"></script>
 <script src="/vendor/a6api-tab.js"></script>

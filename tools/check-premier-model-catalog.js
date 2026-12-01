@@ -59,6 +59,7 @@ test('HTTP 429, timeout and invalid or paginated successes never mean missing', 
     for (const reply of [
         { ok: false, status: 429 }, new Error('timeout'),
         { ok: true, json: async () => ({}) },
+        { ok: true, json: async () => ({ data: [], error: { code: 'rate_limit' } }) },
         { ok: true, json: async () => ({ data: [], has_more: true }) },
         { ok: true, json: async () => ({ data: [{ id: 'invalid id' }] }) },
     ]) {

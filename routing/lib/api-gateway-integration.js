@@ -379,6 +379,7 @@ function createProductionApiGateway(options = {}) {
         readCanonicalProviders: manifestApi.readCanonicalProviders,
         saveManifestAndPicker: manifestApi.saveManifestAndPicker,
         validatePublication: options.validatePublication,
+        getModelAvailability: options.getModelAvailability,
         resolveModelCandidates,
         readPassive: options.readPassive || (async () => ({})),
         readProbes: options.readProbes || (async () => ({})),
@@ -401,6 +402,9 @@ function createProductionApiGateway(options = {}) {
     return Object.freeze({
         service,
         routes,
+        refreshClaudeAvailability: () => manifestApi.refreshClaudePicker({
+            ...paths, getModelAvailability: options.getModelAvailability?.(), durableImpl: options.durableImpl,
+        }),
         resolveRouteCandidates: resolveSharedCandidates,
         openCodeRecovery,
         openCodeService,

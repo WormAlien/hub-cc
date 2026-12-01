@@ -280,7 +280,7 @@ function sortedModelEntries(manifest) {
 // прежним.
 const PICKER_1M_SUFFIX = '[1m]';
 const PICKER_1M_MIN_CONTEXT = 1000000;
-const PICKER_AVAILABILITY_SUFFIX = Object.freeze({
+const PICKER_AVAILABILITY_SUFFIX = Object.freeze({ __proto__: null,
     missing: ' · Сейчас недоступна',
     unknown: ' · Доступность не проверена',
 });
@@ -291,6 +291,15 @@ function pickerModelId(id, metadata) {
     return Number.isSafeInteger(context) && context >= PICKER_1M_MIN_CONTEXT
         ? `${id}${PICKER_1M_SUFFIX}`
         : id;
+}
+
+// Undo only a decoration the managed picker can generate. A literal published
+// ID ending in [1m] takes precedence; unknown exact IDs stay opaque.
+function canonicalIdForPicker(id, manifest) {
+    if (manifest?.enabled !== true || !id.endsWith(PICKER_1M_SUFFIX)
+        || Object.hasOwn(manifest.models, id)) return id;
+    const base = id.slice(0, -PICKER_1M_SUFFIX.length);
+    return Object.hasOwn(manifest.models, base) && pickerModelId(base, manifest.models[base]) === id ? base : id;
 }
 
 function buildModelPicker(manifest, getModelAvailability = () => undefined) {
@@ -912,6 +921,7 @@ module.exports = {
     readPublishedManifest,
     toOpenAiModels,
     buildModelPicker,
+    canonicalIdForPicker,
     patchModelPicker,
     refreshClaudePicker,
     saveManifestAndPicker,

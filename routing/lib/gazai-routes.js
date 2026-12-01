@@ -29,6 +29,17 @@ const BANK_FILE = process.env.GAZAI_BANK || path.join(FOLDER, 'sessions', 'bank.
 const SESSIONS_FILE = process.env.GAZAI_SESSIONS_FILE || path.join(ROUTING, 'gazai-sessions.json');
 const SHIM_PORT = Number(process.env.GAZAI_PORT || 20196);
 const SHIM_SCRIPT = path.join(FOLDER, 'gazai_shim.py');
+const FARM_SCRIPT = path.join(FOLDER, 'gazai_farm.py');
+const FARM_PID_FILE = path.join(FOLDER, 'sessions', 'autoreg.pid');
+// 🪤 Свой файл прокси, НЕ общий `live-for-host.txt`. Тот делят семь вкладок
+// (ak/ls/dc/tr/vn/rm/…), у каждой свой хост, и общий список означал бы, что прокси
+// под aikeysapi идёт в регу gazai — то есть тот же адрес уже «засвечен» чужой
+// площадкой. Здесь только выходы, проверенные живым HTTPS до gazai.ai.
+const VALIDATOR_DIR = path.join(ROUTING, '..', 'tools', 'proxy-validator');
+let PROXY_FILE = path.join(FOLDER, 'sessions', 'proxies.txt');
+// Тестовый шов: регресс обязан смотреть на СВОЙ файл. Без него проба видит живой
+// список вкладки и вместо ветки «ищу прокси» запускает настоящую ферму.
+function __setProxyFileForTests(p) { if (process.env.NODE_ENV !== 'production') PROXY_FILE = p; }
 const PREFIX = '/__switch/api/gazai/';
 // Стоимость картинки в кредитах площадки — по каталогу /api/base-models (замер 01.12).
 // Нужна, чтобы показать «сколько картинок осталось», а не голые кредиты.
@@ -105,7 +116,12 @@ function loadBank() {
         if (!s) continue;
         try {
             const a = JSON.parse(s);
-            if (a && a.result === 'ok' && (a.session || (a.cookies && a.cookies.length))) out.push(a);
+            if (!a || a.result !== 'ok' || !(a.session || (a.cookies && a.cookies.length))) continue;
+            // 🪤 Ферма кладёт баланс объектом (`balance: {balance: 100, free, paid}`), а не
+            // числом. Без этого разбора пул показывал «кредиты ?» у свежего живого
+            // аккаунта — кнопка «Сверить» переписывала бы то, что и так известно.
+            if (a.credits == null && a.balance && typeof a.balance.balance === 'number') a.credits = a.balance.balance;
+            out.push(a);
         } catch { /* битая строка — пропустить, а не ронять вкладку */ }
     }
     return out;
@@ -207,6 +223,349 @@ function fetchJson(url, method = 'GET', body = null, timeout = 15000) {
     });
 }
 
+/* ── Авторега ────────────────────────────────────────────────────────────────
+ * Прецедент — uncensoredlabs: python-скрипт фермы, PID-файл, статус-опрос, стоп по PID.
+ * Регистрация у gazai без капчи, verify-письмо приходит на IMAP за ~10 с, поэтому
+ * аккаунт собирается сценарием без человека.
+ *
+ * 🪤 Донор почты — ПУЛ Google-аккаунтов хаба (`google/accounts.json`), а не хардкод
+ * Gmail в env: у площадки проходит `+alias`, значит один живой ящик с паролем
+ * приложения кормит сколько угодно регистраций. Без донора скрипт не стартует —
+ * молча зарегистрировать «на you@gmail.com» и ждать письма бессмысленно.
+ * 🪤 Интерпретатор: Camoufox живёт только в venv. Порядок — GAZAI_FARM_PYTHON →
+ * venv рядом с фермой (routing/gazai/.venv) → venv фермы UncensoredLabs → PYTHON.
+ * Системный python 3.14 на этой машине Camoufox НЕ имеет.
+ */
+/* ── Поиск прокси под gazai.ai ────────────────────────────────────────────────
+ * Тот же валидатор, что у ak/ls/dc/tr: `find_for_host` скрапит открытые списки,
+ * отсеивает нетуннелирующие и проверяет ЖИВОЙ HTTPS до целевого хоста, останавливаясь,
+ * когда набрано нужное. Список публичных прокси живёт минуты, поэтому пересобирается
+ * перед каждым прогоном.
+ *
+ * 🪤 Прокси выдаётся ПО ОДНОМУ на регу и не переиспользуется. Два аккаунта через один
+ * выход — ровно то палево, которого избегаем; поэтому в ферму уходит файл, где адресов
+ * не меньше, чем аккаунтов, а не голая строка.
+ */
+const findProxy = { proc: null, running: false, phase: '—', found: [], log: [], want: 0, error: null, exitCode: null, startedAt: null };
+
+function findProxyPublic() {
+    return { running: findProxy.running, phase: findProxy.phase, found: findProxy.found,
+        log: findProxy.log.slice(-25), want: findProxy.want, error: findProxy.error,
+        exitCode: findProxy.exitCode, startedAt: findProxy.startedAt };
+}
+
+function proxyLines() {
+    try {
+        return fs.readFileSync(PROXY_FILE, 'utf8').split(/\r?\n/).map(s => s.trim())
+            .filter(s => s && !s.startsWith('#'));
+    } catch { return []; }
+}
+
+function findProxyLaunch(want) {
+    if (findProxy.running) return { ok: false, error: 'поиск прокси уже идёт' };
+    const w = Math.max(1, Math.min(60, Number(want) || 10));
+    const { spawn } = require('child_process');
+    fs.mkdirSync(path.dirname(PROXY_FILE), { recursive: true });
+    // 🪤 Валидатор пишет `--out` ЗАМЕНОЙ. Для добора это яд: ферма уже читает файл,
+    // а старые живые адреса из него исчезают на каждом тике. Поэтому сначала — во
+    // временный файл, потом долив к текущему списку (свежие впереди, дубли убраны).
+    const TMP_OUT = `${PROXY_FILE}.new`;
+    const proc = spawn(process.env.PYTHON || 'python', [
+        '-u', '-m', 'proxy_scraper.find_for_host',
+        '--host', 'gazai.ai', '--want', String(w), '--json', '--out', TMP_OUT,
+        // 🔴 Путь пробы ОБЯЗАТЕЛЕН и не дефолтный. У `find_for_host` по умолчанию
+        // `/api/status` — New API-ручка; у gazai её нет (замер 01.12: 404 с тела 18 КБ,
+        // то есть HTML-страница ошибки). С дефолтом валидатор прогнал 10 736 адресов
+        // и нашёл 0 живых при живых прокси. `/api/base-models` — публичный JSON 200.
+        '--path', '/api/base-models',
+    ], {
+        cwd: VALIDATOR_DIR, windowsHide: true,
+        // Консоль Windows по умолчанию cp1252 — русская строка лога валидатора
+        // роняет прогон UnicodeEncodeError ещё до первой проверки.
+        env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+    });
+    Object.assign(findProxy, { proc, running: true, want: w, found: [], log: [], phase: 'запуск',
+        error: null, exitCode: null, startedAt: new Date().toISOString() });
+    let tail = '', jsonLine = null;
+    const feed = chunk => {
+        const lines = (tail + String(chunk)).split(/\r?\n/);
+        tail = lines.pop();
+        for (const l of lines) {
+            const s = l.trim();
+            if (!s) continue;
+            if (s.startsWith('{')) { jsonLine = s; continue; }
+            findProxy.log.push(s);
+            if (findProxy.log.length > 120) findProxy.log.shift();
+        }
+    };
+    proc.stdout.on('data', feed);
+    proc.stderr.on('data', feed);
+    proc.on('error', e => { findProxy.error = e.message; });
+    proc.on('exit', code => {
+        findProxy.running = false; findProxy.proc = null; findProxy.exitCode = code;
+        let parsed = null;
+        try { parsed = jsonLine ? JSON.parse(jsonLine) : null; } catch { /* не наш JSON */ }
+        if (parsed && parsed.ok) {
+            // Долив, а не замена: свежие впереди, старые следом, дубли убраны.
+            // Замена выкинула бы адреса, которые ещё не истратил текущий прогон.
+            let merged = [];
+            try {
+                const fresh = fs.readFileSync(TMP_OUT, 'utf8').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+                const old = proxyLines();
+                merged = [...new Set([...fresh, ...old])].slice(0, 120);
+                fs.writeFileSync(PROXY_FILE, merged.join('\n') + '\n', 'utf8');
+                fs.unlinkSync(TMP_OUT);
+            } catch (e) {
+                findProxy.error = `список найден, но в файл не записан: ${e.message}`;
+            }
+            findProxy.found = parsed.proxies || [];
+            findProxy.phase = `готово: ${parsed.found || findProxy.found.length} живых, в файле ${merged.length}`;
+        } else {
+            findProxy.error = (parsed && parsed.error) || 'валидатор не отдал результат';
+            findProxy.phase = 'ошибка';
+        }
+    });
+    return { ok: true, want: w };
+}
+
+/* ── Фоновый добор прокси под прогоном ────────────────────────────────────────
+ * Прецедент — AIKeysAPI (`akRefillTick`): тик, «запас», долив, остановка вместе с
+ * прогоном. Нужен потому, что публичный прокси живёт минуты: за 5 аккаунтов gazai
+ * съел ~20 адресов (замер 01.12), и второй половине пачки выхода просто не хватало.
+ *
+ * Отличия от ak-версии, обе вынужденные:
+ *   1. Считаем не `describe().count` общего пула, а свой файл — gazai не участвует в
+ *      общем пуле хаба (`proxy-pool.json`), у него собственный список под свой хост.
+ *   2. Сколько адресов уже съедено, знает ферма, а не мы: она тратит до 6 попыток на
+ *      аккаунт. Поэтому «сколько осталось» считаем по числу живых адресов на диске и
+ *      по остатку аккаунтов с запасом, а не по номеру текущего аккаунта.
+ */
+const REFILL_TICK_MS = 45_000;
+const REFILL_RESERVE = 8;      // сколько адресов держим сверх остатка аккаунтов
+
+const refill = { timer: null, reason: null, runs: 0, live: null };
+
+function refillStop(why) {
+    if (refill.timer) clearInterval(refill.timer);
+    refill.timer = null;
+    if (why) refill.reason = why;
+}
+
+function refillTick() {
+    if (!autoreg.running) { refillStop('прогон завершён'); return; }
+    if (findProxy.running) { refill.reason = 'поиск уже идёт'; return; }
+    if (!autoreg.usesProxy) { refill.reason = 'прогон без прокси'; return; }
+
+    const live = proxyLines().length;
+    refill.live = live;
+
+    // Аккаунтов ещё впереди: всего минус те, что ферма уже отработала.
+    const total = Number(autoreg.count || 0);
+    const done = (autoreg.stdout || []).filter(l => /"result":/.test(l)).length;
+    const remaining = Math.max(1, total - done);
+    // 🪤 Запас считается в адресах, а не в аккаунтах: один аккаунт может сжечь до шести
+    // мёртвых прокси, прежде чем найдёт живой. Без коэффициента добор вечно «догоняет».
+    const need = remaining * 2 + REFILL_RESERVE;
+
+    if (live >= need) {
+        refill.reason = `запас есть: живых ${live}, нужно ${need}`;
+        return;
+    }
+    const want = Math.max(4, Math.min(40, need - live));
+    refill.runs++;
+    refill.reason = `доливаю ${want}: живых ${live}, нужно ${need}`;
+    const r = findProxyLaunch(want);
+    if (!r.ok) refill.reason = `запуск не удался: ${r.error}`;
+}
+
+function refillStart() {
+    if (refill.timer) return;
+    refill.runs = 0;
+    refillTick();
+    refill.timer = setInterval(refillTick, REFILL_TICK_MS);
+}
+
+function refillPublic() {
+    return { active: !!refill.timer, reserve: REFILL_RESERVE, reason: refill.reason, runs: refill.runs, live: refill.live };
+}
+
+const autoreg = { proc: null, pid: null, running: false, startedAt: null, count: 0, stdout: [], stderr: [], exitCode: null, stage: null, usesProxy: false };
+
+function autoregPublic() {
+    return { running: autoreg.running, pid: autoreg.pid, startedAt: autoreg.startedAt, count: autoreg.count,
+        stdout: autoreg.stdout.slice(-40), stderr: autoreg.stderr.slice(-20), exitCode: autoreg.exitCode, stage: autoreg.stage,
+        usesProxy: autoreg.usesProxy, refill: refillPublic(), proxyLive: proxyLines().length };
+}
+
+function farmPython() {
+    const cands = [
+        process.env.GAZAI_FARM_PYTHON,
+        path.join(FOLDER, '.venv', 'Scripts', 'python.exe'),
+        path.join(FOLDER, '.venv', 'bin', 'python'),
+        path.join(ROUTING, '..', 'uncensoredlabs', 'farm', '.venv', 'Scripts', 'python.exe'),
+        path.join(ROUTING, '..', 'uncensoredlabs', 'farm', '.venv', 'bin', 'python'),
+        process.env.PYTHON,
+        'python',
+    ].filter(Boolean);
+    for (const c of cands) {
+        if (c === 'python' || fs.existsSync(c)) return c;
+    }
+    return 'python';
+}
+
+function mailDonorSync() {
+    // Кандидаты: env (ручное переопределение) → пул Google. Личный ящик владельца
+    // (kind: personal) идёт последним.
+    const pool = [];
+    try {
+        const raw = fs.readFileSync(path.join(ROUTING, '..', 'google', 'accounts.json'), 'utf8');
+        const doc = JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+        const arr = Array.isArray(doc) ? doc : (doc.accounts || []);
+        for (const a of arr) if (a && a.email && a.appPassword) pool.push({ email: a.email, appPassword: a.appPassword, personal: a.kind === 'personal' });
+    } catch { /* пула нет — останется только env */ }
+    pool.sort((a, b) => Number(a.personal) - Number(b.personal));
+    if (process.env.GAZAI_GMAIL && process.env.GAZAI_GPASS) {
+        pool.unshift({ email: process.env.GAZAI_GMAIL, appPassword: process.env.GAZAI_GPASS });
+    }
+    return pool;
+}
+
+/**
+ * 🪤 Проверять донора ВХОДОМ, а не наличием поля. Замер 01.12: в пуле лежали два
+ * аккаунта, у одного appPassword пуст, у другого — отозванный, и ферма проходила
+ * регистрацию, но не могла прочитать verify-письмо (`no_verify`). Годный нашёлся
+ * третий. Один короткий IMAP-логин отсекает это за секунды.
+ */
+async function mailDonor(only = null) {
+    let cands = mailDonorSync();
+    // Явный выбор с вкладки: донор по email идёт первым, остальные — фолбэк.
+    if (only) {
+        const first = cands.filter(c => c.email.toLowerCase() === String(only).toLowerCase());
+        cands = [...first, ...cands.filter(c => c.email.toLowerCase() !== String(only).toLowerCase())];
+    }
+    if (!cands.length) return { donor: null, tried: [] };
+    const py = farmPython();
+    const tried = [];
+    for (const c of cands) {
+        const ok = await new Promise(resolve => {
+            const { spawn } = require('child_process');
+            const code = 'import imaplib,sys\ntry:\n M=imaplib.IMAP4_SSL("imap.gmail.com",993);M.login(sys.argv[1],sys.argv[2]);M.logout();print("OK")\nexcept Exception as e: print("NO",type(e).__name__)\n';
+            const p = spawn(py, ['-c', code, c.email, c.appPassword], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+            let out = '';
+            p.stdout.on('data', d => { out += d; });
+            const t = setTimeout(() => { try { p.kill(); } catch { } resolve(false); }, 20000);
+            p.on('exit', () => { clearTimeout(t); resolve(/OK/.test(out)); });
+            p.on('error', () => { clearTimeout(t); resolve(false); });
+        });
+        tried.push({ email: c.email, imap: ok });
+        if (ok) return { donor: c, tried };
+    }
+    return { donor: null, tried };
+}
+
+async function handleAutoregStart(req, res) {
+    if (!canWrite(req)) return json(res, 403, { ok: false, error: 'только с localhost' });
+    let body = {};
+    try { body = await readBody(req); } catch { /* тело необязательно */ }
+    if (autoreg.running && autoreg.proc) return json(res, 409, { ok: false, error: 'авторега уже идёт', ...autoregPublic() });
+    if (!fs.existsSync(FARM_SCRIPT)) return json(res, 404, { ok: false, error: 'gazai_farm.py не найден: ' + FARM_SCRIPT });
+
+    // ── Настройки прогона ────────────────────────────────────────────────────
+    // Все четыре поля приходят с вкладки. Дефолты подобраны под «не палиться»:
+    // прокси включён, адресов берём с запасом, пауза между аккаунтами есть.
+    const count = Math.max(1, Math.min(50, Number(body.count) || 5));
+    const start = Math.max(0, Number(body.start) || 10);
+    const useProxy = body.proxy !== false;
+    const wantProxies = Math.max(count, Math.min(60, Number(body.proxyCount) || count));
+    const headless = body.headless !== false;
+    const askDonor = body.donor ? String(body.donor) : null;
+
+    // 🔴 Без прокси прогон разрешён только явным согласием: аккаунты с домашнего IP —
+    // ровно то палево, от которого уходим, и молча так делать нельзя.
+    if (!useProxy && body.allowDirect !== true) {
+        return json(res, 409, {
+            ok: false,
+            error: 'прокси выключен. Пачка с домашнего IP — это палево: включи прокси или явно разреши allowDirect.',
+        });
+    }
+
+    let proxyList = [];
+    if (useProxy) {
+        proxyList = proxyLines();
+        // Список публичных прокси живёт минуты: если он пуст или короче прогона,
+        // ищем свежие ДО старта фермы, иначе аккаунты пойдут напрямую хвостом.
+        if (proxyList.length < count) {
+            if (findProxy.running) {
+                return json(res, 409, { ok: false, error: 'идёт поиск прокси, дождись его и запусти снова' });
+            }
+            const launched = findProxyLaunch(wantProxies);
+            return json(res, 202, {
+                ok: true, pending: 'proxies',
+                message: `живых прокси ${proxyList.length} на ${count} аккаунтов — ищу свежие, запусти авторегу повторно после поиска`,
+                ...findProxyPublic(),
+            });
+        }
+        proxyList = proxyList.slice(0, count);
+    }
+
+    // 🪤 Донора-ящика больше нет. Каждый аккаунт получает СВОЙ временный @gmail.com
+    // от SmailPro (`uc_mail_smailpro.py`), ферма поднимает ящик сама. Свой IMAP-пул
+    // и пароли приложений ушли: они отзываются, и прогон вставал на `no_verify`.
+    const { spawn } = require('child_process');
+    fs.mkdirSync(path.dirname(FARM_PID_FILE), { recursive: true });
+
+    // В ферму уходит ФАЙЛ прокси на этот прогон: адрес обязан быть свой у каждого
+    // аккаунта, и ферма раздаёт их по одному.
+    let proxyFileForRun = null;
+    if (useProxy) {
+        proxyFileForRun = path.join(FOLDER, 'sessions', `proxies-run-${Date.now()}.txt`);
+        fs.writeFileSync(proxyFileForRun, proxyList.join('\n') + '\n', 'utf8');
+    }
+
+    const args = ['-u', FARM_SCRIPT, String(count), String(start)];
+    const proc = spawn(farmPython(), args, {
+        cwd: FOLDER,
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: {
+            ...process.env,
+            PYTHONIOENCODING: 'utf-8',
+            GAZAI_BANK: BANK_FILE,
+            GAZAI_PROXIES: proxyFileForRun || '',
+            GAZAI_NO_PROXY: useProxy ? '0' : '1',
+            GAZAI_HEADLESS: headless ? '1' : '0',
+        },
+    });
+    fs.writeFileSync(FARM_PID_FILE, String(proc.pid));
+    Object.assign(autoreg, { proc, pid: proc.pid, running: true, startedAt: new Date().toISOString(),
+        count, stdout: [], stderr: [], exitCode: null, stage: 'запуск', usesProxy: useProxy,
+        settings: { count, start, proxy: useProxy, proxies: proxyList.length, headless } });
+
+    const push = (which, chunk) => {
+        for (const line of String(chunk).split(/\r?\n/).filter(Boolean)) {
+            (which === 'out' ? autoreg.stdout : autoreg.stderr).push(line);
+            const arr = which === 'out' ? autoreg.stdout : autoreg.stderr;
+            if (arr.length > 200) arr.shift();
+            const m = /"result":\s*"([a-z_]+)/.exec(line);
+            if (m) autoreg.stage = m[1] === 'ok' ? 'аккаунт готов' : 'провал: ' + m[1];
+            else if (/^\S*прокси:\s*(\d+)/.test(line)) autoreg.stage = 'прокси готовы';
+            else if (/ящик /.test(line)) autoreg.stage = 'ящик получен';
+            else if (/DONE/.test(line)) autoreg.stage = 'финиш';
+        }
+    };
+    proc.stdout.on('data', c => push('out', c));
+    proc.stderr.on('data', c => push('err', c));
+    proc.on('exit', code => {
+        Object.assign(autoreg, { running: false, exitCode: code, stage: `завершён code=${code}` });
+        refillStop('прогон завершён');
+        try { if (proxyFileForRun) fs.unlinkSync(proxyFileForRun); } catch { /* уже нет */ }
+        try { fs.unlinkSync(FARM_PID_FILE); } catch { /* уже нет */ }
+    });
+    if (useProxy) refillStart();
+    json(res, 200, { ok: true, mail: 'smailpro: временный gmail на каждый аккаунт', ...autoregPublic() });
+}
+
+
 /* ── Ручки ──────────────────────────────────────────────────────────────────── */
 
 async function handleSessions(req, res) {
@@ -297,6 +656,62 @@ async function handleDelete(req, res) {
     json(res, 200, { ok: true, removed: gone.email || null, count: list.length });
 }
 
+/* ── Прокси и доноры: состояния для настроек на вкладке ─────────────────────── */
+
+function handleProxies(req, res) {
+    const list = proxyLines();
+    // Адреса отдаём с маской логина/пароля: прокси с кредом — это секрет, а вкладке
+    // для выбора и счёта достаточно host:port.
+    json(res, 200, {
+        ok: true,
+        count: list.length,
+        file: PROXY_FILE,
+        proxies: list.map(p => String(p).replace(/\/\/[^@/]*@/, '//…@')),
+        find: findProxyPublic(),
+    });
+}
+
+async function handleFindProxy(req, res) {
+    if (!canWrite(req)) return json(res, 403, { ok: false, error: 'только с localhost' });
+    let body = {};
+    try { body = await readBody(req); } catch { /* тело необязательно */ }
+    const launched = findProxyLaunch(body.want || 10);
+    if (!launched.ok) return json(res, 409, { ok: false, error: launched.error, ...findProxyPublic() });
+    json(res, 202, { ok: true, ...findProxyPublic() });
+}
+
+function handleFindProxyStatus(req, res) {
+    json(res, 200, { ok: true, count: proxyLines().length, ...findProxyPublic() });
+}
+
+/** Состояние фонового добора прокси (для UI). */
+function handleAutoregStatus(req, res) {
+    json(res, 200, { ok: true, ...autoregPublic() });
+}
+
+async function handleAutoregStop(req, res) {
+    if (!canWrite(req)) return json(res, 403, { ok: false, error: 'только с localhost' });
+    try {
+        if (autoreg.proc && autoreg.running) autoreg.proc.kill();
+        try { const pid = Number(fs.readFileSync(FARM_PID_FILE, 'utf8').trim()); if (pid) process.kill(pid); } catch { /* нет файла */ }
+        refillStop('остановлено вручную');
+        json(res, 200, { ok: true, stopped: true, ...autoregPublic() });
+    } catch (e) { json(res, 500, { ok: false, error: e.message }); }
+}
+
+
+function handleRefillState(req, res) {
+    json(res, 200, { ok: true, proxyLive: proxyLines().length, ...refillPublic() });
+}
+
+/** Доноры почты для выпадашки: без паролей, только «годен/не годен» ещё не знаем. */
+function handleDonors(req, res) {
+    json(res, 200, {
+        ok: true,
+        donors: mailDonorSync().map(d => ({ email: d.email, personal: !!d.personal })),
+    });
+}
+
 const ROUTES = {
     'GET /sessions': handleSessions,
     'GET /balance': handleBalance,
@@ -304,6 +719,14 @@ const ROUTES = {
     'POST /start': handleStart,
     'POST /add': handleAdd,
     'POST /delete': handleDelete,
+    'POST /autoreg/start': handleAutoregStart,
+    'GET /autoreg/status': handleAutoregStatus,
+    'POST /autoreg/stop': handleAutoregStop,
+    'GET /proxies': handleProxies,
+    'POST /proxies/find': handleFindProxy,
+    'GET /proxies/status': handleFindProxyStatus,
+    'GET /refill': handleRefillState,
+    'GET /donors': handleDonors,
 };
 
 function handle(req, res) {
@@ -323,4 +746,4 @@ function poolEntries() {
     return loadBank().map((a, i) => ({ index: i, email: a.email || null, credits: a.credits ?? null }));
 }
 
-module.exports = { handle, canWrite, loadBank, saveBank, sessionOf, poolEntries, SHIM_PORT, BANK_FILE };
+module.exports = { handle, canWrite, loadBank, saveBank, sessionOf, poolEntries, SHIM_PORT, BANK_FILE, __setProxyFileForTests };

@@ -251,7 +251,7 @@ function normalizeNow(now) {
     return Number.isFinite(number) ? number : Date.now();
 }
 
-function makeRow(id, metadata, candidate, passiveById, probesById, now, freshMs) {
+function makeRow(id, metadata, candidate, passiveById, probesById, now, freshMs, availability) {
     const split = splitCanonicalId(id) || {
         id,
         provider: '',
@@ -283,6 +283,7 @@ function makeRow(id, metadata, candidate, passiveById, probesById, now, freshMs)
         },
         behavesAsDefaulted: !published || !metadata.claudeBehavesAs,
         publishedAt: published ? validIso(metadata.publishedAt) : null,
+        ...(['listed', 'missing', 'unknown'].includes(availability) ? { availability } : {}),
         catalog: {
             present: !!candidate,
             source: candidate ? candidate.catalogSource : null,
@@ -354,10 +355,10 @@ function createApiGatewayDashboardService(options = {}) {
 
     const manifestApi = isPlainObject(options.manifest) ? options.manifest : {};
     const readManifest = dependency(options, ['readPublishedManifest'], manifestApi.read);
-    const saveManifest = dependency(options, ['saveManifestAndPicker'], manifestApi.save);
+    const writeManifest = dependency(options, ['saveManifestAndPicker'], manifestApi.save);
     const readProviders = dependency(options, ['readCanonicalProviders'], manifestApi.readCanonicalProviders);
     const validatePublication = dependency(options, ['validatePublication']);
-    if (typeof readManifest !== 'function' || typeof saveManifest !== 'function') {
+    if (typeof readManifest !== 'function' || typeof writeManifest !== 'function') {
         throw new ApiGatewayDashboardError(
             'api_gateway_dashboard_invalid_options',
             'Manifest reader and transaction are required.',
@@ -366,6 +367,9 @@ function createApiGatewayDashboardService(options = {}) {
     }
 
     const resolveCandidates = dependency(options, ['resolveModelCandidates'], async () => []);
+    const getModelAvailability = options.getModelAvailability || (() => () => undefined);
+    const saveManifest = args => writeManifest(options.getModelAvailability
+        ? { ...args, getModelAvailability: getModelAvailability() } : args);
     const readPassive = dependency(options, ['readPassive'], async () => ({}));
     const readProbes = dependency(options, ['readProbes'], async () => ({}));
     const sidecarReader = dependency(options, ['getSidecarStatus'], async () => ({ status: 'unavailable' }));
@@ -432,7 +436,7 @@ function createApiGatewayDashboardService(options = {}) {
         };
     }
 
-    function publishedRows(manifest, candidates = new Map(), passive = {}, probes = {}) {
+    function publishedRows(manifest, candidates = new Map(), passive = {}, probes = {}, availability = getModelAvailability()) {
         const currentNow = normalizeNow(options.now);
         const publishedModels = isPlainObject(manifest.models) ? manifest.models : {};
         return Object.keys(publishedModels)
@@ -445,6 +449,7 @@ function createApiGatewayDashboardService(options = {}) {
                 probes,
                 currentNow,
                 freshMs,
+                availability(id),
             ));
     }
 
@@ -489,7 +494,8 @@ function createApiGatewayDashboardService(options = {}) {
         const probes = normalizeProbes(probesRaw);
         const currentNow = normalizeNow(options.now);
         const publishedModels = isPlainObject(manifest.models) ? manifest.models : {};
-        const currentPublishedRows = publishedRows(manifest, candidates, passive, probes);
+        const availability = getModelAvailability();
+        const currentPublishedRows = publishedRows(manifest, candidates, passive, probes, availability);
         const visibleSet = visibleProviders === null ? null : new Set(visibleProviders);
         const candidateRows = [...candidates.values()]
             .filter(row => !Object.prototype.hasOwnProperty.call(publishedModels, row.id))
@@ -505,6 +511,7 @@ function createApiGatewayDashboardService(options = {}) {
                 probes,
                 currentNow,
                 freshMs,
+                availability(row.id),
             ));
         return {
             ok: true,

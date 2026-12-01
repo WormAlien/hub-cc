@@ -808,3 +808,5 @@ kvotum/gh-sessions/
 # bank.jsonl держит живые __Secure-authjs.session-token, shim.log — адреса аккаунтов.
 routing/gazai/sessions/
 routing/gazai/bank.jsonl
+# ферма пишет gazai_bank.jsonl, где лежат РЕАЛЬНЫЕ email + пароль аккаунта
+routing/gazai/gazai_bank.jsonl

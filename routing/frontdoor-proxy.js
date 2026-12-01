@@ -53,6 +53,7 @@ const {
     readManifest,
     toOpenAiModels,
     recognizeCallableModel,
+    canonicalIdForPicker,
     restoreDelegatedOpenAiObject,
     makeRedactedOpenAiError,
     A6API_PUBLIC_ERROR_MAX_BYTES,
@@ -774,6 +775,21 @@ function withOutputCeiling(body, manifest) {
     return { ...body, max_tokens: ceiling };
 }
 
+// Claude-клиент добавляет [1m] как метку окна, а вендор (Premier) такого ID не знает
+// и отвечает 404 Model not found. Снимаем ТОЛЬКО ту метку, которую сгенерировал
+// управляемый picker: явно опубликованный ID с [1m] в манифесте имеет приоритет.
+// Возвращаем публичный ID с префиксом провайдера - его ждёт Bifrost; нативный путь
+// сам срезает префикс перед вендором. Один helper на оба пути, иначе они расходятся:
+// нативный уже снимал метку, а OpenAI-путь уезжал в вендор как есть.
+function vendorWireId(recognized, manifest) {
+    if (recognized.provider !== 'premier' || !recognized.model.endsWith('[1m]')) return recognized.id;
+    try {
+        return canonicalIdForPicker(recognized.id, manifest);
+    } catch {
+        return recognized.id; // exact routing не требует манифеста
+    }
+}
+
 function validateOpenAiIngressBody(raw, manifest) {
     let body;
     try { body = JSON.parse(raw.toString('utf8')); }
@@ -815,13 +831,14 @@ function validateOpenAiIngressBody(raw, manifest) {
     // Identity is fixed before compatibility and never re-derived from its body.
     const checkpoint = prepareHermesAgentrouterCheckpoint(body, recognized);
     body = withOutputCeiling(checkpoint.body, manifest);
+    const wireId = vendorWireId(recognized, manifest);
     return {
         publicModel: recognized.id,
         provider: recognized.provider,
         bareModel: recognized.model,
         streamMode: body.stream === true,
         checkpointMetadata: checkpoint.metadata,
-        sidecarBody: { ...body, model: `${BIFROST_PROVIDER}/${recognized.id}` },
+        sidecarBody: { ...body, model: `${BIFROST_PROVIDER}/${wireId}` },
     };
 }
 
@@ -1771,15 +1788,23 @@ function routeDirectCanonical(method, reqPath, body) {
     if (!state || state.backend !== recognized.provider) {
         return { exactError: true, provider: recognized.provider };
     }
+    let wireModel = recognized.model;
+    // Тот же helper, что и на OpenAI-пути: без него ветки расходятся.
+    if (recognized.provider === 'premier' && recognized.model.endsWith('[1m]')) {
+        try {
+            const manifest = readManifest({ manifestPath: API_GATEWAY_FILE, backendsPath: REGISTRY_FILE });
+            wireModel = vendorWireId(recognized, manifest).slice(recognized.provider.length + 1);
+        } catch { /* exact routing does not require a publication manifest */ }
+    }
     const internal = {
         state,
         prefix: recognized.provider,
         from: recognized.id,
-        to: recognized.model,
+        to: wireModel,
         tier: null,
         final: true,
         exact: true,
-        body: Buffer.from(JSON.stringify({ ...parsed, model: recognized.model }), 'utf8'),
+        body: Buffer.from(JSON.stringify({ ...parsed, model: wireModel }), 'utf8'),
     };
     rememberSessionRoute(parsed, state);
     return internal;

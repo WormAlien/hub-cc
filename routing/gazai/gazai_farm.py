@@ -58,11 +58,24 @@ def mail_open():
     raise RuntimeError('smailpro не поднялся за 300 с')
 
 def mail_ask(proc, **cmd):
-    """Одна JSON-строка в процесс-ящик, одна обратно."""
+    """Одна JSON-строка в процесс-ящик, один JSON-ответ обратно.
+
+    🪤 stdout процесса СМЕШАН: модуль печатает туда же человеческий лог
+    (`[01:20:44] smailpro: открываю голую страницу…`), и json.loads на такой строке
+    падает «Expecting ',' delimiter: char 2» — а выглядит это как битый ответ ящика.
+    Поэтому читаем до первой строки, которая парсится, и отдаём только её.
+    """
     proc.stdin.write(json.dumps(cmd, ensure_ascii=False) + chr(10)); proc.stdin.flush()
-    line = proc.stdout.readline()
-    if not line: raise RuntimeError('smailpro закрылся')
-    return json.loads(line.strip())
+    t0=time.time()
+    while time.time()-t0 < 420:
+        line = proc.stdout.readline()
+        if not line: raise RuntimeError('smailpro закрылся')
+        s = line.strip()
+        if not s or s[0] != '{': continue          # человеческий лог — мимо
+        try: return json.loads(s)
+        except Exception: continue
+    raise RuntimeError('smailpro: ответа на %r нет' % (cmd.get('cmd'),))
+
 
 def get_verify_link(proc, maxwait=300):
     """Ссылка подтверждения gazai из письма.
@@ -165,6 +178,9 @@ def reg_one(idx,proxy=None,mail=None):
             time.sleep(12)
             dlg=pg.evaluate("document.querySelector('[role=dialog]')?document.querySelector('[role=dialog]').innerText:''")
             if 'Successfully registered' not in dlg:
+                # 🪤 Форму не приняли — печатаем ЧТО именно было на экране: без этого
+                # прогон падал молча в `no_verify`, и причина искалась в почте.
+                log('  форма не принята: %r' % dlg[:220])
                 rec['result']='reg_fail:'+dlg[:100];return rec
             link=get_verify_link(mail['proc'])
             if not link: rec['result']='no_verify';return rec

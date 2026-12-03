@@ -55,6 +55,27 @@
     return `<span class="mp-catalog-badge" data-availability="${availability}" title="${escHtml(status.detail)}">${status.label}</span>`;
   }
 
+  // Обёртка одного чипа: ставит бейдж и гасит выбор у недоступной модели.
+  // Отдельная функция, потому что вкладка может строить список своим циклом
+  // (свои бейджи FREE/PAID, проба живости, кнопка теста) и всё равно обязана
+  // получить метку. Без неё xingchi/apinex/fxqidian/... показывали пропавшую
+  // модель как живую (02.12).
+  function decorateChip(chip, availability) {
+    if (typeof chip !== 'string' || !chip) return '';
+    const badge = modelBadge(availability);
+    if (availability === 'listed' || !badge) return chip;
+    const disabled = chip.replace(/<button\b([^>]*?)onclick=/g, '<button$1disabled onclick=');
+    // Бейдж ставим ВНУТРЬ .mp-choice, перед его закрывающим </span>: как у
+    // uncensoredlabs. Снаружи .mp-choice он становится отдельным flex-элементом
+    // чипа, ломает перенос на узкой ширине и съезжает с базовой линии.
+    // Якорь - слот публикации: он есть в разметке всегда (modelPublicationChip),
+    // а кнопки выбора может не быть вовсе (платная apinex гасится своим правилом).
+    const slotAt = disabled.indexOf('<span data-publication-slot');
+    const closeAt = slotAt > 0 ? disabled.lastIndexOf('</span>', slotAt) : -1;
+    if (closeAt > 0) return disabled.slice(0, closeAt) + badge + disabled.slice(closeAt);
+    return disabled.replace('<span data-publication-slot', `${badge}<span data-publication-slot`);
+  }
+
   // Общий рендер: chipOf(id, row) возвращает разметку выбранной модели.
   // Для missing кнопка выбора гасится, OFF и копирование остаются.
   function renderModelList({ provider, container, models, catalog, active, chipOf, rowOf, empty, published } = {}) {
@@ -66,23 +87,7 @@
     host.innerHTML = rows.map(row => {
       if (typeof chipOf !== 'function') return '';
       const chip = chipOf(row.id, row, { listed: row.availability === 'listed', active: row.id === active });
-      if (typeof chip !== 'string' || !chip) return '';
-      const badge = modelBadge(row.availability);
-      if (row.availability === 'listed' || !badge) return chip;
-      // Бейдж ставим ВНУТРЬ чипа, прямо перед слотом публикации: слот есть в
-      // разметке всегда (modelPublicationChip), а внешний класс у вкладок разный.
-      // Снаружи бейдж висел отдельным блоком и ломал вёрстку (AgentRouter, 01.12).
-      const disabled = chip.replace(/<button\b([^>]*?)onclick=/g, '<button$1disabled onclick=');
-      // Вставляем бейдж внутрь .mp-choice, в самый конец перед </span> - как у
-      // uncensoredlabs. Снаружи .mp-choice бейдж становится отдельным flex-
-      // элементом чипа и ломает перенос на узкой ширине.
-      const closer = disabled.indexOf('</span><span class="mp-catalog-badge"');
-      if (closer > 0) return disabled;                                  // уже внутри
-      const choiceEnd = disabled.search(/<\/button>\s*<\/span>/);
-      if (choiceEnd < 0) return disabled.replace('<span data-publication-slot',
-        `${badge}<span data-publication-slot`);
-      const at = disabled.indexOf('</span>', choiceEnd);
-      return disabled.slice(0, at) + badge + disabled.slice(at);
+      return decorateChip(chip, row.availability);
     }).join('') || (typeof empty === 'string' ? empty : (complete ? 'Каталог пуст' : 'Доступность не проверена'));
     return { count: rows.length, complete, catalogIds };
   }
@@ -269,7 +274,7 @@
   });
   observer.observe(document.body, { childList: true, subtree: true });
   window.MODEL_PUBLICATION = Object.freeze({ refresh, enhance, change, retrySync, publishedFor, catalogStatus,
-    modelRows, modelBadge, renderModelList });
+    modelRows, modelBadge, decorateChip, renderModelList });
   if (typeof window.showTab === 'function') {
     const show = window.showTab;
     window.showTab = function (...args) {

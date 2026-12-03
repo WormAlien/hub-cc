@@ -128,18 +128,44 @@ test('renderModelList рисует пропавшую строку и гасит
         'OFF-слот обязан остаться у пропавшей модели');
 });
 
-test('ни одна вкладка не держит свой цикл по моделям мимо общего helper', () => {
+test('decorateChip ставит бейдж и гасит выбор, не трогая живую строку', () => {
+    const { api } = sandbox({ publication: PUB });
+    const chip = '<span class="mp-chip" data-publication-chip="xingchi/m1">'
+        + '<span class="mp-choice">m1<button onclick="pick(1)">📋</button></span>'
+        + '<span data-publication-slot="xingchi/m1"></span></span>';
+
+    // Живую строку не трогаем побайтово: лишние обёртки ломают вкладки с своими бейджами.
+    assert.equal(api.decorateChip(chip, 'listed'), chip);
+
+    const missing = api.decorateChip(chip, 'missing');
+    assert.match(missing, /Сейчас недоступна/);
+    assert.match(missing, /<button disabled onclick="pick\(1\)"/, 'выбор погашен');
+    assert.match(missing, /data-publication-slot="xingchi\/m1"/, 'OFF-слот остался');
+    const choice = missing.slice(missing.indexOf('mp-choice'), missing.indexOf('data-publication-slot'));
+    assert.match(choice, /Сейчас недоступна/, 'бейдж внутри .mp-choice, иначе ломается перенос');
+
+    // Пустой ввод не должен доходить до innerHTML как "undefined".
+    assert.equal(api.decorateChip('', 'missing'), '');
+    assert.equal(api.decorateChip(undefined, 'missing'), '');
+});
+
+test('ни одна вкладка не рисует чипы мимо decorateChip', () => {
     const html = fs.readFileSync(DASH, 'utf8');
     const renderers = [...html.matchAll(/async function (render[A-Za-z]*Models)\(/g)].map(m => m[1]);
     assert.ok(renderers.length >= 20, 'ожидались все вкладки, найдено ' + renderers.length);
-    const inline = [];
+    const own = [];
     for (const name of renderers) {
         const start = html.indexOf('async function ' + name);
         const slice = html.slice(start, start + 4000);
-        // прямой innerHTML = list.map(...) означает собственную копию цикла
-        if (/innerHTML\s*=\s*list\.map\(/.test(slice) && !/MODEL_PUBLICATION/.test(slice)) inline.push(name);
+        // Своя копия цикла допустима (бейджи FREE/PAID, проба живости, кнопка
+        // теста), но статус каталога обязан приходить из общего helper'а.
+        // Раньше проверялось только `innerHTML = list.map(` - и восемь вкладок
+        // с `rows.map` показывали пропавшую модель как живую (xingchi, 02.12).
+        if (/modelPublicationChip\(|innerHTML\s*=/.test(slice) && !/decorateChip|renderModelList/.test(slice)) {
+            own.push(name);
+        }
     }
-    assert.deepEqual(inline, [], 'вкладки с собственной копией рендера: ' + inline.join(', '));
+    assert.deepEqual(own, [], 'вкладки без статуса каталога: ' + own.join(', '));
 });
 
 test('helper подключён раньше вкладок и версия URL учитывает кеш', () => {

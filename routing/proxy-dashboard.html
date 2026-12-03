@@ -99,7 +99,7 @@
 <link rel="stylesheet" href="/vendor/models-tab.css">
 <link rel="stylesheet" href="/vendor/api-gateway-tab.css">
 <!-- Новые URL обходят уже сохранённые до исправления immutable-версии. -->
-<link rel="stylesheet" href="/vendor/model-publication.css?v=2">
+<link rel="stylesheet" href="/vendor/model-publication.css?v=3">
 <link rel="stylesheet" href="/vendor/a6api-tab.css">
 <link rel="stylesheet" href="/vendor/gazai-tab.css">
 <link rel="stylesheet" href="/vendor/media-tab.css">
@@ -20975,13 +20975,16 @@ async function renderUcModels(models) {
     // Красить неактивные чипы в акцент, как это делают go/jw/sk, здесь нельзя: активная
     // модель перестала бы отличаться от остальных. Неактивные — нейтральные.
     const poorMark = ucAvailMark(id);
-    return modelPublicationChip("uncensoredlabs", id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer ${isActive ? 'bg-crimson/15 border border-crimson/50 text-crimson' : 'bg-elevated border border-line-soft text-muted hover:border-line'}"
+    const chip = modelPublicationChip("uncensoredlabs", id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer ${isActive ? 'bg-crimson/15 border border-crimson/50 text-crimson' : 'bg-elevated border border-line-soft text-muted hover:border-line'}"
       onclick='ucSelectModel(${JSON.stringify(id)})'
       title="клик = применить модель (settings.json + uncensoredlabs-active-model.txt) · 📋 = копия">
       ${esc(id)}${poorMark}
       <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "uncensoredlabs")' title="Копировать /model id[1m]"
         class="text-faint hover:text-ink px-1">📋</button>
     </span>`);
+    // Живая проба (✅/💸/🔑) отвечает на другой вопрос, чем каталог, поэтому метка
+    // каталога встаёт рядом: «✅ работает, но площадка убрала из каталога» бывает.
+    return publication ? publication.decorateChip(chip, m.availability) : chip;
   }).join('');
   // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
   // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
@@ -21636,13 +21639,16 @@ async function renderXcModels(models) {
     // 🪤 Акцент вкладки — purple, а purple же во всём дашборде значит «активно».
     // Красить неактивные чипы в акцент, как это делают go/jw/sk, здесь нельзя: активная
     // модель перестала бы отличаться от остальных. Неактивные — нейтральные.
-    return modelPublicationChip("xingchi", id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer ${isActive ? 'bg-purple/15 border border-purple/50 text-purple' : 'bg-elevated border border-line-soft text-muted hover:border-line'}"
+    const chip = modelPublicationChip("xingchi", id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer ${isActive ? 'bg-purple/15 border border-purple/50 text-purple' : 'bg-elevated border border-line-soft text-muted hover:border-line'}"
       onclick='xcSelectModel(${JSON.stringify(id)})'
       title="клик = применить модель (settings.json + xingchi-active-model.txt) · 📋 = копия">
       ${esc(id)}
       <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "xingchi")' title="Копировать /model id[1m]"
         class="text-faint hover:text-ink px-1">📋</button>
     </span>` + XingchiModelTest.button(id));
+    // Своя кнопка теста не должна жить у недоступной модели; decorateChip гасит
+    // только modelPublicationChip-часть, поэтому полосу рисуем после.
+    return publication ? publication.decorateChip(chip, m.availability) : chip;
   }).join('');
   XingchiModelTest.attach(state.xingchi);
   // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
@@ -22742,19 +22748,21 @@ async function renderAxModels(models) {
     const badge = isFree
       ? '<span class="text-[9px] font-semibold px-1 rounded bg-emerald/15 border border-emerald/40 text-emerald">FREE</span>'
       : '<span class="text-[9px] font-semibold px-1 rounded bg-amber/10 border border-amber/40 text-amber" title="платная — списывает баланс">PAID</span>';
-    if (!isFree) {
-      return modelPublicationChip("apinex", id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono bg-elevated/50 border border-line-soft text-faint opacity-70 cursor-not-allowed"
+    const chip = !isFree
+      ? modelPublicationChip("apinex", id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono bg-elevated/50 border border-line-soft text-faint opacity-70 cursor-not-allowed"
         title="платная модель — не выбираем, чтобы не списать баланс">
         ${esc(id)}${badge}
-      </span>`);
-    }
-    return modelPublicationChip("apinex", id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer ${isActive ? 'bg-orange/15 border border-orange/50 text-orange' : 'bg-elevated border border-line-soft text-muted hover:border-line'}"
+      </span>`)
+      : modelPublicationChip("apinex", id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer ${isActive ? 'bg-orange/15 border border-orange/50 text-orange' : 'bg-elevated border border-line-soft text-muted hover:border-line'}"
       onclick='axSelectModel(${JSON.stringify(id)})'
       title="клик = применить модель (settings.json + apinex-active-model.txt) · 📋 = копия">
       ${esc(id)}${badge}
       <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "apinex")' title="Копировать /model id[1m]"
         class="text-faint hover:text-ink px-1">📋</button>
     </span>`);
+    // Платная модель гасится своим правилом (не жжём баланс), но статус каталога
+    // всё равно обязан быть виден: OFF доступен и у пропавшей платной.
+    return publication ? publication.decorateChip(chip, m.availability) : chip;
   }).join('');
   // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
   // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
@@ -27439,7 +27447,10 @@ async function renderFxModels(models) {
       ${dead ? '' : `<button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "fxqidian")' title="Копировать /model id[1m]"
         class="text-faint hover:text-ink px-1">📋</button>`}
     </span>`;
-    return dead ? chip : modelPublicationChip("fxqidian", id, chip);
+    // ☠ уже говорит, что модель снята, вторую метку не дублируем - но OFF-слот
+    // нужен и ей, иначе выключить снятую модель нечем. Поэтому обёртка всегда.
+    const wrapped = modelPublicationChip("fxqidian", id, chip);
+    return dead || !publication ? wrapped : publication.decorateChip(wrapped, m.availability);
   }).join('');
   // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
   // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
@@ -28494,7 +28505,15 @@ async function loadBdModels(force) {
 async function renderBdModels(models) {
   if (models) state.bdCatalog = { models, complete: true };
   if (models) state.bdModels = models;
-  const list = state.bdModels || [];
+  const publication = window.MODEL_PUBLICATION || null;
+  // Дописываем опубликованные, но пропавшие из каталога модели: иначе чип исчезает
+  // вместе с тумблером OFF и выключить модель нечем (та же дыра, что у xingchi).
+  const rows = publication
+    ? publication.modelRows({ provider: "budsin",
+        models: state.bdModels || [],
+        catalog: models ? { models, complete: true } : state.bdCatalog,
+        rowOf: row => row.source || row }).rows
+    : (state.bdModels || []).map(row => ({ ...row, availability: 'listed' }));
   let active = state.bdActiveModel || '';
   try {
     const r = await fetch('/__switch/api/bd/active-model');
@@ -28508,15 +28527,16 @@ async function renderBdModels(models) {
     // 🪤 Акцент вкладки — teal, а teal же во всём дашборде значит «активно».
     // Красить неактивные чипы в акцент, как это делают go/jw/sk, здесь нельзя: активная
     // модель перестала бы отличаться от остальных. Неактивные — нейтральные.
-    return modelPublicationChip("budsin", id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer ${isActive ? 'bg-teal/15 border border-teal/50 text-teal' : 'bg-elevated border border-line-soft text-muted hover:border-line'}"
+    const wrapped = modelPublicationChip("budsin", id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer ${isActive ? 'bg-teal/15 border border-teal/50 text-teal' : 'bg-elevated border border-line-soft text-muted hover:border-line'}"
       onclick='bdSelectModel(${JSON.stringify(id)})'
       title="клик = применить модель (settings.json + budsin-active-model.txt) · 📋 = копия">
       ${esc(id)}
       <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "budsin")' title="Копировать /model id[1m]"
         class="text-faint hover:text-ink px-1">📋</button>
     </span>`);
+    return publication ? publication.decorateChip(wrapped, m.availability) : wrapped;
   };
-  $('bd-models-list').innerHTML = modelsCloudHtml('bd', list, active, state.bdModelMap, chip);
+  $('bd-models-list').innerHTML = modelsCloudHtml('bd', rows, active, state.bdModelMap, chip);
   // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
   // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
   renderBdModelMap();
@@ -31812,13 +31832,14 @@ async function renderHnModels(models) {
     const hint = bad
       ? `НЕ годится для агента: ${bad}. Клик всё равно применит, если знаешь зачем`
       : warn || 'клик = применить модель (settings.json + hcnsec-active-model.txt) · 📋 = копия';
-    return modelPublicationChip("hcnsec", id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer ${cls}"
+    const chip = modelPublicationChip("hcnsec", id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer ${cls}"
       onclick='hnSelectModel(${JSON.stringify(id)})'
       title="${esc(hint)}">
       ${bad ? '<span class="opacity-70">🚫</span>' : warn ? '<span class="opacity-70">⚠</span>' : ''}${esc(id)}
       <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "hcnsec")' title="Копировать /model id[1m]"
         class="text-faint hover:text-ink px-1">📋</button>
     </span>`);
+    return publication ? publication.decorateChip(chip, m.availability) : chip;
   }).join('');
   // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
   // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
@@ -32460,9 +32481,12 @@ async function renderAkModels(models) {
     const d = await fetch('/__switch/api/ak/active-model').then(r => r.json());
     if (d.ok && d.model) state.akActiveModel = active = d.model;
   } catch {}
-  $('ak-models-list').innerHTML = rows.map(({ id }) => modelPublicationChip("aikeysapi", id, `<span onclick='akSelectModel(${JSON.stringify(id)})'
+  $('ak-models-list').innerHTML = rows.map(({ id, availability }) => {
+    const chip = modelPublicationChip("aikeysapi", id, `<span onclick='akSelectModel(${JSON.stringify(id)})'
     class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer border ${id === active ? 'bg-teal/15 border-teal/50 text-teal' : 'bg-cyan/10 border-cyan/30 text-cyan'}">
-    ${esc(id)}<button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "aikeysapi")' title="Копировать /model id (AIKeysAPI — БЕЗ [1m], решение владельца 12.09)" class="text-faint hover:text-ink px-1">📋</button></span>`)).join('');
+    ${esc(id)}<button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "aikeysapi")' title="Копировать /model id (AIKeysAPI — БЕЗ [1m], решение владельца 12.09)" class="text-faint hover:text-ink px-1">📋</button></span>`);
+    return publication ? publication.decorateChip(chip, availability) : chip;
+  }).join('');
   renderAkModelMap();
 }
 
@@ -34044,9 +34068,12 @@ async function renderRmModels(models) {
     const d = await fetch('/__switch/api/rm/active-model').then(r => r.json());
     if (d.ok && d.model) state.rmActiveModel = active = d.model;
   } catch {}
-  $('rm-models-list').innerHTML = rows.map(({ id }) => modelPublicationChip("rumeng", id, `<span onclick='rmSelectModel(${JSON.stringify(id)})'
+  $('rm-models-list').innerHTML = rows.map(({ id, availability }) => {
+    const chip = modelPublicationChip("rumeng", id, `<span onclick='rmSelectModel(${JSON.stringify(id)})'
     class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer border ${id === active ? 'bg-violet/15 border-violet/50 text-violet' : 'bg-azure/10 border-azure/30 text-azure'}">
-    ${esc(id)}<button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "rumeng")' title="Копировать /model id[1m]" class="text-faint hover:text-ink px-1">📋</button></span>`)).join('');
+    ${esc(id)}<button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "rumeng")' title="Копировать /model id[1m]" class="text-faint hover:text-ink px-1">📋</button></span>`);
+    return publication ? publication.decorateChip(chip, availability) : chip;
+  }).join('');
   renderRmModelMap();
 }
 
@@ -35838,13 +35865,14 @@ async function renderTsModels(models) {
     const hint = bad
       ? 'НЕ исполняет наш системный промпт (шлюз ставит свой, Kiro) — для Claude Code не годится. Клик всё равно применит, если знаешь зачем'
       : 'клик = применить модель (settings.json + truesota-active-model.txt) · 📋 = копия';
-    return modelPublicationChip("truesota", id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer ${cls}"
+    const chip = modelPublicationChip("truesota", id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer ${cls}"
       onclick='tsSelectModel(${JSON.stringify(id)})'
       title="${esc(hint)}">
       ${bad ? '<span class="opacity-70">🚫</span>' : ''}${esc(id)}
       <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "truesota")' title="Копировать /model id[1m]"
         class="text-faint hover:text-ink px-1">📋</button>
     </span>`);
+    return publication ? publication.decorateChip(chip, m.availability) : chip;
   }).join('');
   // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
   // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
@@ -50795,7 +50823,7 @@ setTimeout(() => { ladProbeRole(); }, 2500);
 <!-- Вкладка «Модели» — весь её код (window.MODELS) снаружи. Подключаем последним, после
      всех инлайновых блоков: скрипт рассчитывает, что showTab и DOM панели уже есть. -->
 <script src="/vendor/models-tab.js"></script>
-<script src="/vendor/model-publication.js?v=2"></script>
+<script src="/vendor/model-publication.js?v=3"></script>
 <script src="/vendor/xingchi-model-test.js"></script>
 <script src="/vendor/api-gateway-tab.js"></script>
 <script src="/vendor/a6api-tab.js"></script>

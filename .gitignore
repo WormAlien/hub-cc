@@ -463,6 +463,8 @@ routing/talos-sessions.json
 talos/profiles/
 talos/sessions/
 talos/gh-sessions/
+# Логи разведки и записи сетевых проб (в них адреса и тексты писем — не в git).
+talos/recordings/
 routing/uncensoredlabs-sessions.json
 uncensoredlabs/profiles/
 uncensoredlabs/sessions/

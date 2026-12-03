@@ -7562,13 +7562,14 @@ window.finNavCount = async () => {
             </label>
             <label class="flex flex-col gap-1 flex-1 max-w-[420px]">
               <span class="text-[10px] text-faint">api_key — можно пустым</span>
-              <input id="tq-add-key" placeholder="пусто = зарегаюсь по рефке и получу ключ" class="text-xs font-mono bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-fuchsia/60">
+              <input id="tq-add-key" placeholder="пусто = открою окно входа, ключ вставишь потом" class="text-xs font-mono bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-fuchsia/60">
             </label>
             <button onclick="tqAdd()" class="text-xs px-4 py-2 bg-fuchsia/10 border border-fuchsia/50 text-fuchsia rounded-lg hover:bg-fuchsia/20 font-medium">Сохранить</button>
-            <button onclick="newapiAddPickGithub('tq')" title="клик по нику сразу заводит запись: с готовой сессией заселит профиль, без неё создаст и откроет регистрацию по рефке, а логин, пароль и живой 2FA покажет окном у строки" class="text-xs px-3 py-2 bg-fuchsia/10 border border-fuchsia/50 text-fuchsia rounded-lg hover:bg-fuchsia/20 font-medium">🐙 из менеджера</button>
+            <button onclick="newapiAddPickGithub('tq')" title="клик по нику заводит запись: с готовой GitHub-сессией заселит профиль, без неё создаст запись и откроет вход — реф-программы у площадки нет (affiliate_enabled:false)" class="text-xs px-3 py-2 bg-fuchsia/10 border border-fuchsia/50 text-fuchsia rounded-lg hover:bg-fuchsia/20 font-medium">🐙 из менеджера</button>
             <button onclick="tqShowAdd(false)" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">Отмена</button>
           </div>
           <div id="tq-add-gh-hint" class="text-[11px] text-dim mt-2 min-h-[16px]"></div>
+          <p class="text-[11px] text-faint mt-1">Автореги и авто-ключа у площадки нет: без ключа запись создаётся, открывается окно входа — входишь через GitHub, ключ берёшь в <code class="text-ink">/keys</code> и вставляешь кнопкой 🔑. Почта не проходит (письмо не доставляется), реф-программы нет.</p>
         </div>
 
         <!-- Import form (скрыта по умолчанию) -->
@@ -21252,10 +21253,10 @@ async function tqAdd() {
     });
     const data = await res.json();
     if (data.ok) {
-      toast(data.noKey ? '✓ добавлен без ключа — открываю регистрацию по рефке' : '✓ добавлен', 'success');
+      toast(data.noKey ? '✓ добавлен без ключа — открываю окно входа, ключ вставишь кнопкой 🔑' : '✓ добавлен', 'success');
       tqShowAdd(false);
       loadTqSessions(false);
-      // Ключа нет → сразу гоним в браузер аккаунта на регистрацию по рефке.
+      // Ключа нет → сразу открываем окно входа этого аккаунта (автореги у площадки нет).
       if (data.noKey && data.id) tqOpenLk(data.id);
     }
     else toast('Ошибка: ' + data.error, 'error');
@@ -21489,7 +21490,7 @@ async function tqOpenLk(id) {
     toast(data.already
       ? '🌐 браузер этого аккаунта уже открыт'
       : data.mode === 'register'
-      ? '🌐 открылась регистрация по рефке — зарегайся через GitHub, потом вставь ключ кнопкой 🔑'
+      ? '🌐 открылось окно входа — войди через GitHub (или почту), потом вставь ключ кнопкой 🔑'
       : '🌐 браузер аккаунта открыт на балансе', 'success', 7000);
   } catch (e) { toast('ЛК: ' + e.message, 'error'); }
 }

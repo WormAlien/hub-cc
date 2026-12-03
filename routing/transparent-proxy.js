@@ -25049,7 +25049,7 @@ async function handleTqAdd(req, res) {
             ...(link.ghId ? { ghId: link.ghId } : {}),
         });
         tqSave(sessions);
-        logLine(`talos add: ${mail} (${noKey ? 'без ключа — регистрация по рефке' : '***' + key.slice(-6)})`
+        logLine(`talos add: ${mail} (${noKey ? 'без ключа — окно входа вручную' : '***' + key.slice(-6)})`
             + (link.how ? ` · ${link.how}` : ''));
         jsonRes(res, 200, { ok: true, id, noKey, ghId: link.ghId || null });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }

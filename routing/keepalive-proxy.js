@@ -2127,6 +2127,7 @@ const GW_BY_HOST = {
   'seekai.cc': 'sk',
   'true-sota.com': 'ts',
   'kktoken.cc': 'kk',
+  'talosapi.com': 'tq',
   'uncensoredlabs.dev': 'uc',
   'api.xingchiapi.com': 'xc',
   'freegg.app': 'fg',

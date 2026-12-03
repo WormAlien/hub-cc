@@ -458,6 +458,11 @@ kktoken/profiles/
 kktoken/sessions/
 kktoken/gh-sessions/
 routing/kktoken-sessions.json
+routing/talos-sessions.json
+# TalosAPI: профили Chromium с живой сессией GitHub (кнопка «Открыть сессию»).
+talos/profiles/
+talos/sessions/
+talos/gh-sessions/
 routing/uncensoredlabs-sessions.json
 uncensoredlabs/profiles/
 uncensoredlabs/sessions/

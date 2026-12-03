@@ -165,6 +165,7 @@ function children() {
         { port: 20159, name: 'SeekAi keepalive', respawn: false },
         { port: 20160, name: 'TrueSOTA keepalive', respawn: false },
         { port: 20161, name: 'KKtoken keepalive', respawn: false },
+        { port: 20188, name: 'TalosAPI keepalive', respawn: false },
         { port: 20193, name: 'UncensoredLabs keepalive', respawn: false },
         { port: 20194, name: 'UncensoredLabs конвертер', respawn: false },
         { port: 20196, name: 'GAZAI шим', respawn: false },

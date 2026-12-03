@@ -63,6 +63,8 @@ $perPort = @{
   # the gateway answers 404 on every request.
   20161 = @{ UPSTREAM = 'https://kktoken.cc'; KEY_FILE = "$profileDir\.claude\kktoken-active-key.txt";
              MODELMAP_FILE = (Join-Path $dir 'kktoken-modelmap.json') }
+  20188 = @{ UPSTREAM = 'https://talosapi.com'; KEY_FILE = "$profileDir\.claude\talos-active-key.txt";
+             MODELMAP_FILE = (Join-Path $dir 'talos-modelmap.json') }
   20193 = @{ UPSTREAM = 'https://uncensoredlabs.dev'; KEY_FILE = "$profileDir\.claude\uncensoredlabs-active-key.txt";
              MODELMAP_FILE = (Join-Path $dir 'uncensoredlabs-modelmap.json') }
   20186 = @{ UPSTREAM = 'https://api.xingchiapi.com'; KEY_FILE = "$profileDir\.claude\xingchi-active-key.txt";

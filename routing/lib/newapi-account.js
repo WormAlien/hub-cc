@@ -243,6 +243,14 @@ const HOST_AUTH = {
     // и точный баланс тихо падает в «угадать грант». Проверить ПЕРВЫМ живым логином:
     // цифра обязана прийти из /api/user/self, а не из guessGrant.
     'kktoken.cc': 'jwt',
+    // talosapi.com — движок sub2api (как api.threerouter.com и rumeng), не New API.
+    // Замер 03.12.2026: `/api/user/self`, `/api/status`, `/v1/dashboard/billing/*` →
+    // `403 {"code":"unsupported_panel_endpoint"}`, `/v1/me` → `403 unsupported_business_endpoint`.
+    // Панель живёт на `/api/v1/*` и держит сессию в localStorage (`auth_token`), а не в
+    // куке — поэтому точный баланс берётся НЕ отсюда: он приходит ключом из `GET /v1/usage`
+    // (см. `tqBalance` в transparent-proxy.js). `jwt` оставлен как маркер семейства
+    // sub2api: cookie-ветка New API тут всё равно мертва, и `classic` был бы враньём.
+    'talosapi.com': 'jwt',
     'uncensoredlabs.dev': 'jwt',
     // Xingchi: две строки — панель и API это разные хосты (см. NEWAPI_PROFILE_DIRS).
     // `jwt` — диалект New-API (cookie new_api_refresh), подтверждён на панели.

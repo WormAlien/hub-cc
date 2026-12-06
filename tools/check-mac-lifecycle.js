@@ -410,10 +410,41 @@ test('Linux identifies Node by its executable when comm is node-MainThread', { s
         pidArguments: () => argv,
     };
     assert.equal(await L.verifyProcessOwnership({ script }, 123, adapters), true);
+    assert.equal(await L.verifyProcessOwnership({ script }, 123, {
+        ...adapters, pidExecutable: () => '/usr/bin/node (deleted)',
+    }), true);
     assert.equal(await L.verifyProcessOwnership({ script: 'other.js' }, 123, adapters), false);
     assert.equal(await L.verifyProcessOwnership({ script }, 123, {
         ...adapters, pidExecutable: () => '/usr/bin/bash',
     }), false);
+});
+
+test('restart recognizes the GAZAI Python listener by its exact entrypoint', async () => {
+    const linux = platformLifecycle('linux', () => ({ status: 1, stdout: '' }));
+    const svc = linux.killPlan('restart').find(item => item.port === 20196).service;
+    const shim = path.join(ROOT, 'routing', 'gazai', 'gazai_shim.py');
+    const opts = {
+        pidExecutable: () => '/usr/bin/python3.13',
+        pidImage: () => 'python3',
+        pidArguments: () => ['python', shim],
+    };
+    assert.equal(await linux.verifyProcessOwnership(svc, 123, opts), true);
+    assert.equal(await linux.verifyProcessOwnership(svc, 123, {
+        ...opts, pidExecutable: () => '/usr/bin/python3.13t (deleted)',
+    }), true);
+    assert.equal(await linux.verifyProcessOwnership(svc, 123, {
+        ...opts, pidArguments: () => ['python', '/foreign.py', shim],
+    }), false);
+    assert.equal(await linux.verifyProcessOwnership(svc, 123, {
+        ...opts, pidExecutable: () => '/usr/bin/node',
+    }), false);
+});
+
+test('Windows does not enable Linux-only GAZAI ownership', () => {
+    const windows = platformLifecycle('win32', () => ({ status: 1, stdout: '' }));
+    const svc = windows.killPlan('restart').find(item => item.port === 20196).service;
+    assert.equal(svc.runtime, undefined);
+    assert.equal(windows.isOursForService(svc, 'python.exe'), false);
 });
 
 test('Node ownership refuses entrypoint spoofing by extra args, preload, eval, unknown flags, or relative paths', () => {

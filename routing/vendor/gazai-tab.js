@@ -73,14 +73,17 @@
           <div class="gz-panel-head"><h2>Генерация</h2></div>
           <label class="gz-field"><span>Модель</span>
             <select class="gz-select" id="gz-model">
-              <option value="gazai-banana-lite">banana-lite · 20cr</option>
-              <option value="gazai-banana-2">banana-2 · 30cr</option>
-              <option value="gazai-banana-2.1">banana-2.1 · 35cr</option>
-              <option value="gazai-banana-pro">banana-pro · 60cr</option>
-              <option value="gazai-gpt-2.5-flare">gpt-image-2.5-flare · 100cr</option>
-              <option value="gazai-gpt-2.6-flare">gpt-image-2.6-flare · 100cr</option>
+              <option value="gazai-banana-lite" data-cost="20">banana-lite · 20cr</option>
+              <option value="gazai-banana-2" data-cost="30">banana-2 · 30cr</option>
+              <option value="gazai-banana-2.1" data-cost="35">banana-2.1 · 35cr</option>
+              <option value="gazai-banana-pro" data-cost="60">banana-pro · 60cr</option>
+              <option value="gazai-gpt-2.5-flare" data-cost="100">gpt-image-2.5-flare · 100cr</option>
+              <option value="gazai-gpt-2.6-flare" data-cost="100">gpt-image-2.6-flare · 100cr</option>
             </select>
           </label>
+          <!-- 🎛 Видно ДО нажатия: цена выбранной модели и хватает ли кредитов тому
+               аккаунту, который реально возьмётся. Заполняется из GET plan. -->
+          <p class="gz-plan" id="gz-plan"><span class="gz-muted">проверяю баланс…</span></p>
           <label class="gz-field"><span>Промпт</span>
             <textarea class="gz-input" id="gz-prompt" rows="5" placeholder="a manga fox on a torii road"></textarea>
           </label>
@@ -115,7 +118,7 @@
           </label>
           <label class="gz-field"><span>Прокси на аккаунт</span>
             <select class="gz-select" id="gz-auto-proxy">
-              <option value="on">свой IP на каждую регу</option>
+              <option value="on">свой IP</option>
               <option value="off">напрямую (палево)</option>
             </select>
           </label>
@@ -124,12 +127,12 @@
           </label>
           <label class="gz-field"><span>Окно браузера</span>
             <select class="gz-select" id="gz-auto-headless">
-              <option value="on">скрытое (быстрее)</option>
-              <option value="off">видимое (видно ход)</option>
+              <option value="off" selected>видимое</option>
+              <option value="on">скрытое (капча не решится)</option>
             </select>
           </label>
-          <label class="gz-field gz-wide"><span>Донор почты (IMAP)</span>
-            <select class="gz-select" id="gz-auto-donor"><option value="">любой живой</option></select>
+          <label class="gz-field gz-wide"><span>Почта</span>
+            <input class="gz-input" id="gz-auto-mail" value="instanttempemail → mail.tm" disabled>
           </label>
         </div>
         <div class="gz-row gz-proxybar">
@@ -138,8 +141,8 @@
           <span class="gz-muted gz-hint" id="gz-proxy-note">проверка живым HTTPS до gazai.ai; список живёт минуты</span>
         </div>
         <p class="gz-muted gz-hint">Один адрес — одна регистрация, без повторов: второй аккаунт с того же
-          выхода и есть палево. Рега без капчи, verify-письмо приходит на IMAP, ~50% попыток падают
-          на флаках браузера — это не антифрод.</p>
+          выхода и есть палево. Капча Turnstile решается сама, но только в ВИДИМОМ окне.
+          Письмо приходит на временный ящик за ~8 секунд, аккаунт сохраняется в банк сам.</p>
         <pre class="gz-log gz-mono" id="gz-auto-log">—</pre>
       </section>
       <section class="gz-panel gz-pool">
@@ -156,6 +159,11 @@
       </section>`;
     S.wired = true;
     root.addEventListener('click', onClick);
+    // 🎛 Смена модели обязана сразу пересчитывать «хватит / не хватит»: иначе человек
+    // выбирает gpt-image-2 (100cr) и узнаёт о дефиците только по 402 после нажатия.
+    root.addEventListener('change', e => {
+      if (e.target && e.target.id === 'gz-model') refreshPlan();
+    });
   }
 
   function onClick(e) {
@@ -192,8 +200,11 @@
           <span class="gz-mono gz-muted">${esc(a.sessionTail || '')}</span>
         </div>
         <div class="gz-acc-facts">
+          <!-- 💰 Только кредиты, без «~N карт.»: картинки считались по цене САМОЙ
+               дешёвой модели, и на banana-pro (60cr) это было вдвое больше правды.
+               Сколько картинок выйдет — видно в строке плана под выбором модели. -->
           <span class="gz-mono" data-left="${a.credits == null ? 'na' : 'ok'}">${
-            a.credits == null ? 'кредиты ?' : a.credits + 'cr · ~' + a.imagesLeft + ' карт.'
+            a.credits == null ? 'кредиты ?' : a.credits + ' cr'
           }</span>
           <span class="gz-muted">${a.checkedAt ? new Date(a.checkedAt).toLocaleString('ru-RU') : 'не сверялся'}</span>
         </div>
@@ -212,6 +223,7 @@
       autoregStatus();
       proxiesState();
       loadDonors();
+      refreshPlan();
       const chip = $('gz-shim-state');
       const alive = S.data.shim && S.data.shim.alive;
       chip.dataset.ok = alive ? 'true' : 'false';
@@ -280,7 +292,10 @@
     const useProxy = $('gz-auto-proxy').value !== 'off';
     const proxyCount = Number($('gz-auto-proxycount').value) || count;
     const headless = $('gz-auto-headless').value !== 'off';
-    const donor = $('gz-auto-donor').value || '';
+    // 🪤 `headless` по умолчанию ВЫКЛЮЧЕН: в скрытом окне Turnstile не отрисовывается
+    // и кнопка «Sign up» навсегда остаётся disabled. Значение читается из того же
+    // селекта, но по умолчанию стоит «видимое» — скрытое окно пользователь выбирает
+    // сам и видит предупреждение в подписи.
     if (S.autoBusy) return;
     // 🪤 Выключенный прокси — это не «меньше настроек», а явное палево. Спрашиваем
     // подтверждение и передаём allowDirect: без него сервер откажет 409.
@@ -291,13 +306,13 @@
     }
     S.autoBusy = true;
     try {
-      const r = await api('autoreg/start', { count, start, proxy: useProxy, proxyCount, headless, donor, allowDirect });
+      const r = await api('autoreg/start', { count, start, proxy: useProxy, proxyCount, headless, allowDirect });
       if (r.pending === 'proxies') {
         say('⏳ ' + (r.message || 'ищу прокси под gazai…'), 'info');
         pollProxies(true);
         return;
       }
-      say('▶ авторега пошла, донор ' + r.donor, 'info');
+      say('▶ авторега пошла, почта: временный ящик на каждый аккаунт', 'info');
       pollAutoreg();
     } catch (e) { say('авторега: ' + e.message, 'error'); error(e.message); }
     finally { S.autoBusy = false; }
@@ -350,15 +365,11 @@
     tick();
   }
 
-  async function loadDonors() {
-    try {
-      const d = await api('donors');
-      const sel = $('gz-auto-donor'); if (!sel) return;
-      const cur = sel.value;
-      sel.innerHTML = '<option value="">любой живой</option>' + (d.donors || []).map(x =>
-        `<option value="${esc(x.email)}">${esc(x.email)}${x.personal ? ' · personal' : ''}</option>`).join('');
-      if (cur) sel.value = cur;
-    } catch { /* выпадашка не критична */ }
+  function loadDonors() {
+    // 🪤 Донора-ящика больше нет: ферма берёт временный ящик сама у провайдера хаба
+    // (instanttempemail → mail.tm). Ручка `donors` осталась в API ради совместимости,
+    // но выпадашку в UI кормить нечем и незачем — поле заменено статичной подписью.
+    return;
   }
 
   async function autoregStop() {
@@ -398,6 +409,41 @@
       else { load(); say('авторега завершена — пул обновлён', 'info'); }
     };
     tick();
+  }
+
+  // 🎛 «Хватит или нет» — считаем ДО нажатия. Дёргаем при смене модели и при загрузке.
+  // Показываем ЦЕНУ выбранной модели и баланс того аккаунта, который реально возьмётся:
+  // раньше в списке было «~N карт.» по цене самой дешёвой, и на gpt-image-2 это врало.
+  async function refreshPlan() {
+    const el = $('gz-plan'); if (!el) return;
+    const model = $('gz-model').value;
+    const opt = $('gz-model').selectedOptions[0];
+    const listed = opt && opt.dataset ? Number(opt.dataset.cost) : null;
+    el.innerHTML = '<span class="gz-muted">проверяю баланс…</span>';
+    try {
+      const p = await api('plan?model=' + encodeURIComponent(model));
+      if (!p || p.ok === false) {
+        el.innerHTML = `<span class="gz-warn-text">цену не узнать: ${esc((p && p.error) || 'шим молчит')}</span>`;
+        return;
+      }
+      const price = p.price != null ? p.price : listed;
+      const acc = p.account || '—';
+      const cr = p.credits;
+      if (p.verdict === 'short' || (price != null && cr != null && cr < price)) {
+        // Не хватает — говорим прямо, сколько не хватает, и НЕ шлём запрос.
+        el.innerHTML = `<span class="gz-error-text">✗ не хватит: нужно ${price} cr, `
+          + `на ${esc(acc)} ${cr == null ? '?' : cr} cr (дефицит ${p.short_by || (price - cr)})</span>`;
+      } else if (p.verdict === 'unknown_price') {
+        el.innerHTML = `<span class="gz-warn-text">цена этой модели неизвестна — баланс не сверить</span>`;
+      } else if (p.verdict === 'unknown_balance') {
+        el.innerHTML = `<span class="gz-warn-text">баланс не прочитался — ${price} cr за кадр</span>`;
+      } else {
+        el.innerHTML = `<span class="gz-ok-text">✓ ${price} cr за кадр · на ${esc(acc)} `
+          + `${cr == null ? '?' : cr} cr` + (p.can_make != null ? ` · хватит на ${p.can_make}` : '') + '</span>';
+      }
+    } catch (e) {
+      el.innerHTML = `<span class="gz-warn-text">проверка не удалась: ${esc(e.message)}</span>`;
+    }
   }
 
   async function generate() {

@@ -845,6 +845,10 @@ function validateOpenAiIngressBody(raw, manifest) {
 function statusForSidecar(status) {
     if (status === 400) return { status: 400, code: 'invalid_request' };
     if (status === 404) return { status: 404, code: 'model_not_found' };
+    // 402 — деньги провайдера кончились. Сквозь Bifrost статус сохраняем: Hermes
+    // классифицирует 402 как billing по коду и показывает «Add credits» без трёх
+    // повторов. Раньше он схлопывался в 503 «Upstream request failed» и клиент ждал.
+    if (status === 402) return { status: 402, code: 'insufficient_balance' };
     if (status === 504 || status === 524) return { status: 504, code: 'upstream_timeout' };
     return { status: 503, code: 'upstream_unavailable' };
 }

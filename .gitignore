@@ -817,3 +817,6 @@ routing/gazai/sessions/
 routing/gazai/bank.jsonl
 # ферма пишет gazai_bank.jsonl, где лежат РЕАЛЬНЫЕ email + пароль аккаунта
 routing/gazai/gazai_bank.jsonl
+
+# эталонные рабочие версии gazai: сравнение при отладке, не код
+routing/gazai/versions/

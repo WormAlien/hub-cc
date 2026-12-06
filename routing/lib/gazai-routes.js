@@ -29,7 +29,15 @@ const BANK_FILE = process.env.GAZAI_BANK || path.join(FOLDER, 'sessions', 'bank.
 const SESSIONS_FILE = process.env.GAZAI_SESSIONS_FILE || path.join(ROUTING, 'gazai-sessions.json');
 const SHIM_PORT = Number(process.env.GAZAI_PORT || 20196);
 const SHIM_SCRIPT = path.join(FOLDER, 'gazai_shim.py');
-const FARM_SCRIPT = path.join(FOLDER, 'gazai_farm.py');
+// 🪤 Быстрая копия фермы. Замер 03.12: 17–23 с на аккаунт против 110 с у эталона —
+// один браузер на пачку вместо одного на аккаунт. Переключается переменной окружения,
+// чтобы можно было вернуться на эталон без правки кода:
+//   GAZAI_FARM=slow  -> gazai_farm.py (эталон, проверен, но медленный)
+//   не задано        -> gazai_farm_fast.py
+// Эталон всегда лежит в routing/gazai/versions/gazai_farm.working.py.
+const FARM_FAST = path.join(FOLDER, 'gazai_farm_fast.py');
+const FARM_SLOW = path.join(FOLDER, 'gazai_farm.py');
+const FARM_SCRIPT = process.env.GAZAI_FARM === 'slow' ? FARM_SLOW : FARM_FAST;
 const FARM_PID_FILE = path.join(FOLDER, 'sessions', 'autoreg.pid');
 // 🪤 Свой файл прокси, НЕ общий `live-for-host.txt`. Тот делят семь вкладок
 // (ak/ls/dc/tr/vn/rm/…), у каждой свой хост, и общий список означал бы, что прокси
@@ -173,10 +181,17 @@ function shimAlive() {
     });
 }
 
-function spawnShim() {
+function spawnShim(opts = {}) {
     if (shimStarting) return shimStarting;
     shimStarting = (async () => {
-        if (await shimAlive()) return { ok: true, already: true, port: SHIM_PORT };
+        // 🪤 force — рестарт хаба обязан означать рестарт шима. Дети живут detached и
+        // переживают рестарт дашборда на СТАРОМ коде: без force живой процесс читался
+        // как «уже поднято», и правки шима (ротация, коды ошибок) не применялись до
+        // ручного убийства порта. Наступал на это дважды 03.12.
+        if (await shimAlive()) {
+            if (!opts.force) return { ok: true, already: true, port: SHIM_PORT };
+            await stopShim();
+        }
         const { spawn } = require('child_process');
         const logFile = path.join(FOLDER, 'sessions', 'shim.log');
         fs.mkdirSync(path.dirname(logFile), { recursive: true });
@@ -197,6 +212,31 @@ function spawnShim() {
         return { ok: false, pid: child.pid, port: SHIM_PORT, error: 'шим не ответил на /healthz за 5 с, смотри sessions/shim.log' };
     })().finally(() => { shimStarting = null; });
     return shimStarting;
+}
+
+// Снять шим, чтобы пересоздать на новом коде. Убиваем по PID процесса, слушающего
+// порт, а не по `shimPid`: после рестарта дашборда шим остался от ПРОШЛОГО запуска,
+// и в нашей памяти pid'а нет вовсе — иначе имели бы два LISTENING на одном порту.
+function stopShim() {
+    return new Promise(resolve => {
+        const { execSync } = require('child_process');
+        let killed = 0;
+        try {
+            const out = execSync('netstat -ano', { encoding: 'utf8', timeout: 8000 });
+            const pids = new Set();
+            for (const line of out.split('\n')) {
+                if (line.includes(':' + SHIM_PORT) && /LISTENING/i.test(line)) {
+                    const m = line.trim().match(/(\d+)\s*$/);
+                    if (m) pids.add(m[1]);
+                }
+            }
+            for (const pid of pids) {
+                try { execSync(`taskkill /F /PID ${pid}`, { stdio: 'ignore', timeout: 8000 }); killed++; } catch { }
+            }
+        } catch { }
+        shimPid = null;
+        setTimeout(() => resolve({ ok: true, killed }), 600);
+    });
 }
 
 function fetchJson(url, method = 'GET', body = null, timeout = 15000) {
@@ -259,6 +299,23 @@ function proxyLines() {
         return fs.readFileSync(PROXY_FILE, 'utf8').split(/\r?\n/).map(s => s.trim())
             .filter(s => s && !s.startsWith('#'));
     } catch { return []; }
+}
+
+// 🪤 Публичный прокси живёт минуты, а файл — нет. Замер 03.12: `proxies.txt` от 01.12
+// содержал 12 строк, из них 1 живая, но проверка «строк >= аккаунтов» считала список
+// полным и свежий скрап не запускался. Аккаунт садился на мёртвый адрес и падал
+// по таймауту. Поэтому перед стартом прогоняем ЖИВУЮ пробу той же командой, что и
+// ферма (`curl -x <proxy>` до публичного `/api/base-models`), и оставляем только
+// отвечающие 200. Проба параллельная: 12 адресов — секунды, а не минуты.
+function proxyAliveList(list, timeout = 12) {
+    const { execFile } = require('child_process');
+    const probe = (p) => new Promise((resolve) => {
+        execFile('curl', ['-s', '-o', '/dev/null', '-w', '%{http_code}', '-m', String(timeout),
+            '-x', p, 'https://gazai.ai/api/base-models'],
+            { timeout: (timeout + 6) * 1000, windowsHide: true },
+            (err, stdout) => resolve(err ? null : (String(stdout).trim() === '200' ? p : null)));
+    });
+    return Promise.all(list.map(probe)).then(rs => rs.filter(Boolean));
 }
 
 function findProxyLaunch(want) {
@@ -491,8 +548,18 @@ async function handleAutoregStart(req, res) {
 
     let proxyList = [];
     if (useProxy) {
-        proxyList = proxyLines();
-        // Список публичных прокси живёт минуты: если он пуст или короче прогона,
+        // 🪤 Файл НЕ доказывает, что прокси жив: 03.12 в `proxies.txt` от 01.12 лежало
+        // 12 строк, из которых отвечал 1. Прежняя проверка «строк >= аккаунтов»
+        // считала список полным, свежий скрап не запускался, и ферма сажала аккаунт
+        // на мёртвый адрес. Поэтому сначала ЖИВАЯ проба, и только её результат идёт
+        // в дело. Это несколько секунд (проба параллельная, curl -m 12).
+        const onDisk = proxyLines();
+        const live = onDisk.length ? await proxyAliveList(onDisk) : [];
+        if (live.length < onDisk.length) {
+            console.log(`gazai: живых прокси ${live.length} из ${onDisk.length} в файле`);
+        }
+        proxyList = live;
+        // Список публичных прокси живёт минуты: если живых меньше, чем аккаунтов,
         // ищем свежие ДО старта фермы, иначе аккаунты пойдут напрямую хвостом.
         if (proxyList.length < count) {
             if (findProxy.running) {
@@ -501,7 +568,7 @@ async function handleAutoregStart(req, res) {
             const launched = findProxyLaunch(wantProxies);
             return json(res, 202, {
                 ok: true, pending: 'proxies',
-                message: `живых прокси ${proxyList.length} на ${count} аккаунтов — ищу свежие, запусти авторегу повторно после поиска`,
+                message: `живых прокси ${proxyList.length} из ${onDisk.length} на ${count} аккаунтов — ищу свежие, запущу авторегу сам`,
                 ...findProxyPublic(),
             });
         }
@@ -712,8 +779,29 @@ function handleDonors(req, res) {
     });
 }
 
+// 🎛 «Что будет, если нажать»: цена модели, баланс выбранного аккаунта и вердикт.
+// Кредитов не тратит. Вкладка дёргает это при смене модели/аккаунта, чтобы человек
+// видел «не хватит» ДО запроса, а не ловил 402 после.
+async function handlePlan(req, res) {
+    const up = await spawnShim();
+    if (!up.ok) return json(res, 502, { ok: false, error: up.error || 'шим не поднялся' });
+    const u = new URL(req.url, 'http://x');
+    const qs = new URLSearchParams();
+    for (const k of ['model', 'i', 'account']) {
+        const v = u.searchParams.get(k);
+        if (v) qs.set(k, v);
+    }
+    try {
+        const r = await fetchJson(`http://127.0.0.1:${SHIM_PORT}/__gazai/plan?${qs}`, 'GET', null, 30000);
+        json(res, r.status, r.json || { ok: false, error: 'плохой ответ шима' });
+    } catch (e) {
+        json(res, 502, { ok: false, error: e.message });
+    }
+}
+
 const ROUTES = {
     'GET /sessions': handleSessions,
+    'GET /plan': handlePlan,
     'GET /balance': handleBalance,
     'POST /generate': handleGenerate,
     'POST /start': handleStart,
@@ -746,4 +834,4 @@ function poolEntries() {
     return loadBank().map((a, i) => ({ index: i, email: a.email || null, credits: a.credits ?? null }));
 }
 
-module.exports = { handle, canWrite, loadBank, saveBank, sessionOf, poolEntries, SHIM_PORT, BANK_FILE, __setProxyFileForTests };
+module.exports = { handle, canWrite, loadBank, saveBank, sessionOf, poolEntries, spawnShim, stopShim, shimAlive, SHIM_PORT, BANK_FILE, __setProxyFileForTests };

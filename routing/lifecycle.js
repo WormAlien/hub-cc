@@ -168,7 +168,12 @@ function children() {
         { port: 20188, name: 'TalosAPI keepalive', respawn: false },
         { port: 20193, name: 'UncensoredLabs keepalive', respawn: false },
         { port: 20194, name: 'UncensoredLabs конвертер', respawn: false },
-        { port: 20196, name: 'GAZAI шим', respawn: false },
+        // 🪤 `respawn: true` — шим обязан ЖИТЬ. Он отдаёт OpenAI-форму клиентам
+        // (`/v1/images/generations`), и если он умер, генерация пропадает целиком,
+        // хотя пул аккаунтов цел. `respawn: false` означал «поднимут вручную»,
+        // но вручную его держал только тот, кто поставил — и с завершением той
+        // сессии шим исчезал вместе с портом.
+        { port: 20196, name: 'GAZAI шим', respawn: true },
         { port: 20186, name: 'Xingchi keepalive', respawn: false },
         { port: 20187, name: 'Xingchi конвертер', respawn: false },
         { port: 20184, name: 'FreeGG keepalive', respawn: false },

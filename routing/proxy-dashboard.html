@@ -16209,6 +16209,21 @@ function arLeftFmt(msLeft) {
 // Последнее нужно там, где детект бессилен: рост выдачи виден только между двумя точными
 // чеками, а бонус мог налиться в паузу WAF, под анкером или вообще вне дашборда.
 // 📦 → клик снимает отметку, меню не нужно: осмысленное действие тут ровно одно.
+// Группа аккаунта (`default`/`core`/…): у agentrouter.org она решает, какие каналы
+// моделей аккаунту видны. У группы `default` канала Gemini нет вовсе (замер 05.12.2026,
+// `503 分组 default`), поэтому аккаунт в такой группе для Gemini бесполезен — это и
+// показываем плашкой. Цифра приходит из `/api/user/self` вместе с балансом.
+function arGroupBadge(s) {
+  if (!s || !s.group) return '<span class="text-faint text-[11px]" title="группа ещё не спрашивалась: придёт с ближайшим чеком баланса">—</span>';
+  const g = String(s.group);
+  const gemini = g !== 'default';
+  const cls = gemini
+    ? 'bg-emerald/10 border-emerald/40 text-emerald'
+    : 'bg-surface border-line-soft text-faint';
+  const when = s.groupCheckedAt ? ` · проверено ${new Date(s.groupCheckedAt).toLocaleString('ru-RU')}` : '';
+  const title = `Группа аккаунта: ${g}. ${gemini ? 'Канал Gemini есть.' : 'Канала Gemini нет.'}${when}`;
+  return `<span class="inline-block text-[11px] px-1.5 py-0.5 rounded border ${cls}" title="${esc(title)}">${esc(g)}</span>`;
+}
 function arCheckinCell(s) {
   const st = arCheckinState(s);
   if (st.skip) return '<span class="text-faint text-[11px]">—</span>';
@@ -18223,6 +18238,7 @@ function renderAr() {
         ${keyCell}
       </td>
       <td class="px-3 py-2.5 text-center">${statusCell}</td>
+      <td class="px-3 py-2.5 text-center whitespace-nowrap">${arGroupBadge(s)}</td>
       <td class="px-3 py-2.5 text-center whitespace-nowrap">${balanceCell}</td>
       <td class="px-3 py-2.5 text-center whitespace-nowrap">${arCheckinCell(s)}</td>
       <td class="px-3 py-2.5 text-center whitespace-nowrap">${ghBadge}</td>
@@ -18246,6 +18262,7 @@ function renderAr() {
       { label: 'Email', sort: 'email' },
       { label: 'API Key' },
       { label: 'Status', align: 'center', w: 'w-16', sort: 'status' },
+      { label: 'Группа', align: 'center', w: 'w-20' },
       { label: 'Баланс', align: 'center', w: 'w-24', sort: 'bal-desc' },
       { label: '🎁 $25', align: 'center', w: 'w-24', sort: 'gift' },
       { label: 'GitHub', align: 'center', w: 'w-28' },
@@ -18270,6 +18287,9 @@ function applySelfSeen(s, data) {
     if (s.balanceAnchor != null && s.anchorGrantedSelf == null) s.anchorGrantedSelf = seen.granted;
   }
   if (seen.selfCheckedAt) s.selfCheckedAt = seen.selfCheckedAt;
+  // Группа приходит тем же ответом self; без переноса плашка «Группа» отставала бы
+  // до F5, хотя на диске уже записано (как и баланс до этой функции).
+  if (seen.group) { s.group = String(seen.group); s.groupCheckedAt = new Date().toISOString(); }
   // Ветвь «последняя точная цифра, свежий self не дался»: причина обязана выжить, иначе
   // в UI это выглядит как обычный успешный чек, и владелец не узнает, что шлюз молчит.
   if (data.selfCached) { s.selfCached = true; if (data.selfError) s.selfError = data.selfError; }
@@ -21680,7 +21700,7 @@ async function renderUcModels(models) {
     const j = await r.json();
     if (j.ok && j.model) { state.ucActiveModel = j.model; active = j.model; }
   } catch {}
-  $('uc-models-list').innerHTML = rows.map(m => {
+  const ucChips = list => list.map(m => {
     const id = m.id;
     const isActive = active && id === active;
     // 🪤 Акцент вкладки — crimson, а crimson же во всём дашборде значит «активно».
@@ -21698,6 +21718,23 @@ async function renderUcModels(models) {
     // каталога встаёт рядом: «✅ работает, но площадка убрала из каталога» бывает.
     return publication ? publication.decorateChip(chip, m.availability) : chip;
   }).join('');
+  // Модели с живым вердиктом «не влезает» уходят под свёрнутый спойлер: клик по ним
+  // всё равно получит 402, а в общем каталоге они мешают выбирать. Вердикт берём из
+  // живой пробы (/__switch/api/uc/availability), не из расчёта по прайсу.
+  const ucPoorIds = new Set();
+  if (ucAvail && ucAvail.models) {
+    for (const [id, v] of Object.entries(ucAvail.models)) if (v && v.state === 'no_balance') ucPoorIds.add(id);
+  }
+  const fitRows = rows.filter(m => !ucPoorIds.has(m.id));
+  const poorRows = rows.filter(m => ucPoorIds.has(m.id));
+  let listHtml = ucChips(fitRows);
+  if (poorRows.length) {
+    listHtml += `<details id="uc-models-poor" class="w-full rounded-lg bg-elevated/40 border border-line-soft px-3 py-2">
+      <summary class="cursor-pointer text-xs font-semibold text-muted select-none">💸 Не влезают в баланс пула (${poorRows.length}) - даже короткий запрос получает 402</summary>
+      <div class="mt-2 flex flex-wrap gap-1.5">${ucChips(poorRows)}</div>
+    </details>`;
+  }
+  $('uc-models-list').innerHTML = listHtml;
   // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
   // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
   renderUcModelMap();

@@ -1411,6 +1411,11 @@ function selfToBalance(me, qpu, meta) {
         source: 'self',
         userId: me.id != null ? Number(me.id) : null,
         username: me.username || null,
+        // Группа аккаунта (`default`/`core`/…). Она решает, какие каналы моделей ему
+        // видны: у agentrouter.org группа `default` не видит Gemini вовсе (замер
+        // 05.12.2026). `/api/user/groups` её не назовёт - этот же ответ `/api/user/self`
+        // единственное место, где она приходит бесплатно.
+        group: me.group || null,
         quota, usedQuota: used,
         balance,
         spent,

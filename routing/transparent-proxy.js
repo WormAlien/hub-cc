@@ -8151,6 +8151,7 @@ googleRoutes.setHub({ log: logLine, earlyFailure: sessionOpenEarlyFailure });
 // а отсюда модуль получает ИНЪЕКЦИЕЙ `logLine`, ранний пробник окна и `hooks` — то, что
 // обязано жить в этом файле, потому что трогает `settings.json` и фронт-дверь.
 const geminiRoutes = require('./lib/gemini-routes');
+const gazaiRoutes = require('./lib/gazai-routes');
 // Два порта вкладки: движок (сам Antigravity-прокси, к нему ходит дашборд) и шлюз (keepalive,
 // к которому ходит Claude Code). Между ними и происходит перевод имён моделей.
 const GEMINI_ENGINE_PORT = geminiRoutes.PORT;
@@ -9509,6 +9510,11 @@ async function arKeepaliveSpawn() {
                 // agentrouter.org /v1/messages and function tools fail with reasoning_effort 400.
                 LOCAL_EXACT_ADAPTER: '1',
                 HAIKU_GPT_PROXY: AR_PROXY_URL,
+                // Пул аккаунтов: по нему keepalive берёт разовый ключ на 429 субагента и
+                // на фолбэке Gemini с аккаунта группы `default` на аккаунт с каналом.
+                // 🪤 Без этой строки `SESSIONS_FILE` пуст, и `spareKeyFor()` молча
+                // возвращает '' — то есть фолбэк существовал бы в коде, но не в бою.
+                SESSIONS_FILE: AR_SESSIONS_FILE,
                 // Литерал '10000' тут был четвёртой копией дефолта пре-коммита: смени
                 // его в keepalive-proxy.js — и спавн из дашборда всё равно навязал бы
                 // старое число. Переменную ставим ТОЛЬКО если её задали снаружи.
@@ -9993,6 +9999,9 @@ async function newapiBalance({ target, host, ccHeaders, usageUrl, subUrl, guessG
             granted: target.grantedSelf != null ? target.grantedSelf : target.granted,
             newApiUserId: target.newApiUserId,
             newApiUsername: target.newApiUsername,
+            // Группа переживает кеш: в этой ветви шлюз не спрашивают, но поле уже
+            // лежит в пуле (из прошлого self) — иначе обновление баланса стирало бы его.
+            group: target.group || null,
             selfCheckedAt: target.selfCheckedAt,
         };
     }
@@ -10113,6 +10122,11 @@ async function newapiBalance({ target, host, ccHeaders, usageUrl, subUrl, guessG
                     granted: me.granted,
                     newApiUserId: me.userId,
                     newApiUsername: me.username,
+                    // Группа аккаунта (`core`/`default`) — решает, виден ли ему Gemini.
+                    // Раньше терялась здесь: `accountSelf` её отдаёт, а этот объект
+                    // собирается полями, и в пул она не доезжала (замер 05.12.2026:
+                    // 24 точных чека подряд, `group` ни у одной записи).
+                    group: me.group || null,
                     profileUsed: prof.label,
                     selfCheckedAt: new Date().toISOString(),
                 };
@@ -10617,6 +10631,14 @@ function newapiApplyBalance(target, bal, opts) {
         if (bal.accessUntil != null) target.accessUntil = bal.accessUntil;
         if (bal.newApiUserId) target.newApiUserId = bal.newApiUserId;
         if (bal.newApiUsername) target.newApiUsername = bal.newApiUsername;
+        // Группа аккаунта — из того же `/api/user/self`, что отдал баланс. Нужна в пуле,
+        // чтобы вкладка показывала её и чтобы ротация/фолбэк умели уходить от группы
+        // `default` для моделей, которых та не видит (Gemini на agentrouter.org, 05.12.2026).
+        const groupSeen = (bal && bal.group) || (bal && bal.self && bal.self.group) || null;
+        if (groupSeen) {
+            target.group = String(groupSeen);
+            target.groupCheckedAt = new Date().toISOString();
+        }
         // Профиль, которым чек реально прошёл. Записываем, чтобы связка, найденная по
         // `acct_<id>` (см. newapiResolveProfile), закрепилась в пуле и её было видно в UI —
         // иначе она заново выводилась бы на каждом чеке и выглядела как «не сопоставлено».
@@ -37865,6 +37887,10 @@ function keepaliveInstances() {
         // Свой `/status` движок и шлюз отдают по общему для keepalive пути, `statusPath` не нужен.
         [GEMINI_ENGINE_PORT]: { name: 'Gemini движок', spawn: () => geminiRoutes.spawnServer() },
         [GEMINI_KEEPALIVE_PORT]: { name: 'Gemini шлюз', spawn: geminiKeepaliveSpawn },
+        // GAZAI шим: OpenAI-фасад над сессионной кукой. Держит `/v1/images/generations`
+        // и ротацию пула по балансу. Без него вкладка регает аккаунты, но генерить не может.
+        // 🪤 statusPath — `/healthz`, а не общий keepalive-путь: шим не keepalive-процесс.
+        [gazaiRoutes.SHIM_PORT]: { name: 'GAZAI шим', spawn: () => gazaiRoutes.spawnShim(), statusPath: '/healthz' },
     };
 }
 
@@ -38041,7 +38067,7 @@ async function bootSweepStaleChildren() {
     // держит пул аккаунтов, тир и квоту, и вкладка обязана показывать их, даже когда Gemini не
     // выбран активным бэкендом. ШЛЮЗ (:20177) сюда НЕ входит — он поднимается активацией, как
     // шлюзы остальных неактивных провайдеров.
-    const keep = new Set([AR_KEEPALIVE_PORT, frontdoorPort(), active, GEMINI_ENGINE_PORT]);   // эти пересоздаём отдельно
+    const keep = new Set([AR_KEEPALIVE_PORT, frontdoorPort(), active, GEMINI_ENGINE_PORT, gazaiRoutes.SHIM_PORT]);   // эти пересоздаём отдельно
     const swept = [];
     if (active === A6_KEEPALIVE_PORT) keep.add(A6_CONVERTER_PORT);
     // FreeGG, как A6/Xingchi, активен только парой keepalive+Responses-конвертер.
@@ -39560,7 +39586,19 @@ async function moneyRotate(p, opts = {}) {
             }
         }
         const need = Number(opts.needUsd) || 0;
-        const queue = moneyRank(sessions.filter(s => moneyUsable(s, p) && s.api_key !== cur && s.api_key !== opts.fromKey), need, p);
+        let candidates = sessions.filter(s => moneyUsable(s, p) && s.api_key !== cur && s.api_key !== opts.fromKey);
+        // Gemini на agentrouter.org живёт только в группах, отличных от `default`:
+        // у `default` канала нет вовсе (замер 05.12.2026, `503 分组 default`). Ротация
+        // на такой аккаунт гарантировала бы повторный отказ, поэтому при моделью
+        // Gemini выбираем только из аккаунтов с известной не-default группой.
+        // Неизвестная группа (контакт с площадкой ещё не проверялся) допустима:
+        // отсекаем ровно доказанно неподходящую.
+        if (/^gemini/i.test(String(opts.model || ''))) {
+            const outsideDefault = candidates.filter(s => s.group !== 'default');
+            if (outsideDefault.length) candidates = outsideDefault;
+            else logLine(`money auto ${p}: для Gemini в пуле нет аккаунта вне группы default — ротация бессмысленна`);
+        }
+        const queue = moneyRank(candidates, need, p);
         if (!queue.length) {
             gw.save(sessions);
             logLine(`money auto ${p}: замены нет — в пуле ни одного живого аккаунта с ${gw.quotaMode ? 'ненулевой квотой' : 'балансом'}`);
@@ -39684,6 +39722,7 @@ async function handleMoneyRotate(req, res, p) {
             fromKey: String(body.fromKey || '').trim() || null,
             needUsd: body.needUsd,
             leftUsd: body.leftUsd,
+            model: String(body.model || ''),
         });
         jsonRes(res, 200, r);
     } catch (e) { jsonRes(res, 500, { ok: false, error: e.message }); }
@@ -42964,6 +43003,12 @@ server.listen(LISTEN_PORT, () => {
             return bootRecreateActiveCustomProxy();
         }).then(r => {
             if (r) console.log(r.ok ? `  active custom converter recreated on :${r.port}` : `  active custom converter error: ${r.error || '?'}`);
+            // GAZAI шим пересоздаём на boot: он detached и переживает рестарт дашборда
+            // на СТАРОМ коде. Без force правки шима не применялись до ручного убийства порта.
+            return gazaiRoutes.spawnShim({ force: true });
+        }).then(r => {
+            if (r && !r.ok) console.log(`  GAZAI шим НЕ поднялся: ${r.error || '?'}`);
+            else if (r) console.log(`  GAZAI шим пересоздан на :${r.port}`);
         }).catch(e => console.log('  keepalive boot error:', e.message));
     }
     }

@@ -58,6 +58,9 @@ async function scenario(browser, width) {
     } else if (url.pathname === '/__switch/api/uc/sessions') { body = { ok: true, sessions }; status = 200; }
     else if (url.pathname === '/__switch/api/sessions') { body = { ok: true, sessions: [] }; status = 200; }
     else if (url.pathname === '/__switch/api/uc/models') { body = { ok: true, models: catalog }; status = 200; }
+    else if (url.pathname === '/__switch/api/uc/availability') { body = { ok: true, models: {
+      'gpt-6-astra': { state: 'no_balance', http: 402, keyTail: 'fixture', note: 'fixture: входной резерв' },
+      'gpt-6.1-sol': { state: 'ok', http: 200 } } }; status = 200; }
     else if (url.pathname === '/__switch/api/uc/active-model') { body = { ok: true, model: active }; status = 200; }
     else if (url.pathname === '/__switch/api/uc/modelmap' && req.method() === 'GET') { body = { ok: true, modelMap: saved }; status = 200; }
     else if (url.pathname === '/__switch/api/uc/modelmap' && req.method() === 'POST') {
@@ -93,6 +96,16 @@ async function scenario(browser, width) {
     await page.locator('#main-nav .nav-btn[data-tab="uncensoredlabs"]').click();
     await page.waitForFunction(() => document.getElementById('uc-mm-opus')?.value === 'saved/vendor/legacy-target'
       && document.querySelector('#uc-models-list [data-publication-chip]'));
+    const poor = page.locator('#uc-models-poor');
+    assert.equal(await poor.count(), 1, 'модели «не влезает» собраны под спойлером');
+    assert.equal(await poor.evaluate(node => node.tagName + ':' + node.open), 'DETAILS:false', 'спойлер закрыт на первом показе');
+    assert.equal(await page.locator('#uc-models-poor [data-publication-chip="uncensoredlabs/gpt-6-astra"]').count(), 1, 'вердикт no_balance ушёл под спойлер');
+    assert.equal(await page.locator('#uc-models-list > [data-publication-chip="uncensoredlabs/gpt-6.1-sol"]').count(), 1, 'рабочая модель осталась в общем каталоге');
+    await poor.locator('> summary').click();
+    assert.equal(await page.locator('#uc-models-poor [data-publication-chip="uncensoredlabs/gpt-6-astra"]').isVisible(), true, 'открытый спойлер показывает чипы «не влезает»');
+    await page.screenshot({ path: path.join(out, 'spoiler-open-' + width + '.png') });
+    await poor.locator('> summary').click();
+    assert.equal(await poor.evaluate(node => node.open), false, 'повторный клик закрывает спойлер');
     const details = page.locator('#uc-modelmap');
     const markup = await details.evaluate(node => ({ tag: node.tagName, open: node.open,
       previous: node.previousElementSibling?.id, summary: node.querySelector(':scope > summary')?.textContent.trim(),

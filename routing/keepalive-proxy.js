@@ -161,10 +161,14 @@ const rateBalance = createRateBalancePolicy({
 let poolKeyLogged = '';                       // чтобы «взял из пула» не сыпалось в лог каждый запрос
 // Свободный ключ того же пула для ОДНОГО субагентского запроса. Активный файл не трогаем.
 // Предпочитаем наибольший остаток, исключаем уже опробованные и мёртвые.
-function spareKeyFor(current, tried) {
+function spareKeyFor(current, tried, opts = {}) {
     if (!SESSIONS_FILE) return '';
+    const avoidGroup = opts.notGroup ? String(opts.notGroup) : '';
     const rows = activeKeyLib.poolAccounts(SESSIONS_FILE)
-        .filter(x => x && x.api_key && String(x.api_key).trim() && x.status !== 'dead');
+        .filter(x => x && x.api_key && String(x.api_key).trim() && x.status !== 'dead'
+            // Группа аккаунта в пуле появляется из /api/user/self (см. дашборд).
+            // Неизвестная группа не исключается: отсекаем только доказанно неподходящую.
+            && !(avoidGroup && x.group === avoidGroup));
     const keys = [...new Set(rows.map(x => String(x.api_key).trim()))]
         .filter(k => k !== current && !(tried && tried.has(k)));
     if (!keys.length) return '';
@@ -334,6 +338,17 @@ function tierTargetFor(model, routes) {
 function isGptLike(model) {
     return /gpt|o[0-9]|davinci|chatgpt/i.test(String(model || ''));
 }
+// Новый Gemini у AgentRouter живёт ТОЛЬКО на OpenAI chat-пути. Замер 05.12.2026, один
+// ключ, одна секунда: `/v1/chat/completions` → 200 «OK», `/v1/messages` и `/v1/responses`
+// → `503 当前分组 core 下对于模型 gemini-4-carbon 无可用渠道`. Поэтому gemini идёт тем же
+// конвертером :20132, что и gpt: конвертер сам решает chat vs responses.
+function isGeminiModel(model) {
+    return /^gemini/i.test(String(model || '').replace(/\s*\[[^\]]*\]\s*$/, '').trim());
+}
+// Кому нужен OpenAI-конвертер :20132 вместо нативного /v1/messages.
+function usesChatConverter(model) {
+    return isGptLike(model) || isGeminiModel(model);
+}
 
 // Граница клиентского имени и model id на проводе. Claude Code использует `[1m]`
 // как локальную метку окна и поэтому источник приходит с суффиксом. В GPT-цели
@@ -347,7 +362,7 @@ function isGptLike(model) {
 // настоящий вариант модели (1M-окно), а не клиентская метка.
 function upstreamModelFor(target, sourceModel) {
     const bareTarget = String(target || '').replace(/\s*\[[^\]]*\]\s*$/, '');
-    if (isGptLike(bareTarget)) return bareTarget;
+    if (isGptLike(bareTarget) || isGeminiModel(bareTarget)) return bareTarget;
     const ctxSuffix = /^claude[-_]/i.test(bareTarget) && /\[1m\]$/.test(String(sourceModel || '')) ? '[1m]' : '';
     return bareTarget + ctxSuffix;
 }
@@ -898,7 +913,7 @@ function selectExactTransport(model) {
   // custom-openai adapter for GPT models (Odyssey). This is protocol selection only: the
   // opaque model/body remain unchanged, and only an explicitly opted-in IPv4-loopback
   // adapter may win.
-  if (isGptLike(model) && GPT_PROXY_ENABLED) {
+  if (usesChatConverter(model) && GPT_PROXY_ENABLED) {
     const adapter = {
       requester: gptRequester,
       hostname: gptProxy.hostname,
@@ -2403,7 +2418,7 @@ function remapHaiku(method, reqPath, body, routes, overrideModel, final) {
     const finalTarget = upstreamModelFor(overrideModel, model);
     const newBody = Buffer.from(JSON.stringify(Object.assign({}, j, { model: finalTarget })), 'utf8');
     log(`${method} ${reqPath} ⛔ пул пуст: ${finalTarget} вместо ${model}`);
-    if (isGptLike(finalTarget) && GPT_PROXY_ENABLED) {
+    if (usesChatConverter(finalTarget) && GPT_PROXY_ENABLED) {
       return { body: newBody, requester: gptRequester, hostname: gptProxy.hostname, port: gptProxy.port || 80, base: gptBase, host: gptProxy.host };
     }
     // В том числе gpt-цель на ЧУЖОМ шлюзе (конвертер :20132 агентроутеровский): уводить
@@ -2438,6 +2453,16 @@ function remapHaiku(method, reqPath, body, routes, overrideModel, final) {
     log(`${method} ${reqPath} ${model} via ${HAIKU_GPT_PROXY}`);
     return { body, requester: gptRequester, hostname: gptProxy.hostname, port: gptProxy.port || 80, base: gptBase, host: gptProxy.host };
   }
+  // Gemini — только на chat-путь и независимо от HAIKU_REMAP (тот выключает лишь
+  // маппинг тиров). mm.gpt к gemini НЕ применяем: это переключатель GPT-запросов.
+  // Без своего конвертера (tabi/gorouter) отдаём как есть — чужой ключ туда не шлём.
+  if (isGeminiModel(model)) {
+    if (!GPT_PROXY_ENABLED) return null;
+    const bareGemini = model.replace(/\s*\[[^\]]*\]\s*$/, '');
+    const newBody = Buffer.from(JSON.stringify(Object.assign({}, j, { model: bareGemini })), 'utf8');
+    log(`${method} ${reqPath} gemini ${bareGemini} via ${HAIKU_GPT_PROXY}`);
+    return { body: newBody, requester: gptRequester, hostname: gptProxy.hostname, port: gptProxy.port || 80, base: gptBase, host: gptProxy.host };
+  }
   if (!HAIKU_REMAP) return null;
   // Суффикс контекстного окна вида `[1m]`, `[200k]` — у agentrouter таких моделей нет.
   const bare = model.replace(/\s*\[[^\]]*\]\s*$/, '');
@@ -2451,7 +2476,7 @@ function remapHaiku(method, reqPath, body, routes, overrideModel, final) {
   if (tm && tm.target && tm.target !== bare) {
     const target = tm.target;
     const finalTarget = upstreamModelFor(target, model);
-    if (isGptLike(target)) {
+    if (usesChatConverter(target)) {
       newBody = Buffer.from(JSON.stringify(Object.assign({}, j, { model: finalTarget })), 'utf8');
       // Конвертера нет (не агентроутеровский инстанс) — маппинг уважаем, но модель
       // отдаём своему же шлюзу, а не чужому конвертеру.
@@ -3418,7 +3443,7 @@ const server = http.createServer((req, res) => {
     log(`${req.method} ${reqPath} ${status} «${reason}» на ${mask}`
       + `${need != null ? `, шлюз просит $${need}` : ''}${left != null ? `, осталось $${left}` : ''}`
       + ` — прошу дашборд подменить аккаунт`);
-    askRotate({ reason, fromKey: key || null, needUsd: need, leftUsd: left }).then((rot) => {
+    askRotate({ reason, fromKey: key || null, needUsd: need, leftUsd: left, model: clientModel || '' }).then((rot) => {
       rotating = false;
       if (finished || aborted) return;
       if (rot && rot.ok) {
@@ -3552,6 +3577,11 @@ const server = http.createServer((req, res) => {
         triedKeys.add(arKey);
         headers.authorization = `Bearer ${arKey}`;
         headers['x-api-key'] = arKey;
+        // Конвертер :20132 берёт ключ из ar-active-key.txt и заголовок игнорирует.
+        // Значит разовый ключ пула (фолбэк Gemini на аккаунт другой группы) до вендора
+        // не доехал бы. Передаём его отдельным заголовком, который конвертер читает
+        // ПЕРВЫМ; наверх он не уходит — конвертер собирает заголовки с нуля.
+        if (keyOverride && keyOverride === arKey) headers['x-ar-key'] = arKey;
       }
     }
     // Длину тела пересчитываем ВСЕГДА, а не только при ремапе. Тело меняет не один
@@ -3718,6 +3748,26 @@ const server = http.createServer((req, res) => {
               return;
             }
             log(`${req.method} ${reqPath} 429 у субагента, но свободных ключей пула нет - обычные повторы`);
+          }
+          // Gemini: у группы `default` канала под модель нет вовсе (`503 … 无可用渠道`,
+          // замер 05.12.2026). Активный ключ мог быть выбран вручную на такой аккаунт —
+          // берём свободный ключ пула с другой группой ТОЛЬКО для этого запроса;
+          // активный файл не меняем (как и в ветке 429 выше).
+          if (status === 503 && keyFallbacks < MAX_KEY_FALLBACKS
+              && isGeminiModel(clientModel) && /无可用渠道/.test(buf.toString('utf8'))) {
+            const alt = spareKeyFor(sentKey, triedKeys, { notGroup: 'default' });
+            if (alt) {
+              keyFallbacks += 1;
+              bonusAttempts += 1;
+              keyOverride = alt;
+              triedKeys.add(alt);
+              stats.keyFallbacks += 1;
+              activeSet.delete(upReq);
+              log(`${req.method} ${reqPath} gemini: у группы активного ключа нет канала — беру ключ пула #${keyFallbacks} вне default и повторяю`);
+              setTimeout(() => { if (!finished && !aborted) makeUpstream('ключ пула gemini'); }, RETRY_DELAY_MS);
+              return;
+            }
+            log(`${req.method} ${reqPath} gemini: канала нет, а свободного ключа вне группы default в пуле не нашлось — отдаю 503`);
           }
           if (reason) {
             // Ротация уже идёт (её начал параллельный мульти-дубль) — эта попытка
@@ -4010,6 +4060,20 @@ const server = http.createServer((req, res) => {
       exactModel = modelInBody(rawBody0);
       exactBody = rawBody0;
       exactTransport = selectExactTransport(exactModel);
+      // Gemini: вендор на `stream:true` отдаёт `200` и один `data: [DONE]` без дельт
+      // (замер 05.12.2026). В exact-режиме тело фиксируется здесь и дальше не правится,
+      // поэтому перевод в не-стрим делаем тут же — SSE нарисуем сами в forward().
+      if (isGeminiModel(exactModel) && GPT_PROXY_ENABLED) {
+        try {
+          const ej = JSON.parse(exactBody.toString('utf8') || '{}');
+          if (ej.stream === true) {
+            ej.stream = false;
+            exactBody = Buffer.from(JSON.stringify(ej), 'utf8');
+            noStreamSynth = true;
+            log(`${req.method} ${reqPath} NOSTREAM: exact gemini -> без стрима, SSE рисуем сами`);
+          }
+        } catch (e) { /* не-JSON тело — переключать нечего */ }
+      }
       try { assertExactAttemptModel(exactBody, exactModel); }
       catch (error) {
         res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
@@ -4130,7 +4194,16 @@ const server = http.createServer((req, res) => {
       let wire = '';
       try { wire = String(JSON.parse(reqBody.toString('utf8') || '{}').model || ''); } catch { /* не-JSON тело */ }
       wire = wire.replace(/\s*\[[^\]]*\]\s*$/, '');   // `[1m]` - метка окна клиента, не модель
-      if (catalogSaysMissing(wire)) {
+      // Gemini: каталог у группы `default` модель не содержит ВООБЩЕ (замер 05.12.2026,
+      // с ключом default `/v1/models` отдаёт две модели из четырёх), поэтому здесь 404
+      // чаще значит «у этого аккаунта нет канала», а не «вендор снял модель». Если в
+      // пуле есть ключ другой группы — не отвечаем 404, а идём наверх: вендор ответит
+      // `503 … 无可用渠道`, и ветка ниже подставит ключ пула на этот запрос.
+      const geminiPoolAlt = isGeminiModel(wire) && GPT_PROXY_ENABLED
+        && !!spareKeyFor(activeKeyNow(), null, { notGroup: 'default' });
+      if (catalogSaysMissing(wire) && geminiPoolAlt) {
+        log(`${req.method} ${reqPath} gemini «${wire}» нет в каталоге активного ключа — пробую ключ пула другой группы`);
+      } else if (catalogSaysMissing(wire)) {
         stats.catalogMissing = (stats.catalogMissing || 0) + 1;
         log(`${req.method} ${reqPath} модели «${wire}» нет в каталоге ${upstream.host} - отвечаю 404 без запроса к шлюзу`);
         refreshCatalog(true);   // следующий заход увидит свежий список, если модель вернули
@@ -4148,14 +4221,23 @@ const server = http.createServer((req, res) => {
     // готовый JSON (не-стрим у justwoker работает), а SSE нарисуем сами в forward().
     // 🪤 Тело правим ПОСЛЕ wantsStream: иначе прокси решил бы, что клиент потока не просил,
     // и потерял бы и пре-коммит, и удержание, и защиту от пустого потока.
-    if (!exactMode && UPSTREAM_NOSTREAM && streaming && req.method === 'POST' && /^\/v1\/messages(\?|$)/.test(reqPath)) {
+    //
+    // Gemini (05.12.2026): вендор на `stream:true` отвечает `200`, ждёт 3-5 с и присылает
+    // ОДИН `data: [DONE]` без дельт — у обоих новых id и при любом теле. Не-стрим тот же
+    // запрос отдаёт нормально, поэтому для gemini включаем тот же NOSTREAM-синтез, не
+    // дожидаясь пустого потока от апстрима. Быстрая проверка `includes('gemini')` по
+    // буферу отсекает чужие запросы до JSON.parse.
+    const geminiStreamGate = !exactMode && GPT_PROXY_ENABLED && streaming && req.method === 'POST'
+      && /^\/v1\/messages(\?|$)/.test(reqPath) && reqBody.includes('gemini');
+    if ((!exactMode && UPSTREAM_NOSTREAM && streaming && req.method === 'POST' && /^\/v1\/messages(\?|$)/.test(reqPath))
+        || geminiStreamGate) {
       try {
         const j = JSON.parse(reqBody.toString('utf8') || '{}');
-        if (j.stream === true) {
+        if (j.stream === true && (UPSTREAM_NOSTREAM || isGeminiModel(j.model))) {
           j.stream = false;
           reqBody = Buffer.from(JSON.stringify(j), 'utf8');
           noStreamSynth = true;
-          log(`${req.method} ${reqPath} NOSTREAM: наверх без стрима, SSE рисуем сами`);
+          log(`${req.method} ${reqPath} NOSTREAM: наверх без стрима, SSE рисуем сами${isGeminiModel(j.model) ? ' (gemini: пустой поток вендора)' : ''}`);
         }
       } catch (e) { /* не-JSON тело — переключать нечего */ }
     }
@@ -4373,6 +4455,17 @@ if (process.argv[2] === 'selftest') {
   // ремап: не-маппленная модель (не haiku, не gpt, без суффикса) — passthrough (null)
   const o = Buffer.from(JSON.stringify({ model: 'custom-model-x' }));
   assert.strictEqual(remapHaiku('POST', '/v1/messages', o), null, 'не-маппленная модель без изменений');
+  // Gemini живёт у вендора только на OpenAI chat-пути (замер 05.12.2026), поэтому
+  // обязан уйти на конвертер, а не на нативный /v1/messages.
+  GPT_PROXY_ENABLED = true;
+  const gem = remapHaiku('POST', '/v1/messages', Buffer.from(JSON.stringify({ model: 'gemini-4-carbon[1m]', messages: [] })));
+  GPT_PROXY_ENABLED = haikuGate;
+  assert.ok(gem, 'gemini должен уходить на конвертер');
+  assert.strictEqual(gem.host, gptProxy.host, 'gemini -> конвертер, не agentrouter.org');
+  assert.strictEqual(parse(gem.body).model, 'gemini-4-carbon', 'gemini уезжает без метки окна');
+  assert.strictEqual(isGeminiModel('gemini-4-neon'), true, 'gemini-4-neon = gemini');
+  assert.strictEqual(isGeminiModel('claude-opus-5'), false, 'claude - не gemini');
+  assert.strictEqual(isGeminiModel('muse-gemini-x'), false, 'gemini не в начале имени - не переключаем');
   // ремап: не-JSON не трогаем (null)
   assert.strictEqual(remapHaiku('POST', '/v1/messages', Buffer.from('not json')), null, 'не-JSON без изменений');
   // ремап: не /v1/messages не трогаем

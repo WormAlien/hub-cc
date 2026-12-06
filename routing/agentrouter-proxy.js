@@ -82,6 +82,12 @@ function applyModelMap(model) {
 }
 
 function resolveKey(req) {
+    // Разовый ключ от keepalive — первым. Файл описывает АКТИВНЫЙ аккаунт, а этот
+    // заголовок — выбор на один запрос: так работает фолбэк Gemini с аккаунта группы
+    // `default` (у неё нет канала) на аккаунт, у которого он есть (05.12.2026).
+    // Заголовок ставит ТОЛЬКО keepalive :20133 при keyOverride; наверх он не уходит.
+    const oneShot = String(req.headers['x-ar-key'] || '').trim();
+    if (oneShot.startsWith('sk-')) return oneShot;
     // Файл первичен: активный ключ из ar-active-key.txt на каждый запрос (смена на лету).
     try {
         const active = fs.readFileSync(ACTIVE_KEY_FILE, 'utf8').trim();
@@ -129,6 +135,17 @@ function upstreamRequest(pathSuffix, apiKey, body, onResponse, onError) {
 function isGptModel(model) {
     const m = String(model || '').toLowerCase();
     return /(^|[-_.\/])?(gpt|o[0-9]|davinci|chatgpt)/.test(m) || m.includes('gpt');
+}
+
+// Gemini-линейка AgentRouter живёт только на OpenAI chat-пути: тот же ключ и модель
+// на /v1/messages и /v1/responses дают `503 无可用渠道`, на /v1/chat/completions - 200
+// (замер 05.12.2026). Значит gemini идёт той же конвертацией, что и gpt, а не
+// passthrough-ом. Суффикс окна `[1m]` снимает convertClaudeToOpenAI (stripWindow).
+function isGeminiModel(model) {
+    return /^gemini/i.test(String(model || '').replace(/\s*\[[^\]]*\]\s*$/, '').trim());
+}
+function usesOpenAiChat(model) {
+    return isGptModel(model) || isGeminiModel(model);
 }
 
 // Pass-through: claude-модели и всё не-GPT — шлём тело как есть в /v1/messages.
@@ -1433,7 +1450,7 @@ function handleMessages(req, res, body) {
     claudeReq.model = applyModelMap(claudeReq.model);
 
     // claude-* и прочее не-GPT → pass-through в agentrouter /v1/messages (работает как есть)
-    if (!isGptModel(claudeReq.model)) {
+    if (!usesOpenAiChat(claudeReq.model)) {
         stats.requests++;
         stats.lastModel = `${claudeReq.model} → passthrough`;
         logLine(`/v1/messages ${claudeReq.model} → passthrough stream=${!!claudeReq.stream}`);
@@ -1923,6 +1940,11 @@ if (process.argv[2] === 'selftest') {
     assert.strictEqual(isGptModel('gpt-5.6-sol'), true, 'gpt-5.6-sol = gpt');
     assert.strictEqual(isGptModel('claude-opus-5'), false, 'claude-opus-5 = passthrough');
     assert.strictEqual(isGptModel('claude-opus-4-8'), false, 'claude-opus-4-8 = passthrough');
+    // Gemini: у вендора нет Anthropic-канала, только chat (замер 05.12.2026).
+    assert.strictEqual(usesOpenAiChat('gemini-4-carbon'), true, 'gemini-4-carbon = chat-путь');
+    assert.strictEqual(usesOpenAiChat('gemini-4-neon[1m]'), true, 'gemini с меткой окна = chat-путь');
+    assert.strictEqual(usesOpenAiChat('claude-opus-5'), false, 'claude по-прежнему passthrough');
+    assert.strictEqual(usesOpenAiChat('deepseek-v4.1-flash'), false, 'deepseek - не chat-конвертер');
 
     // Мультимодальная ветка: текст РЯДОМ С КАРТИНКОЙ уходит в parts сырым, минуя
     // cyrEncode — именно она обошла бы санитайзер, если бы он стоял на call-site'ах.

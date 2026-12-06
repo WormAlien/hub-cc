@@ -668,6 +668,22 @@ function a6apiSellerError(raw, model, status) {
     let doc;
     try { doc = JSON.parse(raw.toString('utf8')); } catch { return null; }
     const code = doc && (doc.code || doc.error && doc.error.code);
+    // ── Деньги кончились ────────────────────────────────────────────────────────
+    // New-API отвечает 403 на ПРЕДоплату, когда остатка не хватает под запрос:
+    // `预扣费额度失败, 用户剩余额度: $0.077, 需要预扣费额度: $0.800`. Мелкие запросы при
+    // этом проходят, а сессия Hermes (885 сообщений) стабильно ловит отказ.
+    // Отдаём 402: Hermes классифицирует его как billing по одному коду (402 →
+    // FailoverReason.billing) и показывает «Add credits», не повторяя 3 раза.
+    // 403 без этого текста остаётся прозрачным отказом, как был.
+    const message = String((doc && (doc.error && doc.error.message || doc.message)) || '');
+    if (status === 402 || (status === 403 && /预扣费|余额不足|余额已用完|额度不足|Insufficient balance|insufficient_quota/i.test(message))) {
+        return {
+            code: 402,
+            errorCode: 'insufficient_balance',
+            type: 'api_error',
+            message: 'a6api: баланс аккаунта закончился - запрос требует больше, чем осталось. Пополните счёт или смените провайдера.',
+        };
+    }
     if (code === 'subscription_route_circuit_blocked' && status === 503) return {
         code: 503,
         errorCode: code,
@@ -740,6 +756,12 @@ function handleMessages(req, res, body, trustedAdapter) {
                 if (sellerError) {
                     logLine(`upstream ${upRes.statusCode}: ${sellerError.errorCode} for ${openaiReq.model}`);
                     return claudeError(res, sellerError.code, sellerError.message, sellerError.type, sellerError.errorCode);
+                }
+                // Тело отказа не отдаём клиенту (STRICT-режим скрывает продавца), но в
+                // свой журнал пишем: без него 403 выглядел как «upstream HTTP 403», и
+                // причину (баланс? фильтр? продавец?) приходилось угадывать.
+                if (IS_A6API && strictChunks.length) {
+                    logLine(`upstream ${upRes.statusCode} body: ${Buffer.concat(strictChunks, strictSize).toString('utf8').slice(0, 300)}`);
                 }
                 let message = STRICT_TOOLS_VISION ? 'upstream HTTP ' + upRes.statusCode : errBody.slice(0, 500);
                 if (!STRICT_TOOLS_VISION) { try { message = JSON.parse(errBody).error?.message || message; } catch {} }

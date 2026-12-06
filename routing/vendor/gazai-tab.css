@@ -26,6 +26,10 @@
 .gz-notice code { font-family: 'Geist Mono', ui-monospace, Consolas, monospace; color: var(--color-ink); }
 .gz-error { border-color: var(--color-crimson); color: var(--color-ink); }
 .gz-error-text { color: var(--color-crimson); }
+.gz-warn-text { color: #b45309; }
+.gz-ok-text { color: var(--color-emerald); }
+/* 🎛 Строка «хватит / не хватит» под выбором модели: тихая, но всегда на виду. */
+.gz-plan { font-size: 12px; line-height: 1.45; margin: -4px 0 12px; min-height: 18px; }
 .gz-chip { display: inline-flex; align-items: center; gap: 7px; font-size: 11px; color: var(--color-muted); border: 1px solid var(--color-line); border-radius: 999px; padding: 4px 10px; }
 .gz-chip strong { font-weight: 500; }
 .gz-chip[data-alive="true"] strong { color: var(--color-emerald); }

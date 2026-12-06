@@ -510,6 +510,28 @@
     "paidHedge": true,
     "hedgesTuned": false
   },
+  "talos": {
+    "p": "tq",
+    "P": "TQ",
+    "full": "talos",
+    "NAME": "TalosAPI",
+    "HOST": "talosapi.com",
+    "PORT": 20188,
+    "FOLDER": "talos",
+    "ICON": "⚡",
+    "COLOR": "fuchsia",
+    "REF": "",
+    "github": true,
+    "ref": false,
+    "flatRate": false,
+    "anthropic": true,
+    "pool": true,
+    "shareScript": false,
+    "autoreg": false,
+    "customPanel": true,
+    "paidHedge": false,
+    "hedgesTuned": false
+  },
   "uncensoredlabs": {
     "p": "uc",
     "P": "UC",

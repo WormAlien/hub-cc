@@ -1341,6 +1341,68 @@ async function waitForReady(port) {
         assert.equal(missing.status, 503);
         assert.equal(errorCode(missing), 'api_gateway_unavailable');
 
+        const oldRegistry = JSON.parse(fs.readFileSync(backendsPath, 'utf8'));
+        const premierBare = 'deepseek-v4.1-flash-abliterated-fast';
+        const premierId = 'premier/' + premierBare;
+        const literalId = premierId + '[1m]';
+        const metadata = SEED.models['agentrouter/gpt-5.6-sol'];
+        const premierManifest = { ...SEED, models: { ...SEED.models, [premierId]: metadata } };
+        writeJson(backendsPath, { ...oldRegistry, providers: { ...oldRegistry.providers, premier: {
+            backend: 'premier', upstream: `http://127.0.0.1:${upstreamPort}`, modelmap: null,
+        } } });
+        writeJson(manifestPath, premierManifest);
+        const selector = API_GATEWAY.buildModelPicker(premierManifest).options.find(option => option.model === literalId);
+        assert.ok(selector, 'use the real Claude picker value');
+        const generatePremier = async (model, expectedWire) => {
+            const before = backendCalls.length;
+            const reply = await request(frontdoorPort, 'POST', '/v1/messages', { ...nativeBody, model });
+            assert.equal(reply.status, 200);
+            assert.equal(reply.json.model, model, 'preserve the original picker value in the response');
+            assert.equal(backendCalls.length, before + 1, 'one generation and no model fallback');
+            assert.equal(backendCalls.at(-1).body.model, expectedWire, 'send the exact vendor ID, not the picker decoration');
+            assert.equal(backendCalls.at(-1).headers['x-route-exact'], '1');
+        };
+        await generatePremier(selector.model, premierBare);
+        await generatePremier(premierId, premierBare);
+        writeJson(manifestPath, { ...premierManifest, models: { ...premierManifest.models, [literalId]: metadata } });
+        await generatePremier(literalId, premierBare + '[1m]');
+        writeJson(manifestPath, { ...premierManifest, models: {
+            ...premierManifest.models, [premierId]: { ...metadata, contextTokens: 200000 },
+        } });
+        await generatePremier(literalId, premierBare + '[1m]');
+        writeJson(backendsPath, oldRegistry);
+
+        // Hermes/OpenCode ходят по OpenAI-пути через Bifrost, а не по /v1/messages.
+        // Там [1m] раньше уезжал в вендор как есть и Premier отвечал 404.
+        writeJson(backendsPath, { ...oldRegistry, providers: { ...oldRegistry.providers, premier: {
+            backend: 'premier', upstream: `http://127.0.0.1:${upstreamPort}`, modelmap: null,
+        } } });
+        writeJson(manifestPath, premierManifest);
+        sidecarMode = 'capture-only';
+        for (const [requested, expectedWire] of [
+            [literalId, premierBare],
+            [premierId, premierBare],
+        ]) {
+            capturedSidecar = null;
+            const pending = request(frontdoorPort, 'POST', '/openai/v1/chat/completions', {
+                model: requested, messages: [{ role: 'user', content: 'openai wire fixture' }], stream: false,
+            }).catch(error => error);
+            await waitUntil(() => capturedSidecar !== null, 2000, 'sidecar did not receive the openai request');
+            assert.equal(capturedSidecar.body.model, `abuse-hub/${premierId}`,
+                            'openai path must strip only the managed [1m] decoration before Bifrost');
+            capturedSidecar.response.writeHead(200, { 'content-type': 'application/json' });
+            capturedSidecar.response.end(JSON.stringify({
+                id: 'fixture', object: 'chat.completion', created: 0, model: `abuse-hub/${premierBare}`,
+                choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'OK' } }],
+                usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+            }));
+            const settled = await pending;
+            assert.equal(settled.status, 200, settled.raw);
+            assert.equal(settled.json.model, requested, 'keep the client model in the response');
+        }
+        sidecarMode = 'stream-success';
+        writeJson(backendsPath, oldRegistry);
+
         const drainRegistryBaseline = (await gatewayStatus()).json.api_gateway_inflight;
         writeJson(defaultManifestPath, SEED);
         writeJson(manifestPath, SEED);

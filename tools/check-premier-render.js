@@ -5,17 +5,23 @@ const path = require('node:path');
 const os = require('node:os');
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
+const { normalizeState } = require('../routing/lib/premier-api');
 const ROOT = path.join(__dirname, '..');
 const ORIGIN = 'http://premier-dashboard.test';
 const URL = ORIGIN + '/__switch';
 const modelMap = { opus: 'qwen3.8-max-0902', sonnet: 'qwen3.8-max-0902', haiku: 'glm-5.3-flash' };
 const key = n => 'prm_' + n.repeat(43);
 const quota = (id, used) => ({ unit: 'messages', accountId: id, used, limit: 50, remaining: Math.max(0, 50 - used), checkedAt: new Date().toISOString(), resetAt: new Date(Date.now() + 3600000).toISOString() });
-let rows = [
+const initialRows = [
     { id: 'pm_demo1', email: 'ready', api_key: key('a'), status: 'live', created: '2026-10-23T00:00:00Z', quota: quota('1', 13) },
     { id: 'pm_demo2', email: 'empty', api_key: key('b'), status: 'live', created: '2026-10-23T00:01:00Z', quota: quota('2', 50) },
     { id: 'pm_demo3', email: 'unknown', api_key: key('c'), status: 'live', created: '2026-10-23T00:02:00Z' },
 ];
+let rows = [...initialRows];
+const withPercent = (row, left) => ({ ...row, quota: normalizeState({
+    user: { email: row.email + '@example.com' },
+    usage: { pct: 100 - left, left, unlimited: false, resets_at: Date.now() + 3600000 },
+}) });
 (async () => {
     const browser = await chromium.launch({ headless: true, channel: 'chrome' });
     try {
@@ -39,7 +45,16 @@ let rows = [
                     return route.fulfill({ contentType: type, body: fs.readFileSync(file) });
                 }
             }
-            if (url.pathname === '/__switch/api/pm/sessions') return send({ sessions: rows });
+            if (url.pathname === '/__switch/api/pm/sessions') {
+                if (url.searchParams.get('balance') === '1') rows = [withPercent(rows[0], 72), withPercent(rows[1], 0.25), rows[2]];
+                return send({ sessions: rows });
+            }
+            if (url.pathname === '/__switch/api/pm/balance') {
+                const i = rows.findIndex(row => row.api_key === url.searchParams.get('api_key'));
+                assert.ok(i >= 0, 'refresh must target the selected account');
+                rows[i] = withPercent(rows[i], 64.5);
+                return send({ quota: rows[i].quota });
+            }
             if (url.pathname === '/__switch/api/pm/models') return send({ ok: true, models: Object.values(modelMap).map(id => ({ id })) });
             if (url.pathname === '/__switch/api/pm/modelmap') return send({ ok: true, modelMap });
             if (url.pathname === '/__switch/api/pm/active-model') return send({ ok: true, model: 'qwen3.8-max-0902' });
@@ -123,13 +138,29 @@ let rows = [
             await page.evaluate(name => showTab(name), tab);
             assert.equal(await page.locator(`[data-tab-content="${tab}"]`).isVisible(), true);
         }
-        await page.locator('#pm-list').scrollIntoViewIfNeeded();
-        const screenshot = path.join(os.tmpdir(), 'premier-dashboard-desktop.png');
-        await page.screenshot({ path: screenshot, fullPage: false });
-        console.log('Screenshot: ' + screenshot);
-        await page.setViewportSize({ width: 640, height: 950 });
-        await page.locator('#pm-list').scrollIntoViewIfNeeded();
-        await page.screenshot({ path: path.join(os.tmpdir(), 'premier-dashboard-narrow.png') });
+        for (const width of [1440, 390]) {
+            rows = [...initialRows];
+            await page.setViewportSize({ width, height: 1000 });
+            await page.evaluate(() => loadPmSessions(false));
+            const first = page.locator('#pm-list tr[data-acct-id="pm_demo1"]');
+            await first.getByRole('button', { name: 'Обновить квоту' }).click();
+            await page.waitForFunction(() => document.querySelector('#pm-list tr[data-acct-id="pm_demo1"]').innerText.includes('64.5%'), null, { timeout: 5000 });
+            assert.match(await page.locator('#pm-energy').innerText(), /В среднем осталось 32.25%/);
+            await page.locator('#toasts').getByText('Осталось 64.5% сегодня', { exact: true }).waitFor();
+            await page.getByRole('button', { name: /Квоты всех/ }).click();
+            await page.waitForFunction(() => document.querySelector('#pm-energy').innerText.includes('36.13%'), null, { timeout: 5000 });
+            assert.match(await first.innerText(), /72%/);
+            assert.match(await page.locator('#pm-list tr[data-acct-id="pm_demo2"]').innerText(), /0\.25%/);
+            assert.match(await page.locator('#pm-list tr[data-acct-id="pm_demo3"]').innerText(), /остаток неизвестен/);
+            assert.doesNotMatch(await page.locator('#pm-energy').innerText(), /сообщений/);
+            assert.equal(await page.locator('#pm-list tr[data-acct-id]').first().getAttribute('data-acct-id'), 'pm_demo2');
+            await page.locator('#toasts').getByText('Квота известна: 2; без данных: 1', { exact: true }).waitFor();
+            await page.locator('#toasts > *').first().waitFor({ state: 'detached', timeout: 8500 });
+            await first.getByRole('button', { name: 'Обновить квоту' }).scrollIntoViewIfNeeded();
+            const screenshot = path.join(os.tmpdir(), `premier-quota-${width}.png`);
+            await page.screenshot({ path: screenshot, animations: 'disabled' });
+            console.log('Screenshot: ' + screenshot);
+        }
         rows = [{ ...rows[2] }];
         await page.evaluate(() => loadPmSessions(false));
         assert.equal(await page.locator('#pm-energy .energy-fill').count(), 0);

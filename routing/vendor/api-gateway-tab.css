@@ -396,6 +396,11 @@
   min-width: 0;
 }
 
+.ag-model-top > [data-publication-slot] {
+  flex: 0 0 auto;
+  justify-self: start;
+}
+
 .ag-toggle {
   width: 16px;
   height: 16px;
@@ -745,6 +750,15 @@
   .ag-model {
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: stretch;
+  }
+  .ag-model-top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+  }
+  .ag-model-id {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .ag-copy-line {
     grid-template-columns: 1fr auto;

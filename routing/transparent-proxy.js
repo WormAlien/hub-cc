@@ -43,6 +43,8 @@ const leagueInstance = require('./lib/league-instance');
 // наш снимок каталога. Разбор цепочки — в самом модуле.
 const routesCatalogLib = require('./lib/routes-catalog');
 const { createProductionApiGateway } = require('./lib/api-gateway-integration');
+const { readManifest: readApiGatewayManifest } = require('./lib/api-gateway');
+const { createPremierModelCatalog, createPremierModelsHandler } = require('./lib/premier-model-catalog');
 
 // ---- Load routing/.env (gitignored real keys) ------------------------------
 // Tiny inline parser — no dotenv dep required.
@@ -239,6 +241,19 @@ const BACKENDS = {
         // ключ живёт в kktoken-active-key.txt и инжектится прокси на каждый запрос.
         // 🪤 Через keepalive обязательно: у kktoken каждый четвёртый ответ — пустой 403,
         // ретраи моста это гасят, прямой baseUrl отдал бы отказ Claude Code в лицо.
+    },
+    talos: {
+        label: 'TalosAPI',
+        base_url: 'http://localhost:20188',
+        api_key: 'dummy',           // real key keepalive reads from talos-active-key.txt
+        model: null,
+        clear_helper: true,
+        // SSE keepalive-прокси (keepalive-proxy.js :20188) → talosapi.com (БЕЗ /v1).
+        // Активация через handleTqActivate (пишет ANTHROPIC_AUTH_TOKEN='dummy'),
+        // ключ живёт в talos-active-key.txt и инжектится прокси на каждый запрос.
+        // 🪤 Через keepalive — ради SSE-пауз thinking-моделей и ретраев. Обрыв
+        // «каждый четвёртый ответ — пустой 403» принадлежит эталону (kktoken), у
+        // TalosAPI замером 03.12.2026 не подтверждён (4 подряд 200).
     },
     uncensoredlabs: {
         label: 'UncensoredLabs',
@@ -700,6 +715,7 @@ const CC_MODEL_PREFIX = {
     seekai: 'seekai',
     truesota: 'truesota',
     kktoken: 'kktoken',
+    talos: 'talos',
     uncensoredlabs: 'uncensoredlabs',
     xingchi: 'xingchi',
     freegg: 'freegg',
@@ -996,7 +1012,7 @@ const BACKENDS_REGISTRY_FILE = path.join(os.homedir(), '.claude', 'backends.json
 const BACKEND_ALIASES = {
     a6: 'a6api',
     ar: 'agentrouter', go: 'gorouter', tb: 'tabi', xp: 'xpeach', jw: 'justwoker',
-    sk: 'seekai', ts: 'truesota', kk: 'kktoken', uc: 'uncensoredlabs', xc: 'xingchi', fg: 'freegg', ax: 'apinex', kv: 'kvotum', tr: 'threerouter', pm: 'premier', vn: 'vani', dc: 'dacall', cp: 'cleanapis', ab: 'artbloom', fx: 'fxqidian', ls: 'lsapi', bd: 'budsin', nv: 'nova', od: 'odyssey', bai: 'bai', uk: 'getunikey', hn: 'hcnsec', ap: 'aipm',
+    sk: 'seekai', ts: 'truesota', kk: 'kktoken', tq: 'talos', uc: 'uncensoredlabs', xc: 'xingchi', fg: 'freegg', ax: 'apinex', kv: 'kvotum', tr: 'threerouter', pm: 'premier', vn: 'vani', dc: 'dacall', cp: 'cleanapis', ab: 'artbloom', fx: 'fxqidian', ls: 'lsapi', bd: 'budsin', nv: 'nova', od: 'odyssey', bai: 'bai', uk: 'getunikey', hn: 'hcnsec', ap: 'aipm',
     ak: 'aikeysapi',
     gm: 'gemini',
     rm: 'rumeng',
@@ -1175,7 +1191,7 @@ const ROUTE_TIERS = ['default', 'opus', 'sonnet', 'haiku', 'gpt'];
 // (CC_MODEL_PREFIX.gorouter='gorouter'), а эндпоинт — `/go/models`. Держим обе карты.
 const ROUTE_EP = {
     a6api: 'a6api',
-    agentrouter: 'ar', gorouter: 'go', kktoken: 'kk', uncensoredlabs: 'uc', xingchi: 'xc', freegg: 'fg', apinex: 'ax', kvotum: 'kv', threerouter: 'tr', premier: 'pm', vani: 'vn', dacall: 'dc', cleanapis: 'cp', artbloom: 'ab', fxqidian: 'fx', lsapi: 'ls', budsin: 'bd', nova: 'nv', odyssey: 'od', bai: 'bai', getunikey: 'uk', aipm: 'ap', hcnsec: 'hn',
+    agentrouter: 'ar', gorouter: 'go', kktoken: 'kk', talos: 'tq', uncensoredlabs: 'uc', xingchi: 'xc', freegg: 'fg', apinex: 'ax', kvotum: 'kv', threerouter: 'tr', premier: 'pm', vani: 'vn', dacall: 'dc', cleanapis: 'cp', artbloom: 'ab', fxqidian: 'fx', lsapi: 'ls', budsin: 'bd', nova: 'nv', odyssey: 'od', bai: 'bai', getunikey: 'uk', aipm: 'ap', hcnsec: 'hn',
     aikeysapi: 'ak',
     rumeng: 'rm',
     tabi: 'tb', xpeach: 'xp', justwoker: 'jw', seekai: 'sk', truesota: 'ts',
@@ -2315,6 +2331,7 @@ const keepaliveJw = makeKeepaliveHandlers(Number(process.env.JW_KEEPALIVE_PORT |
 const keepaliveSk = makeKeepaliveHandlers(Number(process.env.SK_KEEPALIVE_PORT || 20159));
 const keepaliveTs = makeKeepaliveHandlers(Number(process.env.TS_KEEPALIVE_PORT || 20160));
 const keepaliveKk = makeKeepaliveHandlers(Number(process.env.KK_KEEPALIVE_PORT || 20161));
+const keepaliveTq = makeKeepaliveHandlers(Number(process.env.TQ_KEEPALIVE_PORT || 20188));
 const keepaliveUc = makeKeepaliveHandlers(Number(process.env.UC_KEEPALIVE_PORT || 20193));
 const keepaliveXc = makeKeepaliveHandlers(Number(process.env.XC_KEEPALIVE_PORT || 20186));
 const keepaliveFg = makeKeepaliveHandlers(Number(process.env.FG_KEEPALIVE_PORT || 20184));
@@ -5414,6 +5431,7 @@ async function handleHealth(res) {
         { name: 'Keepalive SeekAi',   port: Number(process.env.SK_KEEPALIVE_PORT || 20159), path: '/__keepalive/api/status', keepalive: true },
         { name: 'Keepalive TrueSOTA', port: Number(process.env.TS_KEEPALIVE_PORT || 20160), path: '/__keepalive/api/status', keepalive: true },
         { name: 'Keepalive KKtoken',  port: Number(process.env.KK_KEEPALIVE_PORT || 20161), path: '/__keepalive/api/status', keepalive: true },
+        { name: 'Keepalive TalosAPI',  port: Number(process.env.TQ_KEEPALIVE_PORT || 20188), path: '/__keepalive/api/status', keepalive: true },
         { name: 'Keepalive UncensoredLabs',  port: Number(process.env.UC_KEEPALIVE_PORT || 20193), path: '/__keepalive/api/status', keepalive: true },
         { name: 'Keepalive Xingchi',  port: Number(process.env.XC_KEEPALIVE_PORT || 20186), path: '/__keepalive/api/status', keepalive: true },
         { name: 'Xingchi конвертер',  port: Number(process.env.XC_CONVERTER_PORT || 20187), path: '/health' },
@@ -7469,7 +7487,7 @@ function ghSessionLib() {
 // Нужны, чтобы не харвестить профиль с открытым браузером: Chromium его не отдаст, а на
 // закрытии ещё и перезапишет банку кук.
 function ghLkPidsByTag() {
-    return { github: ghLkPids, ar: arLkPids, go: goLkPids, tb: tbLkPids, xp: xpLkPids, jw: jwLkPids, sk: skLkPids, ts: tsLkPids, kk: kkLkPids, fg: fgLkPids, kv: kvLkPids, pm: pmLkPids, cp: cpLkPids, ab: abLkPids, fx: fxLkPids, bd: bdLkPids, nv: nvLkPids };
+    return { github: ghLkPids, ar: arLkPids, go: goLkPids, tb: tbLkPids, xp: xpLkPids, jw: jwLkPids, sk: skLkPids, ts: tsLkPids, kk: kkLkPids, tq: tqLkPids, fg: fgLkPids, kv: kvLkPids, pm: pmLkPids, cp: cpLkPids, ab: abLkPids, fx: fxLkPids, bd: bdLkPids, nv: nvLkPids };
 }
 
 function ghAnyPidAlive(pid) {
@@ -7581,12 +7599,12 @@ function ghSessionUsage(host) {
 // записи ghId не имеют. Разница принципиальна для UI: запись есть → регистрировать
 // нечего, надо активировать существующую; записи нет, а профиль на диске лежит →
 // вероятно занято, но владелец может знать лучше (регистрация тогда могла не пройти).
-const GH_POOL_LOADERS = { ar: () => arLoad(), go: () => goLoad(), tb: () => tbLoad(), xp: () => xpLoad(), jw: () => jwLoad(), sk: () => skLoad(), ts: () => tsLoad(), kk: () => kkLoad(), fg: () => fgLoad(), kv: () => kvLoad(), pm: () => pmLoad(), cp: () => cpLoad(), ab: () => abLoad(), fx: () => fxLoad(), bd: () => bdLoad(), nv: () => nvLoad(), ap: () => apLoad() };
+const GH_POOL_LOADERS = { ar: () => arLoad(), go: () => goLoad(), tb: () => tbLoad(), xp: () => xpLoad(), jw: () => jwLoad(), sk: () => skLoad(), ts: () => tsLoad(), kk: () => kkLoad(), tq: () => tqLoad(), fg: () => fgLoad(), kv: () => kvLoad(), pm: () => pmLoad(), cp: () => cpLoad(), ab: () => abLoad(), fx: () => fxLoad(), bd: () => bdLoad(), nv: () => nvLoad(), ap: () => apLoad() };
 // Файлы пулов нужны отдельно от загрузчиков: по их mtime инвалидируется кеш usage-карты,
 // и в них же дописывает ghId сверка привязок. Порядок ключей = порядок плашек на карточке.
-const GH_POOL_FILES = { ar: () => AR_SESSIONS_FILE, go: () => GO_SESSIONS_FILE, tb: () => TB_SESSIONS_FILE, xp: () => XP_SESSIONS_FILE, jw: () => JW_SESSIONS_FILE, sk: () => SK_SESSIONS_FILE, ts: () => TS_SESSIONS_FILE, kk: () => KK_SESSIONS_FILE, fg: () => FG_SESSIONS_FILE, kv: () => KV_SESSIONS_FILE, pm: () => PM_SESSIONS_FILE, cp: () => CP_SESSIONS_FILE, ab: () => AB_SESSIONS_FILE, fx: () => FX_SESSIONS_FILE, bd: () => BD_SESSIONS_FILE, nv: () => NV_SESSIONS_FILE, ap: () => AP_SESSIONS_FILE };
-const GH_POOL_SAVERS = { ar: arr => arSave(arr), go: arr => goSave(arr), tb: arr => tbSave(arr), xp: arr => xpSave(arr), jw: arr => jwSave(arr), sk: arr => skSave(arr), ts: arr => tsSave(arr), kk: arr => kkSave(arr), fg: arr => fgSave(arr), kv: arr => kvSave(arr), pm: arr => pmSave(arr), cp: arr => cpSave(arr), ab: arr => abSave(arr), fx: arr => fxSave(arr), bd: arr => bdSave(arr), nv: arr => nvSave(arr), ap: arr => apSave(arr) };
-const GH_POOL_LABELS = { ar: 'AgentRouter', go: 'GoRouter', tb: 'Tabi Token', xp: 'XPeach', jw: 'JustWoker', sk: 'SeekAi', ts: 'TrueSOTA', kk: 'KKtoken', fg: 'FreeGG', kv: 'KVOTUM', pm: 'Premier', cp: 'Clean APIs', ab: 'Artbloom', fx: 'Fxqidian', bd: 'BudsAI', nv: 'Nova', ap: 'AIPM' };
+const GH_POOL_FILES = { ar: () => AR_SESSIONS_FILE, go: () => GO_SESSIONS_FILE, tb: () => TB_SESSIONS_FILE, xp: () => XP_SESSIONS_FILE, jw: () => JW_SESSIONS_FILE, sk: () => SK_SESSIONS_FILE, ts: () => TS_SESSIONS_FILE, kk: () => KK_SESSIONS_FILE, tq: () => TQ_SESSIONS_FILE, fg: () => FG_SESSIONS_FILE, kv: () => KV_SESSIONS_FILE, pm: () => PM_SESSIONS_FILE, cp: () => CP_SESSIONS_FILE, ab: () => AB_SESSIONS_FILE, fx: () => FX_SESSIONS_FILE, bd: () => BD_SESSIONS_FILE, nv: () => NV_SESSIONS_FILE, ap: () => AP_SESSIONS_FILE };
+const GH_POOL_SAVERS = { ar: arr => arSave(arr), go: arr => goSave(arr), tb: arr => tbSave(arr), xp: arr => xpSave(arr), jw: arr => jwSave(arr), sk: arr => skSave(arr), ts: arr => tsSave(arr), kk: arr => kkSave(arr), tq: arr => tqSave(arr), fg: arr => fgSave(arr), kv: arr => kvSave(arr), pm: arr => pmSave(arr), cp: arr => cpSave(arr), ab: arr => abSave(arr), fx: arr => fxSave(arr), bd: arr => bdSave(arr), nv: arr => nvSave(arr), ap: arr => apSave(arr) };
+const GH_POOL_LABELS = { ar: 'AgentRouter', go: 'GoRouter', tb: 'Tabi Token', xp: 'XPeach', jw: 'JustWoker', sk: 'SeekAi', ts: 'TrueSOTA', kk: 'KKtoken', tq: 'TalosAPI', fg: 'FreeGG', kv: 'KVOTUM', pm: 'Premier', cp: 'Clean APIs', ab: 'Artbloom', fx: 'Fxqidian', bd: 'BudsAI', nv: 'Nova', ap: 'AIPM' };
 // Правило сверки вынесено в предикат, потому что им пользуются двое: модалка заселения
 // (одна находка по одному хосту) и плашки на вкладке GitHub (все находки по всем хостам).
 // Разъедься они — вкладка показывала бы «свободен» там, где заселение отвечает 409.
@@ -8050,6 +8068,9 @@ function handleGoAddGithub(req, res) {
 function handleKkAddGithub(req, res) {
     return newapiAddGithub(req, res, { tag: 'kktoken', host: 'kktoken.cc', prefix: 'kk_', load: kkLoad, save: kkSave, sessionsDir: KK_SESSIONS_DIR });
 }
+function handleTqAddGithub(req, res) {
+    return newapiAddGithub(req, res, { tag: 'talos', host: 'talosapi.com', prefix: 'tq_', load: tqLoad, save: tqSave, sessionsDir: TQ_SESSIONS_DIR });
+}
 function handleFgAddGithub(req, res) {
     return newapiAddGithub(req, res, { tag: 'freegg', host: 'freegg.app', prefix: 'fg_', load: fgLoad, save: fgSave, sessionsDir: FG_SESSIONS_DIR });
 }
@@ -8130,6 +8151,7 @@ googleRoutes.setHub({ log: logLine, earlyFailure: sessionOpenEarlyFailure });
 // а отсюда модуль получает ИНЪЕКЦИЕЙ `logLine`, ранний пробник окна и `hooks` — то, что
 // обязано жить в этом файле, потому что трогает `settings.json` и фронт-дверь.
 const geminiRoutes = require('./lib/gemini-routes');
+const gazaiRoutes = require('./lib/gazai-routes');
 // Два порта вкладки: движок (сам Antigravity-прокси, к нему ходит дашборд) и шлюз (keepalive,
 // к которому ходит Claude Code). Между ними и происходит перевод имён моделей.
 const GEMINI_ENGINE_PORT = geminiRoutes.PORT;
@@ -9488,6 +9510,11 @@ async function arKeepaliveSpawn() {
                 // agentrouter.org /v1/messages and function tools fail with reasoning_effort 400.
                 LOCAL_EXACT_ADAPTER: '1',
                 HAIKU_GPT_PROXY: AR_PROXY_URL,
+                // Пул аккаунтов: по нему keepalive берёт разовый ключ на 429 субагента и
+                // на фолбэке Gemini с аккаунта группы `default` на аккаунт с каналом.
+                // 🪤 Без этой строки `SESSIONS_FILE` пуст, и `spareKeyFor()` молча
+                // возвращает '' — то есть фолбэк существовал бы в коде, но не в бою.
+                SESSIONS_FILE: AR_SESSIONS_FILE,
                 // Литерал '10000' тут был четвёртой копией дефолта пре-коммита: смени
                 // его в keepalive-proxy.js — и спавн из дашборда всё равно навязал бы
                 // старое число. Переменную ставим ТОЛЬКО если её задали снаружи.
@@ -9643,6 +9670,7 @@ const NEWAPI_PROFILE_DIRS = {
     'true-sota.com':   path.join(__dirname, '..', 'truesota', 'profiles'),
     // KKtoken: панель и API на одном `kktoken.cc`, поддомена нет.
     'kktoken.cc':      path.join(__dirname, '..', 'kktoken', 'profiles'),
+    'talosapi.com':      path.join(__dirname, '..', 'talos', 'profiles'),
     'uncensoredlabs.dev':      path.join(__dirname, '..', 'uncensoredlabs', 'profiles'),
     // Xingchi (2026-11-21). 🪤 У этой площадки панель и API — РАЗНЫЕ хосты:
     // кабинет/рефка/куки входа живут на `xingchiapi.com`, а `api.xingchiapi.com` —
@@ -9814,7 +9842,7 @@ function newapiLkBusy(profileLabel) {
     if (!label) return false;
     // Живость pid'а — один общий предикат, а не `<prefix>PidAlive`: у части пулов своей
     // функции нет (aipm зовёт kkPidAlive), и разнобой имён здесь уже стоил детекта.
-    const pools = [arLkPids, goLkPids, tbLkPids, jwLkPids, kkLkPids, ucLkPids, xcLkPids, fgLkPids, axLkPids, kvLkPids, trLkPids, pmLkPids, vnLkPids, dcLkPids, cpLkPids, abLkPids, fxLkPids, lsLkPids, bdLkPids, nvLkPids, odLkPids, baiLkPids, ukLkPids, apLkPids, hnLkPids, akLkPids, rmLkPids, skLkPids, tsLkPids, xpLkPids];
+    const pools = [arLkPids, goLkPids, tbLkPids, jwLkPids, kkLkPids, tqLkPids, ucLkPids, xcLkPids, fgLkPids, axLkPids, kvLkPids, trLkPids, pmLkPids, vnLkPids, dcLkPids, cpLkPids, abLkPids, fxLkPids, lsLkPids, bdLkPids, nvLkPids, odLkPids, baiLkPids, ukLkPids, apLkPids, hnLkPids, akLkPids, rmLkPids, skLkPids, tsLkPids, xpLkPids];
     for (const pids of pools) {
         if (!pids || typeof pids.get !== 'function') continue;
         const pid = pids.get(label);
@@ -9971,6 +9999,9 @@ async function newapiBalance({ target, host, ccHeaders, usageUrl, subUrl, guessG
             granted: target.grantedSelf != null ? target.grantedSelf : target.granted,
             newApiUserId: target.newApiUserId,
             newApiUsername: target.newApiUsername,
+            // Группа переживает кеш: в этой ветви шлюз не спрашивают, но поле уже
+            // лежит в пуле (из прошлого self) — иначе обновление баланса стирало бы его.
+            group: target.group || null,
             selfCheckedAt: target.selfCheckedAt,
         };
     }
@@ -10091,6 +10122,11 @@ async function newapiBalance({ target, host, ccHeaders, usageUrl, subUrl, guessG
                     granted: me.granted,
                     newApiUserId: me.userId,
                     newApiUsername: me.username,
+                    // Группа аккаунта (`core`/`default`) — решает, виден ли ему Gemini.
+                    // Раньше терялась здесь: `accountSelf` её отдаёт, а этот объект
+                    // собирается полями, и в пул она не доезжала (замер 05.12.2026:
+                    // 24 точных чека подряд, `group` ни у одной записи).
+                    group: me.group || null,
                     profileUsed: prof.label,
                     selfCheckedAt: new Date().toISOString(),
                 };
@@ -10563,13 +10599,15 @@ function newapiApplyBalance(target, bal, opts) {
         if (isFinite(nextGranted)) target.grantedSelf = nextGranted;
     }
     if (bal.status === 'live') {
-        // Дельты считаем ДО записи новых цифр: расход за интервал — это прирост
-        // spent, наливка — прирост granted (новый аккаунт, реф-бонус, чек-ин).
-        const prevSpent = Number(target.spent), prevGrant = Number(target.granted);
-        target.spent = bal.spent;
-        target.balance = bal.balance;
-        target.balanceSource = bal.balanceSource;
-        if (bal.granted != null) target.granted = bal.granted; else delete target.granted;
+            // Дельты считаем ДО записи новых цифр: расход за интервал — это прирост
+            // spent, наливка — прирост granted (новый аккаунт, реф-бонус, чек-ин).
+            // 🪤 У UC цифры при live может НЕ быть (403 trial_verification / 429):
+            // bal.balance == null означает «цифру не назвали», а не «ноль на счету» —
+            // затирать ей прежнюю цифру нельзя, иначе пул теряет известное.
+            const prevSpent = Number(target.spent), prevGrant = Number(target.granted);
+            if (typeof bal.spent === 'number') target.spent = bal.spent;
+            if (typeof bal.balance === 'number') { target.balance = bal.balance; target.balanceSource = bal.balanceSource; }
+            if (bal.granted != null) target.granted = bal.granted; else delete target.granted;
         // Валюта показа панели, если она НЕ доллар (у api.hcnsec.cn это юани, курс 7.3
         // из /api/status). Поля добавочные: `balance`/`spent`/`granted` остаются
         // долларовыми, потому что на них стоят сортировка таблиц, сумма шапки хаба и
@@ -10593,6 +10631,14 @@ function newapiApplyBalance(target, bal, opts) {
         if (bal.accessUntil != null) target.accessUntil = bal.accessUntil;
         if (bal.newApiUserId) target.newApiUserId = bal.newApiUserId;
         if (bal.newApiUsername) target.newApiUsername = bal.newApiUsername;
+        // Группа аккаунта — из того же `/api/user/self`, что отдал баланс. Нужна в пуле,
+        // чтобы вкладка показывала её и чтобы ротация/фолбэк умели уходить от группы
+        // `default` для моделей, которых та не видит (Gemini на agentrouter.org, 05.12.2026).
+        const groupSeen = (bal && bal.group) || (bal && bal.self && bal.self.group) || null;
+        if (groupSeen) {
+            target.group = String(groupSeen);
+            target.groupCheckedAt = new Date().toISOString();
+        }
         // Профиль, которым чек реально прошёл. Записываем, чтобы связка, найденная по
         // `acct_<id>` (см. newapiResolveProfile), закрепилась в пуле и её было видно в UI —
         // иначе она заново выводилась бы на каждом чеке и выглядела как «не сопоставлено».
@@ -10716,6 +10762,9 @@ function newapiApplyBalance(target, bal, opts) {
                 + `вердикт «${wasKind}» смягчён до «не переспрошен»`);
         }
         if (bal.selfCached) target.selfCached = true; else delete target.selfCached;
+        // 403 trial_verification: ключ жив, триал не активирован. Показывается
+        // в таблице как «жив без триала», а не как ошибка чека.
+        if (bal.trialBlocked) target.trialBlocked = true; else delete target.trialBlocked;
         delete target.balanceError;
         // Пишем историю только когда цифры реально сдвинулись. Первый чек аккаунта
         // (prev === NaN) даёт дельту 0, а не весь накопленный расход: иначе в день
@@ -13747,6 +13796,9 @@ function handleGoMapProfiles(req, res) {
 function handleKkMapProfiles(req, res) {
     return newapiMapProfiles(req, res, { tag: 'kktoken', host: 'kktoken.cc', load: kkLoad, save: kkSave });
 }
+function handleTqMapProfiles(req, res) {
+    return newapiMapProfiles(req, res, { tag: 'talos', host: 'talosapi.com', load: tqLoad, save: tqSave });
+}
 function handleFgMapProfiles(req, res) {
     return newapiMapProfiles(req, res, { tag: 'freegg', host: 'freegg.app', load: fgLoad, save: fgSave });
 }
@@ -13853,6 +13905,9 @@ function handleGoSetGithub(req, res) {
 }
 function handleKkSetGithub(req, res) {
     return newapiSetGithub(req, res, { tag: 'kktoken', load: kkLoad, save: kkSave });
+}
+function handleTqSetGithub(req, res) {
+    return newapiSetGithub(req, res, { tag: 'talos', load: tqLoad, save: tqSave });
 }
 function handleFgSetGithub(req, res) {
     return newapiSetGithub(req, res, { tag: 'freegg', load: fgLoad, save: fgSave });
@@ -15827,10 +15882,14 @@ async function handleArActivate(req, res) {
 
 // Модели: кэш 5 минут, к любому живому ключу (каталог общий, WAF не пустит без ключа).
 async function handleArModels(req, res) {
-    // Filter the provider's actual catalog, never manufacture availability or
-    // rewrite owner model/tier settings. Cached legacy catalogs need the same gate.
-    const solOnly = rows => (Array.isArray(rows) ? rows : []).filter(m => m
-        && (m.id === 'gpt-6.1-sol' || m.id === 'gpt-5.6-sol'));
+    // Отдаём ФАКТИЧЕСКИЙ каталог шлюза, как на остальных вкладках: список моделей
+    // принадлежит провайдеру, а не нашему представлению о нём. Раньше здесь стоял
+    // жёсткий фильтр двух ID (`gpt-6.1-sol`/`gpt-5.6-sol`), и когда шлюз сменил линейку,
+    // вкладка показывала «нет доступных Sol в каталоге» при живом каталоге: список был
+    // пуст не потому, что моделей нет, а потому что их не было В НАШЕМ списке.
+    // Ничего не выдумываем и не нормализуем: отдаём ровно то, что вернул апстрим.
+    const catalogRows = rows => (Array.isArray(rows) ? rows : [])
+        .filter(m => m && typeof m.id === 'string' && m.id);
     let timeout = null;
     try {
         const url = new URL(req.url, `http://${req.headers.host}`);
@@ -15839,7 +15898,7 @@ async function handleArModels(req, res) {
         if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
 
         if (AR_MODELS_CACHE.data && Date.now() - AR_MODELS_CACHE.ts < AR_MODELS_CACHE.TTL && !force) {
-            return jsonRes(res, 200, { ok: true, models: solOnly(AR_MODELS_CACHE.data),
+            return jsonRes(res, 200, { ok: true, models: catalogRows(AR_MODELS_CACHE.data),
                                        cached: true, source: 'cache', stale: false });
         }
         const controller = new AbortController();
@@ -15853,7 +15912,7 @@ async function handleArModels(req, res) {
         }
         const data = await resp.json();
         if (!data || !Array.isArray(data.data)) throw new Error('AgentRouter catalog response is not a model list');
-        const models = solOnly(data.data).map(m => ({
+        const models = catalogRows(data.data).map(m => ({
             id: m.id,
             owned_by: m.owned_by,
             supported_endpoint_types: m.supported_endpoint_types || [],
@@ -15863,7 +15922,7 @@ async function handleArModels(req, res) {
         jsonRes(res, 200, { ok: true, models, cached: false, source: 'live', stale: false });
     } catch (e) {
         const cached = Array.isArray(AR_MODELS_CACHE.data);
-        jsonRes(res, 502, { ok: false, models: cached ? solOnly(AR_MODELS_CACHE.data) : [],
+        jsonRes(res, 502, { ok: false, models: cached ? catalogRows(AR_MODELS_CACHE.data) : [],
                            cached, stale: cached, source: cached ? 'cache' : 'none',
                            status: Number(e.status) || null, error: e.message,
                            ...(cached ? { note: 'Stale cached catalog; refresh failed' } : {}) });
@@ -16738,6 +16797,30 @@ const KK_GRANT_STEP = 5;
 const KK_DEFAULT_GRANT = 5;
 const KK_MODELS_CACHE = { data: null, ts: 0, TTL: 300_000 };
 
+const TQ_SESSIONS_FILE = path.join(__dirname, 'talos-sessions.json');
+const TQ_ACTIVE_KEY_FILE = path.join(os.homedir(), '.claude', 'talos-active-key.txt');
+const TQ_ACTIVE_MODEL_FILE = path.join(os.homedir(), '.claude', 'talos-active-model.txt');
+const TQ_BASE_URL = 'https://talosapi.com/v1';
+// SSE keepalive proxy для TalosAPI (как у tabi :20155): форвардит напрямую в
+// talosapi.com, режет [1m]-суффиксы и держит SSE-паузы thinking-моделей.
+// 🪤 Обрыв «каждый четвёртый POST — пустой 403» — факт ЭТАЛОНА (kktoken, замер 31.08),
+// не TalosAPI: замер ключом владельца 03.12.2026 дал 4 подряд 200 на /v1/messages,
+// отказов кромки не было. Ретрай 403 в keepalive-proxy.js оставлен как страховка,
+// а не как замеренная необходимость.
+// UPSTREAM БЕЗ /v1 — keepalive сам добавляет /v1/messages к корню (см. keepalive-proxy.js:427).
+const TQ_UPSTREAM = 'https://talosapi.com';
+const TQ_KEEPALIVE_PORT = 20188;
+const TQ_KEEPALIVE_URL = `http://localhost:${TQ_KEEPALIVE_PORT}`;
+const TQ_MODELMAP_FILE = path.join(__dirname, 'talos-modelmap.json');
+// Резерв «угадать грант» у TalosAPI не нужен и НЕ используется: баланс читается
+// ключом из `GET /v1/usage` (замер 03.12.2026: balance = remaining = 0.9991099 USD,
+// unit: "USD", planName: "钱包余额"). Константы оставлены только потому, что их
+// печатает вкладка; цифру они в расчёт не вводят — врать про грант нельзя, иначе
+// авторотация предпочтёт пустой аккаунт живому.
+const TQ_GRANT_STEP = 5;
+const TQ_DEFAULT_GRANT = 5;
+const TQ_MODELS_CACHE = { data: null, ts: 0, TTL: 300_000 };
+
 const UC_SESSIONS_FILE = path.join(__dirname, 'uncensoredlabs-sessions.json');
 const UC_ACTIVE_KEY_FILE = path.join(os.homedir(), '.claude', 'uncensoredlabs-active-key.txt');
 const UC_ACTIVE_MODEL_FILE = path.join(os.homedir(), '.claude', 'uncensoredlabs-active-model.txt');
@@ -17026,7 +17109,26 @@ const PM_UPSTREAM = 'https://eide.pro';
 const PM_KEEPALIVE_PORT = Number(process.env.PM_KEEPALIVE_PORT || 20189);
 const PM_KEEPALIVE_URL = `http://localhost:${PM_KEEPALIVE_PORT}`;
 const PM_MODELMAP_FILE = path.join(__dirname, 'premier-modelmap.json');
-const PM_MODELS_CACHE = { data: null, ts: 0, TTL: 300_000 };
+const PM_MODEL_CATALOG = createPremierModelCatalog({
+    getKeys: () => [pmReadActiveKey(), ...pmLoad().filter(row => row?.status !== 'dead').map(row => row?.api_key)]
+        .filter(isRealKey).map(key => key.trim()),
+    getPublishedModels: () => {
+        try {
+            const manifest = readApiGatewayManifest(apiGatewayProduction.paths);
+            return manifest.enabled ? Object.keys(manifest.models).filter(id => id.startsWith('premier/')).map(id => id.slice('premier/'.length)) : [];
+        } catch { return []; }
+    },
+    fetchModels: (key, signal) => fetch(`${PM_BASE_URL}/models`, {
+        signal, headers: { ...PM_CC_HEADERS, Authorization: `Bearer ${key}` },
+    }),
+    onChange: refreshPmPickerAvailability,
+});
+const handlePmModels = createPremierModelsHandler({ catalog: PM_MODEL_CATALOG, canRefresh: a6Routes.canWrite, json: jsonRes });
+
+function refreshPmPickerAvailability() {
+    try { apiGatewayProduction.refreshClaudeAvailability(); }
+    catch (error) { logLine('Premier picker: не удалось обновить отметки (' + (error.code || 'write_failed') + ')'); }
+}
 
 const VN_SESSIONS_FILE = path.join(__dirname, 'vani-sessions.json');
 const VN_ACTIVE_KEY_FILE = path.join(os.homedir(), '.claude', 'vani-active-key.txt');
@@ -17316,6 +17418,13 @@ const KK_CC_HEADERS = {
     'anthropic-dangerous-direct-browser-access': 'true',
     'x-app': 'cli',
 };
+const TQ_CC_HEADERS = {
+    'user-agent': 'claude-cli/2.1.158 (external, sdk-cli)',
+    'anthropic-version': '2023-06-01',
+    'anthropic-beta': 'claude-code-20250219,interleaved-thinking-2025-05-14,effort-2025-11-24,redact-thinking-2026-02-12',
+    'anthropic-dangerous-direct-browser-access': 'true',
+    'x-app': 'cli',
+};
 const UC_CC_HEADERS = {
     'user-agent': 'claude-cli/2.1.158 (external, sdk-cli)',
     'anthropic-version': '2023-06-01',
@@ -17527,6 +17636,32 @@ function kkLoad() {
         if (newapiMigrateAnchors(arr)) changed = true;
         if (changed) {
             try { kkSave(arr); } catch {}
+        }
+        return arr;
+    } catch { return []; }
+}
+function tqLoad() {
+    try {
+        const raw = fs.readFileSync(TQ_SESSIONS_FILE, 'utf8');
+        assertNotZeroed(raw, 'TalosAPI');
+        const arr = JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+        if (!Array.isArray(arr)) return [];
+        // id-миграция: старые аккаунты жили только по api_key. Присваиваем стабильный id
+        // (email может повторяться, ключ может меняться). Дублируем id — не трогаем, первый побеждает.
+        let changed = false;
+        const seen = new Set();
+        arr.forEach((s, i) => {
+            if (!s.id || seen.has(s.id)) {
+                const base = 'tq_' + Date.now() + '_' + i;
+                s.id = base + '_' + Math.random().toString(36).slice(2, 6);
+                changed = true;
+            }
+            seen.add(s.id);
+        });
+        // Разовый перенос ручных grantManual/bonus/referral в анкер (см. newapiMigrateAnchors).
+        if (newapiMigrateAnchors(arr)) changed = true;
+        if (changed) {
+            try { tqSave(arr); } catch {}
         }
         return arr;
     } catch { return []; }
@@ -17963,12 +18098,39 @@ function baiLoad() {
 function kkSave(arr) {
     durableWriteJson(KK_SESSIONS_FILE, arr);
 }
+function tqSave(arr) {
+    durableWriteJson(TQ_SESSIONS_FILE, arr);
+}
 function ucSave(arr) {
     durableWriteJson(UC_SESSIONS_FILE, arr);
 }
 function xcSave(arr) {
     durableWriteJson(XC_SESSIONS_FILE, arr);
 }
+
+// Daily Claim uses the Xingchi panel session, not the inference API key. The
+// browser profile is the source of the panel JWT; the key only identifies an
+// eligible provider account and is never sent to the panel endpoint.
+const { createXingchiCheckin } = require('./lib/xingchi-checkin');
+const { createXingchiPanelSession } = require('./lib/xingchi-panel-session');
+const { createXingchiCheckinRunner } = require('./lib/xingchi-checkin-runner');
+const xcCheckin = createXingchiCheckin({
+    accounts: xcLoad,
+    withSession: createXingchiPanelSession({ profileDir: account => newapiResolveProfile('xingchiapi.com', account).dir }),
+    saveAccounts: xcSave,
+    stateFile: path.join(__dirname, 'runtime', 'xingchi-checkin.json'),
+    log: event => logLine(`xingchi check-in ${event.kind}: ${event.text}`),
+});
+const xcCheckinRunner = createXingchiCheckinRunner({
+    checkin: xcCheckin,
+    accounts: xcLoad,
+    stateFile: path.join(__dirname, 'runtime', 'xingchi-checkin-runner.json'),
+    log: event => logLine(`xingchi check-in queue ${event.kind}: ${event.text}`),
+});
+const XC_CHECKIN_SCHEDULER = setInterval(() => {
+    try { xcCheckinRunner.scheduleTick(); } catch (e) { logLine(`xingchi check-in schedule: ${e.message}`); }
+}, 30_000);
+if (XC_CHECKIN_SCHEDULER.unref) XC_CHECKIN_SCHEDULER.unref();
 function fgSave(arr) {
     durableWriteJson(FG_SESSIONS_FILE, arr);
 }
@@ -18016,6 +18178,10 @@ function baiSave(arr) {
 }
 function kkReadActiveModel() {
     try { return fs.readFileSync(KK_ACTIVE_MODEL_FILE, 'utf8').trim() || null; }
+    catch { return null; }
+}
+function tqReadActiveModel() {
+    try { return fs.readFileSync(TQ_ACTIVE_MODEL_FILE, 'utf8').trim() || null; }
     catch { return null; }
 }
 function ucReadActiveModel() {
@@ -18088,6 +18254,10 @@ function baiReadActiveModel() {
 }
 function kkReadActiveKey() {
     try { return fs.readFileSync(KK_ACTIVE_KEY_FILE, 'utf8').trim() || null; }
+    catch { return null; }
+}
+function tqReadActiveKey() {
+    try { return fs.readFileSync(TQ_ACTIVE_KEY_FILE, 'utf8').trim() || null; }
     catch { return null; }
 }
 function ucReadActiveKey() {
@@ -18192,6 +18362,36 @@ async function kkKeepaliveSpawn() {
         return { ok: false, error: e.message };
     }
 }
+async function tqKeepaliveSpawn() {
+    try {
+        const net = require('net');
+        const free = await new Promise(resolve => {
+            const sock = net.createServer();
+            sock.once('error', () => resolve(false));
+            sock.listen(TQ_KEEPALIVE_PORT, '127.0.0.1', () => { sock.close(); resolve(true); });
+        });
+        if (!free) return { ok: true, already: true };
+        const { spawn } = require('child_process');
+        const child = spawn(process.execPath, [path.join(__dirname, KEEPALIVE_PROXY_FILE)], {
+            detached: true, stdio: 'ignore', env: {
+                ...process.env,
+                PORT: String(TQ_KEEPALIVE_PORT),
+                UPSTREAM: TQ_UPSTREAM,
+                KEY_FILE: TQ_ACTIVE_KEY_FILE,
+                SESSIONS_FILE: TQ_SESSIONS_FILE,
+                MODELMAP_FILE: TQ_MODELMAP_FILE,
+                ...(process.env.TQ_PRE_COMMIT_MS ? { PRE_COMMIT_MS: process.env.TQ_PRE_COMMIT_MS } : {}),
+            },
+        });
+        watchChildExit(child, 'keepalive TalosAPI', TQ_KEEPALIVE_PORT);
+        child.unref();
+        logLine(`talos keepalive proxy spawn: :${TQ_KEEPALIVE_PORT} (pid ${child.pid})`);
+        return { ok: true, pid: child.pid };
+    } catch (e) {
+        logLine(`talos keepalive proxy spawn FAILED: ${e.message}`);
+        return { ok: false, error: e.message };
+    }
+}
 async function ucConverterSpawn() {
     // 🔴 Площадка говорит ТОЛЬКО OpenAI Chat Completions: POST /v1/messages → 404
     // «Endpoint is not supported» (замер 23.11.2026), а Claude Code и keepalive шлют
@@ -18255,6 +18455,12 @@ async function ucKeepaliveSpawn() {
                 LOCAL_EXACT_ADAPTER: '1',
                 ABUSE_HUB_LOCAL_HOP_KEY_FILE: LOCAL_HOP_SECRET_FILE,
                 CUSTOM_PROVIDER_ID: 'uncensoredlabs', CUSTOM_PROVIDER_NAME: 'UncensoredLabs',
+                // 🪤 Провайдер ротации выводится из ХОСТА апстрима (GW_BY_HOST), а у этого
+                // keepalive апстрим — свой конвертер 127.0.0.1:20194. Для петли в таблице
+                // хостов записи нет, поэтому `ROTATE_ON` был false и авторотация молча
+                // спала при пяти аккаунтах в пуле (живой случай 24.11: 21×402 подряд).
+                // Явный env — тот же приём, что у тестового пути ROTATE_PROVIDER.
+                ROTATE_PROVIDER: 'uc',
                 GPT_PROXY_FORCE: '0', HAIKU_REMAP: '1', HAIKU_TO_MODEL: '',
                 HAIKU_GPT_PROXY: UC_CONVERTER_URL,
                 MAX_HEDGES: '0',
@@ -18985,6 +19191,19 @@ async function kkProbe(apiKey) {
         return 'unknown';
     } catch { return 'unknown'; }
 }
+async function tqProbe(apiKey) {
+    if (!isRealKey(apiKey)) return 'no_key';   // заглушка вместо ключа — пинговать нечего
+    try {
+        const r = await fetch(`${TQ_BASE_URL}/models`, {
+            method: 'GET',
+            headers: { ...TQ_CC_HEADERS, 'Authorization': `Bearer ${apiKey}` },
+            signal: AbortSignal.timeout(15000),
+        });
+        if (r.status === 200) return 'live';
+        if (r.status === 401 || r.status === 403) return 'dead';
+        return 'unknown';
+    } catch { return 'unknown'; }
+}
 async function ucProbe(apiKey) {
     if (!isRealKey(apiKey)) return 'no_key';   // заглушка вместо ключа — пинговать нечего
     try {
@@ -19223,16 +19442,140 @@ async function kkBalance(target, opts = {}) {
         force: !!opts.force,
     });
 }
+// ── talos (TalosAPI): баланс ключом, New-API ручек у площадки нет ────────────
+// 🔴 Клон эталона ходил в `https://talosapi.com/v1/dashboard/billing/usage`, а у
+// площадки такого эндпоинта не существует: замер 03.12.2026 ключом владельца —
+// `/v1/dashboard/billing/usage`, `/api/user/self`, `/api/status`, `/api/me` отвечают
+// `403 {"error":{"code":"unsupported_panel_endpoint"}}`, а `/v1/me` —
+// `403 unsupported_business_endpoint`. Ровно класс artbloom 28.09: цифра не приходила
+// ни одной ветвью, и на этом молча умирала авторотация.
+//
+// Рабочий источник — `GET /v1/usage` (движок sub2api, как у threerouter/xingchi/rumeng):
+//   {balance: 0.9991099, remaining: 0.9991099, unit: "USD", planName: "钱包余额",
+//    isValid: true, mode: "unrestricted",
+//    usage: { today: {cost, actual_cost, input_tokens, output_tokens, requests},
+//             total: {…} }, model_stats: […], daily_usage: […]}
+// Замер 03.12.2026: `balance` = `remaining` = 0.9991099 при триальном долларе, `unit` USD.
+// `spent` = `usage.total.actual_cost`: это расход ОДНОГО ключа, а не аккаунта — та же
+// оговорка, что у threerouter (иначе фронт посчитает «снято» неверно).
+// 🪤 `isValid:false` при HTTP 200 — ключ отвергнут панелью. Это `dead`, а не «нет цифры».
+async function tqBalance(target, opts = {}) {
+    void opts;
+    const t = typeof target === 'string' ? { api_key: target } : (target || {});
+    const apiKey = t.api_key;
+    if (!isRealKey(apiKey)) return { status: 'no_key', error: 'ключа ещё нет' };
+    const lib = newapiLib();
+    const gated = fn => (lib && lib.hostGate) ? lib.hostGate('talosapi.com', fn) : fn();
+    let res;
+    try {
+        res = await gated(() => fetch('https://talosapi.com/v1/usage', {
+            headers: { ...TQ_CC_HEADERS, 'Authorization': `Bearer ${apiKey}`, 'x-api-key': apiKey, 'Accept': 'application/json' },
+            signal: AbortSignal.timeout(15000),
+        }));
+    } catch (e) { return { status: 'unknown', error: e.message }; }
+    if (res.status === 401 || res.status === 403) return { status: 'dead', error: `HTTP ${res.status}` };
+    if (res.status !== 200) return { status: 'unknown', error: `HTTP ${res.status}` };
+    let d = {};
+    try { d = await res.json(); } catch (e) { return { status: 'unknown', error: 'ответ не JSON' }; }
+    if (d.isValid === false) return { status: 'dead', error: 'ключ невалиден (isValid=false)' };
+    const num = v => (typeof v === 'number' && Number.isFinite(v)) ? v : null;
+    const bal = num(d.remaining) ?? num(d.balance);
+    if (bal == null) return { status: 'unknown', error: 'в ответе нет remaining/balance' };
+    const total = (d.usage && d.usage.total) || {};
+    const spent = num(total.actual_cost) ?? num(total.cost) ?? 0;
+    return {
+        status: 'live',
+        balanceSource: 'key',
+        balance: bal,
+        spent,
+        planName: d.planName || null,
+        // `unit` у площадки USD; валюту отдаём парой полей, чтобы вкладка не подписала
+        // доллары рублём (грабля KVOTUM 31.10). Курс берём не из панели — у TalosAPI
+        // витрина отдаёт только USD (`pricing-api/public` → currencies.available:["USD"]).
+        ...(/^usd$/i.test(String(d.unit || '')) ? { currency: 'USD', currencySymbol: '$' } : {}),
+    };
+}
+// ── uc: точный баланс ключа бесплатной пробой ──────────────────────────────
+// 🪤 Прежний ucBalance ходил в `/v1/dashboard/billing/usage` — у площадки этого
+// эндпоинта НЕТ (замер 26.11: 404 на каждом ключе), все чеки падали в
+// «usage HTTP 404» и балансы не считались вовсе.
+//
+// Рабочий источник найден живой пробой 26.11: отказ шлюза НА БОЛЬШОЙ резерв
+// сам называет точный остаток. Запрос kimi-k3.1-pro с max_tokens=32000 требует
+// предоплату $0.34+; если её нет, шлюз отвечает
+//   402 {error:{code:"insufficient_credit", credit:{required_nano, available_nano}}}
+// и НЕ резервирует ничего («No credit was reserved») — запрос бесплатный.
+// available_nano/1e9 = точный баланс аккаунта в долларах (совпал с $0.10
+// триалом: 100000000 nano). Если ключ всё же влезает в резерв — 200: аккаунт
+// жив, баланса мы не узнали, но статус поставить обязаны.
+// 403 trial_verification_required — ключ жив, но email не подтверждён (триал
+// не активирован): не «мёртв», отдельный статус не нужен — это тот же «live
+// без цифры». 429 — rate-limit площадки, не смерть ключа.
+const UC_PROBE_MODEL = 'kimi-k3.1-pro';   // самый дорогой резерв в каталоге 26.11
+const UC_PROBE_RESERVE_USD = 0.34;
+const UC_PROBE_TTL_MS = 30 * 60_000;      // бесплатных проб не жалко, но и долбить незачем
+const UC_PROBE_LAST = new Map();          // api_key -> ts последней пробы
+
+async function ucKeyBalanceProbe(apiKey) {
+    let d = null;
+    try {
+        const r = await fetch(`${UC_BASE_URL}/chat/completions`, {
+            method: 'POST',
+            headers: { ...UC_CC_HEADERS, 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model: UC_PROBE_MODEL, max_tokens: 32000, messages: [{ role: 'user', content: 'hi' }] }),
+            signal: AbortSignal.timeout(60000),
+        });
+        const text = await r.text().catch(() => '');
+        try { d = JSON.parse(text); } catch { d = null; }
+        if (r.status === 402 && d && d.error && d.error.credit) {
+            const nano = Number(d.error.credit.available_nano);
+            if (Number.isFinite(nano) && nano >= 0) {
+                return { status: 'live', balance: nano / 1e9, source: 'key',
+                         spent: null, spentDelta: null };
+            }
+            // 402 без credit — необычный формат, считаем живым без цифры
+            return { status: 'live', balance: null, source: null };
+        }
+        if (r.status === 200) return { status: 'live', balance: null, source: null };
+        if (r.status === 403) {
+            const msg = String((d && d.error && d.error.code) || '');
+            // Неподтверждённый email: ключ работает, триала нет — не dead.
+            if (msg === 'trial_verification_required') return { status: 'live', balance: null, source: null, trialBlocked: true };
+            return { status: 'dead', balance: null, source: null };
+        }
+        if (r.status === 401) return { status: 'dead', balance: null, source: null };
+        if (r.status === 429) return { status: 'live', balance: null, source: null };
+        return { status: 'unknown', balance: null, source: null, error: `HTTP ${r.status}` };
+    } catch (e) { return { status: 'unknown', balance: null, source: null, error: e.message }; }
+}
+
 async function ucBalance(target, opts = {}) {
-    return newapiBalance({
-        target: typeof target === 'string' ? { api_key: target } : (target || {}),
-        host: 'uncensoredlabs.dev',
-        ccHeaders: UC_CC_HEADERS,
-        usageUrl: 'https://uncensoredlabs.dev/v1/dashboard/billing/usage',
-        subUrl: null,
-        guessGrant: spent => Math.max(UC_DEFAULT_GRANT, Math.ceil(spent / UC_GRANT_STEP) * UC_GRANT_STEP),
-        force: !!opts.force,
-    });
+    const t = typeof target === 'string' ? { api_key: target } : (target || {});
+    const apiKey = t.api_key;
+    if (!isRealKey(apiKey)) return { status: 'no_key', error: 'ключа ещё нет' };
+    // 🪤 Проба бесплатна, но НЕ мгновенна (до 6с на ответ площадки) и её не должно
+    // быть пачкой от 10-секундного тика статусбара: троттл 30мин на ключ. Явный
+    // клик (force) троттл обходит — человек сам попросил цифру.
+    const last = UC_PROBE_LAST.get(apiKey) || 0;
+    if (!opts.force && Date.now() - last < UC_PROBE_TTL_MS) {
+        // Кеш-ответ: отдаём то, что записано в пуле, не ходя в сеть.
+        if (typeof t.balance === 'number' && t.balanceSource === 'key') {
+            return { status: 'live', balance: t.balance, spent: t.spent ?? 0,
+                     balanceSource: 'key', cached: true };
+        }
+        return { status: (t.status === 'dead' ? 'dead' : 'live'), balance: null,
+                 spent: 0, balanceSource: 'unknown', cached: true };
+    }
+    UC_PROBE_LAST.set(apiKey, Date.now());
+    const p = await ucKeyBalanceProbe(apiKey);
+    const bal = { status: p.status, balanceSource: p.source || 'unknown',
+                  balance: p.balance, spent: p.spent ?? 0,
+                  ...(p.error ? { error: p.error } : {}) };
+    // 🪤 403 trial_verification: ключ жив, но триал не активирован — фронт должен
+    // показать это словами, а не NaN/«не удалось посчитать».
+    if (p.trialBlocked) bal.trialBlocked = true;
+    if (p.balance == null) delete bal.balance;   // unknown-ветка не должна рисовать 0
+    return bal;
 }
 // Xingchi — своя панель (не New API): ручек `/api/user/self`, `/api/status`,
 // `/v1/dashboard/billing/*` у площадки НЕТ (замер 21.11.2026: всё это 404). Но баланс
@@ -19841,6 +20184,7 @@ async function baiBalance(target, opts = {}) {
 }
 
 function kkApplyBalance(target, bal) { return newapiApplyBalance(target, bal, { provider: 'kktoken' }); }
+function tqApplyBalance(target, bal) { return newapiApplyBalance(target, bal, { provider: 'talos' }); }
 function ucApplyBalance(target, bal) { return newapiApplyBalance(target, bal, { provider: 'uncensoredlabs' }); }
 function xcApplyBalance(target, bal) { return newapiApplyBalance(target, bal, { provider: 'xingchi' }); }
 function fgApplyBalance(target, bal) { return newapiApplyBalance(target, bal, { provider: 'freegg' }); }
@@ -20178,6 +20522,29 @@ async function handleKkSessions(req, res) {
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
     finally { stopKeepalive(); }
 }
+async function handleTqSessions(req, res) {
+    const stopKeepalive = jsonKeepalive(res);
+    try {
+        const params = new URL(req.url, `http://localhost:${LISTEN_PORT}`).searchParams;
+        const probe = params.get('probe') === '1';
+        const balance = params.get('balance') === '1';
+        const sessions = tqLoad();
+        if (probe) {
+            for (let i = 0; i < sessions.length; i += 3) {
+                await Promise.all(sessions.slice(i, i + 3).map(async s => { s.status = await tqProbe(s.api_key); }));
+            }
+            tqSave(sessions);
+        }
+        if (balance) {
+            for (let i = 0; i < sessions.length; i += 3) {
+                await Promise.all(sessions.slice(i, i + 3).map(async s => tqApplyBalance(s, await tqBalance(s))));
+            }
+            tqSave(sessions);
+        }
+        jsonRes(res, 200, { sessions, activeModel: tqReadActiveModel() });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+    finally { stopKeepalive(); }
+}
 async function handleUcSessions(req, res) {
     const stopKeepalive = jsonKeepalive(res);
     try {
@@ -20223,6 +20590,104 @@ async function handleXcSessions(req, res) {
         jsonRes(res, 200, { sessions, activeModel: xcReadActiveModel() });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
     finally { stopKeepalive(); }
+}
+
+async function handleXcCheckinStatus(req, res) {
+    try {
+        const url = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
+        const id = url.searchParams.get('id');
+        const probe = url.searchParams.get('probe') === '1';
+        const sessions = xcLoad();
+        const targets = id ? sessions.filter(s => String(s.id) === String(id)) : sessions;
+        if (id && !targets.length) return jsonRes(res, 404, { ok: false, error: 'аккаунт не найден' });
+        if (probe || id) {
+            for (const target of targets) {
+                try {
+                    target.checkinStatus = await xcCheckin.getStatus(target.id);
+                    target.checkinCheckedAt = new Date().toISOString();
+                    delete target.checkinError;
+                } catch (e) {
+                    target.checkinStatus = null;
+                    target.checkinCheckedAt = new Date().toISOString();
+                    target.checkinError = String(e.message || 'ошибка статуса').slice(0, 240);
+                }
+            }
+            xcSave(sessions);
+        }
+        const snapshot = xcCheckinRunner.snapshot();
+        return jsonRes(res, 200, {
+            ok: true,
+            config: snapshot.config,
+            runs: snapshot.runs,
+            batch: snapshot.batch,
+            events: snapshot.events,
+            scheduleLastRun: snapshot.scheduleLastRun,
+            accounts: sessions.map(s => ({
+                id: s.id,
+                status: s.checkinStatus || null,
+                checkedAt: s.checkinCheckedAt || null,
+                error: s.checkinError || null,
+                marked: s.checkinFrom === 'manual' && !!s.checkinAt,
+            })),
+        });
+    } catch (e) { return jsonRes(res, e.statusCode || 500, { ok: false, error: e.message }); }
+}
+
+async function handleXcCheckinClaim(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { ok: false, error: 'id обязателен' });
+        const result = xcCheckinRunner.enqueue([id], 'manual');
+        return jsonRes(res, 200, { ok: true, ...result, snapshot: xcCheckinRunner.snapshot() });
+    } catch (e) { return jsonRes(res, e.statusCode || 500, { ok: false, error: e.message }); }
+}
+
+async function handleXcCheckinAll(req, res) {
+    try {
+        const result = xcCheckinRunner.enqueue(xcLoad().map(s => s.id), 'manual-all');
+        return jsonRes(res, 200, { ok: true, ...result, snapshot: xcCheckinRunner.snapshot() });
+    } catch (e) { return jsonRes(res, e.statusCode || 500, { ok: false, error: e.message }); }
+}
+
+async function handleXcCheckinCancel(req, res) {
+    try { return jsonRes(res, 200, { ok: true, ...xcCheckinRunner.cancel(), snapshot: xcCheckinRunner.snapshot() }); }
+    catch (e) { return jsonRes(res, e.statusCode || 500, { ok: false, error: e.message }); }
+}
+
+async function handleXcCheckinConfig(req, res) {
+    try {
+        if (req.method === 'POST') {
+            const body = await readJsonBody(req);
+            return jsonRes(res, 200, { ok: true, config: xcCheckinRunner.configure(body) });
+        }
+        return jsonRes(res, 200, { ok: true, config: xcCheckinRunner.snapshot().config });
+    } catch (e) { return jsonRes(res, e.statusCode || 400, { ok: false, error: e.message }); }
+}
+
+async function handleXcCheckinMark(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { ok: false, error: 'id обязателен' });
+        return jsonRes(res, 200, { ok: true, ...xcCheckin.mark(id, body.on !== false) });
+    } catch (e) { return jsonRes(res, e.statusCode || 500, { ok: false, error: e.message }); }
+}
+
+async function handleXcCheckinEvents(req, res) {
+    try {
+        const url = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
+        const since = Number(url.searchParams.get('since') || 0);
+        const snapshot = xcCheckinRunner.snapshot();
+        return jsonRes(res, 200, {
+            ok: true,
+            events: snapshot.events.filter(event => Number(event.seq || 0) > since),
+            runs: snapshot.runs,
+            batch: snapshot.batch,
+            config: snapshot.config,
+            scheduleLastRun: snapshot.scheduleLastRun,
+        });
+    } catch (e) { return jsonRes(res, 500, { ok: false, error: e.message }); }
 }
 async function handleFgSessions(req, res) {
     const stopKeepalive = jsonKeepalive(res);
@@ -20600,6 +21065,18 @@ async function handleKkPing(req, res) {
         jsonRes(res, 200, { status });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleTqPing(req, res) {
+    try {
+        const q = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
+        const api_key = q.searchParams.get('api_key');
+        if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
+        const status = await tqProbe(api_key);
+        const sessions = tqLoad();
+        const target = sessions.find(s => s.api_key === api_key);
+        if (target) { target.status = status; tqSave(sessions); }
+        jsonRes(res, 200, { status });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleUcPing(req, res) {
     try {
         const q = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
@@ -20821,6 +21298,28 @@ async function handleKkBalance(req, res) {
         // его фоновый curl не доживает до ответа медленного billing-эндпоинта.
         if (q.searchParams.get('nudge') === '1') {
             const queued = nudgeBalanceOnce('kk:' + api_key, recalc);
+            return jsonRes(res, 200, { ok: true, queued });
+        }
+        // Клик по цифре — force: кеш мог быть снят до чек-ина на сайте.
+        jsonRes(res, 200, await recalc(true));
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleTqBalance(req, res) {
+    try {
+        const q = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
+        const api_key = q.searchParams.get('api_key');
+        if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
+        const recalc = async (force = false) => {
+            const sessions = tqLoad();
+            const target = sessions.find(s => s.api_key === api_key);
+            const bal = await tqBalance(target || { api_key }, { force });
+            if (target) { tqApplyBalance(target, bal); tqSave(sessions); }
+            return bal;
+        };
+        // nudge=1: отвечаем мгновенно, считаем в своём процессе. Статусбар живёт ~50мс,
+        // его фоновый curl не доживает до ответа медленного billing-эндпоинта.
+        if (q.searchParams.get('nudge') === '1') {
+            const queued = nudgeBalanceOnce('tq:' + api_key, recalc);
             return jsonRes(res, 200, { ok: true, queued });
         }
         // Клик по цифре — force: кеш мог быть снят до чек-ина на сайте.
@@ -21206,6 +21705,9 @@ async function handleBaiBalance(req, res) {
 function handleKkSetBalance(req, res) {
     return newapiSetBalance(req, res, { tag: 'kktoken', load: kkLoad, save: kkSave, balanceFn: kkBalance, applyFn: kkApplyBalance });
 }
+function handleTqSetBalance(req, res) {
+    return newapiSetBalance(req, res, { tag: 'talos', load: tqLoad, save: tqSave, balanceFn: tqBalance, applyFn: tqApplyBalance });
+}
 function handleUcSetBalance(req, res) {
     return newapiSetBalance(req, res, { tag: 'uncensoredlabs', load: ucLoad, save: ucSave, balanceFn: ucBalance, applyFn: ucApplyBalance });
 }
@@ -21259,6 +21761,7 @@ function handleBaiSetBalance(req, res) {
 }
 
 const kkLkPids = new Map();
+const tqLkPids = new Map();
 const ucLkPids = new Map();
 const xcLkPids = new Map();
 const fgLkPids = new Map();
@@ -21277,6 +21780,10 @@ const nvLkPids = new Map();
 const odLkPids = new Map();
 const baiLkPids = new Map();
 function kkPidAlive(pid) {
+    if (!pid) return false;
+    try { process.kill(pid, 0); return true; } catch { return false; }
+}
+function tqPidAlive(pid) {
     if (!pid) return false;
     try { process.kill(pid, 0); return true; } catch { return false; }
 }
@@ -21399,6 +21906,59 @@ async function handleKkSessionOpen(req, res) {
         }
         newapiLkVisited(label);   // в ЛК могли пополнить/чекнуться — кеш точной цифры снят
         logLine(`kktoken session/open: ${label} mode=${mode} (pid ${proc.pid})`);
+        jsonRes(res, 200, { ok: true, label, pid: proc.pid, mode });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleTqSessionOpen(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = tqLoad();
+        const idx = sessions.findIndex(s => s.id === id);
+        if (idx < 0) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        const target = sessions[idx];
+        // Профиль браузера привязываем к СТАБИЛЬНОМУ id аккаунта, а не к name/email:
+        // переименование аккаунта не должно рвать привязку к сохранённому профилю.
+        const label = 'acct_' + id;
+
+        const prevPid = tqLkPids.get(label);
+        if (tqPidAlive(prevPid)) {
+            logLine(`talos session/open: ${label} — уже открыт (pid ${prevPid})`);
+            return jsonRes(res, 200, { ok: true, label, already: true, pid: prevPid });
+        }
+
+        const script = path.join(__dirname, '..', 'talos', 'open-session.js');
+        // Ротированные куки — в профиль, иначе браузер стартует с погашенной сессией.
+        newapiSyncProfile('talosapi.com', label, 'перед ЛК');
+        // Ключа ещё нет → гоним на регистрацию по рефке; есть — сразу на баланс.
+        // `mode` из тела перебивает это правило: у безключевой записи, заселённой поверх
+        // предупреждения о засвете, аккаунт у провайдера скорее всего УЖЕ есть, и рефка
+        // ему не нужна — нужен вход. Регистрация вместо входа там отвечает «аккаунт уже
+        // создан», и выглядит это как поломка дашборда (разбор 2026-08-21).
+        const wantMode = String(body.mode || '').trim();
+        const mode = (wantMode === 'console' || wantMode === 'register') ? wantMode
+            : isRealKey(target.api_key) ? 'console' : 'register';
+        const proc = spawn(process.execPath, [script, label, mode], { detached: true, stdio: 'pipe' });
+        proc.stdout.on('data', d => logLine(`talos session/open [${label}]: ${String(d).trim()}`));
+        proc.stderr.on('data', d => logLine(`talos session/open ERR [${label}]: ${String(d).trim()}`));
+        proc.on('error', e => logLine(`talos session/open spawn error: ${e.message}`));
+        proc.on('exit', (code, sig) => {
+            tqLkPids.delete(label);
+            logLine(`talos session/open: ${label} — exited (code ${code}, sig ${sig})`);
+            // Замок с куки снят — точный баланс стал читаемым (см. newapiRecheckAfterLk).
+            newapiRecheckAfterLk('tq', id);
+        });
+        proc.unref();
+        tqLkPids.set(label, proc.pid);
+        const failed = await sessionOpenEarlyFailure(proc);
+        if (failed) {
+            tqLkPids.delete(label);
+            logLine(`talos session/open FAIL [${label}]: ${failed}`);
+            return jsonRes(res, 502, { error: failed });
+        }
+        newapiLkVisited(label);   // в ЛК могли пополнить/чекнуться — кеш точной цифры снят
+        logLine(`talos session/open: ${label} mode=${mode} (pid ${proc.pid})`);
         jsonRes(res, 200, { ok: true, label, pid: proc.pid, mode });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
@@ -22324,6 +22884,7 @@ const DC_SHARE_SCRIPT = path.join(__dirname, '..', 'dacall', 'share-session.js')
 const FX_SHARE_SCRIPT = path.join(__dirname, '..', 'fxqidian', 'share-session.js');
 const BAI_SHARE_SCRIPT = path.join(__dirname, '..', 'bai', 'share-session.js');
 const KK_SESSIONS_DIR = path.join(__dirname, '..', 'kktoken', 'sessions');
+const TQ_SESSIONS_DIR = path.join(__dirname, '..', 'talos', 'sessions');
 const UC_SESSIONS_DIR = path.join(__dirname, '..', 'uncensoredlabs', 'sessions');
 const XC_SESSIONS_DIR = path.join(__dirname, '..', 'xingchi', 'sessions');
 const FG_SESSIONS_DIR = path.join(__dirname, '..', 'freegg', 'sessions');
@@ -22346,6 +22907,13 @@ function kkB64UrlEncode(str) {
     return Buffer.from(str, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 function kkB64UrlDecode(str) {
+    const pad = str.length % 4 === 0 ? '' : '='.repeat(4 - (str.length % 4));
+    return Buffer.from(str.replace(/-/g, '+').replace(/_/g, '/') + pad, 'base64').toString('utf8');
+}
+function tqB64UrlEncode(str) {
+    return Buffer.from(str, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function tqB64UrlDecode(str) {
     const pad = str.length % 4 === 0 ? '' : '='.repeat(4 - (str.length % 4));
     return Buffer.from(str.replace(/-/g, '+').replace(/_/g, '/') + pad, 'base64').toString('utf8');
 }
@@ -22717,6 +23285,47 @@ async function handleLsShare(req, res) {
         };
         const share = lsB64UrlEncode(JSON.stringify(payload));
         logLine(`lsapi share [${label}]: ${target.email} (cookies ${cookieCount}, origins ${originCount}, len ${share.length})`);
+        jsonRes(res, 200, { ok: true, share, hasSession: cookieCount > 0 || originCount > 0, cookieCount, originCount });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleTqShare(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = tqLoad();
+        const target = sessions.find(s => s.id === id);
+        if (!target) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        const label = 'acct_' + id;
+
+        const prevPid = tqLkPids.get(label);
+        if (tqPidAlive(prevPid)) {
+            return jsonRes(res, 409, { error: 'Браузер аккаунта открыт. Закрой его (Ctrl+C) и попробуй ещё раз.' });
+        }
+
+        // Снимок читаем С ДИСКА, а не снимаем headless-скриптом (как это делает kktoken
+        // через share-session.js): снимок состояния входа кладёт сам авторег —
+        // `writeProfileSession()` пишет `talos/sessions/acct_<id>.json` ровно с тем, что
+        // нужно для «открыть ЛК уже залогиненным». Отдельного скрипта у tq нет и не надо.
+        // 🪤 Файла может не быть (аккаунт заведён руками, авторег по нему не бегал) —
+        // тогда отдаём пустой снимок: сам аккаунт передаётся, теряется только вход без
+        // пароля, и это видно по `hasSession` в ответе. Падать тут не за что.
+        let session = { cookies: [], origins: [] };
+        try { session = JSON.parse(fs.readFileSync(path.join(TQ_SESSIONS_DIR, label + '.json'), 'utf8')); } catch {}
+        const cookieCount = (session.cookies || []).length;
+        const originCount = (session.origins || []).length;
+
+        const payload = {
+            v: 1,
+            provider: 'talos',
+            email: target.email || '',
+            name: target.name || '',
+            api_key: target.api_key || '',
+            meta: sharePickMeta(target),
+            session,
+        };
+        const share = tqB64UrlEncode(JSON.stringify(payload));
+        logLine(`talos share [${label}]: ${target.email} (cookies ${cookieCount}, origins ${originCount}, len ${share.length})`);
         jsonRes(res, 200, { ok: true, share, hasSession: cookieCount > 0 || originCount > 0, cookieCount, originCount });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
@@ -23338,6 +23947,65 @@ async function handleKkImport(req, res) {
         } catch (e) { logLine(`kktoken import: не смогли сохранить сессию ${label}: ${e.message}`); }
 
         logLine(`kktoken import: ${mail} (***${key.slice(-6)}${session.cookies.length ? ', cookies ' + session.cookies.length : ''}${typeof rec.balance === 'number' ? ', balance $' + rec.balance : ''})`);
+        jsonRes(res, 200, {
+            ok: true,
+            id,
+            email: mail,
+            hasSession: session.cookies.length > 0 || session.origins.length > 0,
+            balance: typeof rec.balance === 'number' ? rec.balance : null,
+            grant: typeof rec.grant === 'number' ? rec.grant : null,
+        });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleTqImport(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const share = String(body.share || '').trim();
+        if (!share) return jsonRes(res, 400, { error: 'share обязателен' });
+        let payload;
+        try { payload = JSON.parse(tqB64UrlDecode(share)); }
+        catch { return jsonRes(res, 400, { error: 'строка не похожа на share-код (не JSON)' }); }
+        if (payload.provider !== 'talos' || payload.v !== 1) {
+            return jsonRes(res, 400, { error: `не talos-аккаунт (provider=${payload.provider}, v=${payload.v})` });
+        }
+        const mail = String(payload.email || '').trim();
+        const key = String(payload.api_key || '').trim();
+        if (!mail || !key) return jsonRes(res, 400, { error: 'в share-коде нет email/api_key' });
+        const session = (payload.session && typeof payload.session === 'object')
+            ? { cookies: payload.session.cookies || [], origins: payload.session.origins || [] }
+            : { cookies: [], origins: [] };
+
+        const sessions = tqLoad();
+        const dupKey = sessions.find(s => s.api_key === key);
+        const dupEmail = sessions.find(s => (s.email || '').toLowerCase() === mail.toLowerCase());
+        if (dupKey) return jsonRes(res, 409, { error: `такой API-ключ уже есть (${dupKey.email || dupKey.name})` });
+        if (dupEmail) return jsonRes(res, 409, { error: `такой email уже есть (${dupEmail.email})` });
+
+        const id = 'tq_' + Date.now() + '_' + sessions.length;
+        const label = 'acct_' + id;
+        // Цифры (выдача/бонус/потрачено/баланс/статус) приезжают в payload.meta —
+        // аккаунт появляется у получателя ровно таким же, как у автора кода.
+        const rec = shareApplyMeta({
+            id,
+            email: mail,
+            name: String(payload.name || '').trim() || mail.split('@')[0],
+            api_key: key,
+            active: false,
+            status: 'unknown',
+            created: new Date().toISOString(),
+            shared: true,
+            importedAt: new Date().toISOString(),
+        }, payload.meta);
+        sessions.push(rec);
+        tqSave(sessions);
+
+        // «Живую» сессию кладём туда, где её подхватит open-session.js при первом открытии.
+        try {
+            fs.mkdirSync(TQ_SESSIONS_DIR, { recursive: true });
+            fs.writeFileSync(path.join(TQ_SESSIONS_DIR, label + '.json'), JSON.stringify(session, null, 2), 'utf8');
+        } catch (e) { logLine(`talos import: не смогли сохранить сессию ${label}: ${e.message}`); }
+
+        logLine(`talos import: ${mail} (***${key.slice(-6)}${session.cookies.length ? ', cookies ' + session.cookies.length : ''}${typeof rec.balance === 'number' ? ', balance $' + rec.balance : ''})`);
         jsonRes(res, 200, {
             ok: true,
             id,
@@ -24378,6 +25046,36 @@ async function handleKkAdd(req, res) {
         jsonRes(res, 200, { ok: true, id, noKey, ghId: link.ghId || null });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleTqAdd(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const { email, api_key, name } = body;
+        const mail = String(email || '').trim();
+        if (!mail) return jsonRes(res, 400, { error: 'email обязателен' });
+        // Ключ можно не давать: свежий аккаунт получит его только после регистрации.
+        const key = String(api_key || '').trim() || makeNoKeyStub();
+        const noKey = !isRealKey(key);
+        const sessions = tqLoad();
+        if (!noKey && sessions.some(s => s.api_key === key)) return jsonRes(res, 400, { error: 'такой ключ уже есть' });
+        const id = 'tq_' + Date.now() + '_' + sessions.length;
+        const nick = String(name || '').trim() || mail.split('@')[0];
+        const link = ghLinkForNew(body, mail, nick);
+        sessions.push({
+            id,
+            email: mail,
+            name: nick,
+            api_key: key,
+            active: false,
+            status: noKey ? 'no_key' : 'unknown',
+            created: new Date().toISOString(),
+            ...(link.ghId ? { ghId: link.ghId } : {}),
+        });
+        tqSave(sessions);
+        logLine(`talos add: ${mail} (${noKey ? 'без ключа — окно входа вручную' : '***' + key.slice(-6)})`
+            + (link.how ? ` · ${link.how}` : ''));
+        jsonRes(res, 200, { ok: true, id, noKey, ghId: link.ghId || null });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleUcAdd(req, res) {
     try {
         const body = await readJsonBody(req);
@@ -25015,6 +25713,30 @@ async function handleKkSetKey(req, res) {
         jsonRes(res, 200, { ok: true, email: target.email, wasActive });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleTqSetKey(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        const newKey = String(body.api_key || '').trim();
+        if (!id || !newKey) return jsonRes(res, 400, { error: 'id и api_key обязательны' });
+        const sessions = tqLoad();
+        const target = sessions.find(s => s.id === id);
+        if (!target) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        if (sessions.some(s => s.api_key === newKey && s.id !== id)) {
+            return jsonRes(res, 400, { error: 'такой ключ уже занят другим аккаунтом' });
+        }
+        const wasActive = !!target.active;
+        target.api_key = newKey;
+        // Был аккаунт-заглушка, вписали настоящий ключ → снимаем 'no_key'.
+        if (target.status === 'no_key' && isRealKey(newKey)) target.status = 'unknown';
+        if (wasActive) {
+            fs.writeFileSync(TQ_ACTIVE_KEY_FILE, newKey, { encoding: 'utf-8', flag: 'w' });
+        }
+        tqSave(sessions);
+        logLine(`talos set-key: ${target.email} → ***${newKey.slice(-6)}${wasActive ? ' (был активен, обновили активный ключ)' : ''}`);
+        jsonRes(res, 200, { ok: true, email: target.email, wasActive });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleUcSetKey(req, res) {
     try {
         const body = await readJsonBody(req);
@@ -25455,6 +26177,29 @@ async function handleKkRename(req, res) {
         jsonRes(res, 200, { ok: true, email: target.email, name: target.name });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleTqRename(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = tqLoad();
+        const target = sessions.find(s => s.id === id);
+        if (!target) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        if (body.name !== undefined && body.name !== null) {
+            const n = String(body.name).trim();
+            if (!n) return jsonRes(res, 400, { error: 'name не может быть пустым' });
+            target.name = n;
+        }
+        if (body.email !== undefined && body.email !== null) {
+            const e = String(body.email).trim();
+            if (!e) return jsonRes(res, 400, { error: 'email не может быть пустым' });
+            target.email = e;
+        }
+        tqSave(sessions);
+        logLine(`talos rename: ${target.email} (${target.name})`);
+        jsonRes(res, 200, { ok: true, email: target.email, name: target.name });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleUcRename(req, res) {
     try {
         const body = await readJsonBody(req);
@@ -25870,6 +26615,22 @@ async function handleKkDelete(req, res) {
         jsonRes(res, 200, { ok: true });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleTqDelete(req, res) {
+    try {
+        const { id } = await readJsonBody(req);
+        const idKey = String(id || '').trim();
+        if (!idKey) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = tqLoad();
+        const target = sessions.find(s => s.id === idKey);
+        tqSave(sessions.filter(s => s.id !== idKey));
+        if (target && target.api_key === tqReadActiveKey()) {
+            try { fs.rmSync(TQ_ACTIVE_KEY_FILE, { force: true }); } catch {}
+            try { fs.rmSync(TQ_ACTIVE_MODEL_FILE, { force: true }); } catch {}
+        }
+        logLine(`talos delete: ${target ? target.email : '?'}`);
+        jsonRes(res, 200, { ok: true });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleUcDelete(req, res) {
     try {
         const { id } = await readJsonBody(req);
@@ -26196,6 +26957,59 @@ async function handleKkActivate(req, res) {
         jsonRes(res, 200, {
             ok: true, email: target.email, mask: '***' + key.slice(-6), settingsUpdated: settingsOk, viaProxy: true,
             keepalive: { up: kkKa.ok, port: KK_KEEPALIVE_PORT, error: kkKa.ok ? null : (kkKa.error || null) },
+        });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleTqActivate(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const key = String(body.api_key || '').trim();
+        if (!key) return jsonRes(res, 400, { error: 'api_key обязателен' });
+        // Заглушка вместо ключа: активировать нечего (иначе уедет в talos-active-key.txt).
+        if (!isRealKey(key)) return jsonRes(res, 400, { error: 'у аккаунта ещё нет ключа — зарегистрируйся (🌐) и вставь ключ кнопкой 🔑' });
+        const sessions = tqLoad();
+        const target = sessions.find(s => s.api_key === key);
+        if (!target) return jsonRes(res, 404, { error: 'ключ не найден' });
+
+        fs.writeFileSync(TQ_ACTIVE_KEY_FILE, key, { encoding: 'utf-8', flag: 'w' });
+        sessions.forEach(s => { s.active = s.api_key === key; });
+        tqSave(sessions);
+
+        let settingsOk = false;
+        try {
+            const raw = fs.readFileSync(SETTINGS_FILE, 'utf-8');
+            const settings = JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+            makeSettingsBackup('settings-tq');
+            settings.env = settings.env || {};
+            settings.env.ANTHROPIC_BASE_URL = TQ_KEEPALIVE_URL;   // keepalive :20188 → talosapi.com напрямую
+            delete settings.apiKeyHelper;
+            // Модель НЕ удаляем, если есть выбранная: delete = дефолт Claude Code, а он
+            // без [1m] → окно 200k. Источник правды — talos-active-model.txt (образец —
+            // handleArActivate). Суффикс дотянет writeSettings(). Если модель не выбрана,
+            // пинить claude-opus-5 нельзя: в каталоге шлюза её может не быть.
+            const tqCurModel = tqReadActiveModel() || '';
+            if (tqCurModel) settings.model = tqCurModel;
+            else { delete settings.model; logLine('talos activate: активной модели нет → settings.model снят, Claude Code поедет на 200k'); }
+            delete settings.env.CLAUDE_CODE_API_KEY_HELPER_TTL_MS;
+            delete settings.env.ANTHROPIC_API_KEY;
+            clearOtEnv(settings);
+            settings.env.ANTHROPIC_AUTH_TOKEN = 'dummy';   // реальный ключ берёт keepalive из talos-active-key.txt
+            writeSettings(settings);
+            settingsOk = true;
+        } catch (e) {
+            logLine(`talos activate: settings.json FAILED: ${e.message}`);
+        }
+        // Ждём, что keepalive РЕАЛЬНО ответил. Раньше здесь был голый спавн: он
+        // возвращал ok сразу и считал занятый зомби-порт живым прокси, поэтому
+        // активация «успешно» завершалась на мёртвом :20188, а Claude Code получал 502
+        // на каждый запрос, пока человек не нажмёт «перезапустить» в Health.
+        const tqKa = await keepaliveBring(TQ_KEEPALIVE_PORT, { waitMs: 8000 });
+        if (!tqKa.ok) logLine(`talos activate: keepalive :${TQ_KEEPALIVE_PORT} НЕ поднялся — ${tqKa.error || '?'}`);
+        if (target.ghId) ghReviveIfNeeded(target.ghId);
+        logLine(`talos activate: ${target.email} → ***${key.slice(-6)} (token dummy, base ${TQ_KEEPALIVE_URL})`);
+        jsonRes(res, 200, {
+            ok: true, email: target.email, mask: '***' + key.slice(-6), settingsUpdated: settingsOk, viaProxy: true,
+            keepalive: { up: tqKa.ok, port: TQ_KEEPALIVE_PORT, error: tqKa.ok ? null : (tqKa.error || null) },
         });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
@@ -26623,9 +27437,15 @@ function trMergeProxyLines(fresh, old) {
 // Прецедент — threerouter: python-скрипт фермы, PID-файл, статус-опрос, стоп по PID.
 // 🔴 Почта обязательна: триал $0.10 начисляется только после verify-email → claim
 // (замер 23.11: без claim баланс 0). Скрипт делает это сам — почта mail.tm.
-const UC_AUTOREG_PID = path.join(__dirname, '..', 'routing', 'uncensoredlabs-autoreg.pid');
-const UC_FARM_SCRIPT = path.join(os.homedir(), 'AppData', 'Local', 'hermes', 'cache', 'scratch', 'uc-labs-autoreg', 'uc_farm_full.py');
-const UC_FARM_PROXIES = path.join(os.homedir(), 'AppData', 'Local', 'hermes', 'cache', 'scratch', 'uc-labs-autoreg', 'socks-alive.txt');
+const UC_AUTOREG_PID = path.join(__dirname, 'uncensoredlabs-autoreg.pid');
+// 🪤 Скрипты фермы лежат В РЕПОЗИТОРИИ, как smailpro/auto-add.py, и путь
+// считается от __dirname. Прежний вариант брал их из Windows-specific
+// Hermes scratch (%LOCALAPPDATA%\hermes\cache\scratch\...), поэтому кнопка
+// ломалась на любой другой машине или при чистом клоне — известный
+// portability gap (Known Issues 23.11). UC_FARM_DIR переопределяет каталог.
+const UC_FARM_DIR = process.env.UC_FARM_DIR || path.join(__dirname, '..', 'uncensoredlabs', 'farm');
+const UC_FARM_SCRIPT = path.join(UC_FARM_DIR, 'uc_farm_full.py');
+const UC_FARM_PROXIES = path.join(UC_FARM_DIR, 'socks-alive.txt');
 const ucAutoreg = { proc: null, pid: null, running: false, startedAt: null, count: 0,
                     stdout: [], stderr: [], exitCode: null, stage: null };
 function ucAutoregPublic() {
@@ -26640,15 +27460,63 @@ async function handleUcAutoregStart(req, res) {
         // rounds — сколько прогонов по списку прокси: всего ≈ per_ip × rounds × len(прокси).
         // Ограничение 5/IP/24ч соблюдается самим скриптом (per_ip ≤ 5).
         const rounds = Math.max(1, Math.min(20, parseInt(body.rounds, 10) || 1));
+        // parallel — сколько аккаунтов ОДНОВРЕМЕННО (каждому свой прокси из списка).
+        // Ферма сама клампит до 8: больше = риск CF-банящей IP и бардак в логах.
+        const parallel = Math.max(1, Math.min(8, parseInt(body.parallel, 10) || 1));
         if (ucAutoreg.running && ucAutoreg.proc) {
             return jsonRes(res, 409, { error: 'авторега UncensoredLabs уже идёт', ...ucAutoregPublic() });
         }
         if (!fs.existsSync(UC_FARM_SCRIPT)) return jsonRes(res, 404, { error: 'uc_farm_full.py не найден: ' + UC_FARM_SCRIPT });
-        const py = process.env.PYTHON || 'python';
-        const proc = spawn(py, ['-u', UC_FARM_SCRIPT, '--per-ip', String(perIp), '--rounds', String(rounds), '--proxies', UC_FARM_PROXIES], {
+        // 🪤 Интерпретатор: Camoufox нужен рабочий venv, у системного `python`
+        // его обычно нет. Порядок: UC_FARM_PYTHON → venv рядом с фермой
+        // (<UC_FARM_DIR>/.venv) → PYTHON из окружения → системный python.
+        // Хардкод C:/Users/<user>/... убран: он ломался на любой другой машине
+        // и вообще не работал у коллеги. Держим venv с Camoufox рядом с фермой.
+        const ucVenvWin = path.join(UC_FARM_DIR, '.venv', 'Scripts', 'python.exe');
+        const ucVenvNix = path.join(UC_FARM_DIR, '.venv', 'bin', 'python');
+        const py = process.env.UC_FARM_PYTHON
+            || (fs.existsSync(ucVenvWin) ? ucVenvWin
+                : (fs.existsSync(ucVenvNix) ? ucVenvNix
+                    : (process.env.PYTHON || 'python')));
+        // 🪤 Прокси-файл кнопки устаревает: 25.11 в нём лежали 16 адресов от
+        // 23 ноября, все мёртвые. Перед запуском поднимаем свежие и кладём в
+        // тот же файл — иначе прогон упирается в signup_ip_limit или падает
+        // на соединении. Скрап best-effort: не поднялся — идём с тем, что есть
+        // (старый файл лучше, чем ничего, и это видно в логе).
+        // 🔴 Скрап АСИНХРОННЫЙ: он ходит в сеть до трёх минут, а `execFileSync`
+        // остановил бы event loop дашборда целиком — панель, front-door и
+        // проксирование Claude Code встали бы на всё это время.
+        let scrapeNote = '';
+        try {
+            const vd = path.join(__dirname, '..', 'tools', 'proxy-validator');
+            await execFileAsync('python', ['-m', 'proxy_scraper.find_for_host',
+                '--host', 'uncensoredlabs.dev', '--path', '/v1/models',
+                '--want', '8', '--json', '--out', UC_FARM_PROXIES],
+                { cwd: vd, timeout: 180000, windowsHide: true });
+            scrapeNote = 'proxies: свежие';
+        } catch (e) {
+            scrapeNote = 'proxies: скрап не удался, беру прежний файл';
+        }
+        logLine(`uncensoredlabs autoreg ${scrapeNote}`);
+        if (!fs.existsSync(UC_FARM_PROXIES)) {
+            return jsonRes(res, 409, { error: 'нет списка прокси: ' + UC_FARM_PROXIES, note: scrapeNote });
+        }
+        // 🔴 Скрап делает САМА ферма (scrape_proxies): она кладёт свежие в
+        // <UC_FARM_DIR>/socks-fresh.txt и падает на --proxies только если
+        // скрап не дал ничего. Прежний `--no-scrape` здесь был ошибкой: он
+        // запрещал единственный работающий источник, и прогон брал СТАРЫЙ
+        // socks-alive.txt (8 адресов) — ровно то, на что жаловался владелец.
+        // Предварительный скрап кнопкой оставлен как прогрев файла: он же
+        // обновляет UC_FARM_PROXIES для случая, когда ферма стартует с --no-scrape
+        // по отладке.
+        const proc = spawn(py, ['-u', UC_FARM_SCRIPT, '--per-ip', String(perIp), '--rounds', String(rounds), '--parallel', String(parallel), '--proxies', UC_FARM_PROXIES], {
             cwd: path.dirname(UC_FARM_SCRIPT),
             windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-            env: { ...process.env, PYTHONIOENCODING: 'utf-8', UL_BANK: path.join(path.dirname(UC_FARM_SCRIPT), 'bank.jsonl') },
+            env: { ...process.env, PYTHONIOENCODING: 'utf-8',
+                   UL_BANK: path.join(path.dirname(UC_FARM_SCRIPT), 'bank.jsonl'),
+                   // 🪤 UL_POOL обязателен: без него ключ уходит только в банк,
+                   // а хаб читает пул — аккаунт создаётся и не появляется в UI.
+                   UL_POOL: path.join(__dirname, 'uncensoredlabs-sessions.json') },
         });
         fs.writeFileSync(UC_AUTOREG_PID, String(proc.pid));
         Object.assign(ucAutoreg, { proc, pid: proc.pid, running: true, startedAt: new Date().toISOString(),
@@ -27541,6 +28409,40 @@ async function handleKkModels(req, res) {
         else jsonRes(res, 200, { ok: true, models: [], note: e.message });
     }
 }
+async function handleTqModels(req, res) {
+    try {
+        const url = new URL(req.url, `http://${req.headers.host}`);
+        const api_key = url.searchParams.get('api_key');
+        const force = url.searchParams.get('force') === '1';
+        if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
+
+        if (TQ_MODELS_CACHE.data && Date.now() - TQ_MODELS_CACHE.ts < TQ_MODELS_CACHE.TTL && !force) {
+            return jsonRes(res, 200, { ok: true, models: TQ_MODELS_CACHE.data, cached: true });
+        }
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 10000);
+        const resp = await fetch(`${TQ_BASE_URL}/models`, {
+            signal: controller.signal,
+            headers: { ...TQ_CC_HEADERS, 'Authorization': `Bearer ${api_key}` },
+        });
+        clearTimeout(timeout);
+        if (!resp.ok) {
+            return jsonRes(res, 200, { ok: true, models: [], note: `HTTP ${resp.status}` });
+        }
+        const data = await resp.json();
+        const models = (data.data || []).map(m => ({
+            id: m.id,
+            owned_by: m.owned_by,
+            supported_endpoint_types: m.supported_endpoint_types || [],
+        }));
+        TQ_MODELS_CACHE.data = models;
+        TQ_MODELS_CACHE.ts = Date.now();
+        jsonRes(res, 200, { ok: true, models, cached: false });
+    } catch (e) {
+        if (TQ_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: TQ_MODELS_CACHE.data, cached: true, note: e.message });
+        else jsonRes(res, 200, { ok: true, models: [], note: e.message });
+    }
+}
 async function handleUcModels(req, res) {
     try {
         const url = new URL(req.url, `http://${req.headers.host}`);
@@ -27772,40 +28674,6 @@ async function handleTrModels(req, res) {
         else jsonRes(res, 200, { ok: true, models: [], note: e.message });
     }
 }
-async function handlePmModels(req, res) {
-    try {
-        const url = new URL(req.url, `http://${req.headers.host}`);
-        const api_key = url.searchParams.get('api_key');
-        const force = url.searchParams.get('force') === '1';
-        if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
-
-        if (PM_MODELS_CACHE.data && Date.now() - PM_MODELS_CACHE.ts < PM_MODELS_CACHE.TTL && !force) {
-            return jsonRes(res, 200, { ok: true, models: PM_MODELS_CACHE.data, cached: true });
-        }
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 10000);
-        const resp = await fetch(`${PM_BASE_URL}/models`, {
-            signal: controller.signal,
-            headers: { ...PM_CC_HEADERS, 'Authorization': `Bearer ${api_key}` },
-        });
-        clearTimeout(timeout);
-        if (!resp.ok) {
-            return jsonRes(res, 200, { ok: true, models: [], note: `HTTP ${resp.status}` });
-        }
-        const data = await resp.json();
-        const models = (data.data || []).map(m => ({
-            id: m.id,
-            owned_by: m.owned_by,
-            supported_endpoint_types: m.supported_endpoint_types || [],
-        }));
-        PM_MODELS_CACHE.data = models;
-        PM_MODELS_CACHE.ts = Date.now();
-        jsonRes(res, 200, { ok: true, models, cached: false });
-    } catch (e) {
-        if (PM_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: PM_MODELS_CACHE.data, cached: true, note: e.message });
-        else jsonRes(res, 200, { ok: true, models: [], note: e.message });
-    }
-}
 async function handleVnModels(req, res) {
     try {
         const url = new URL(req.url, `http://${req.headers.host}`);
@@ -27942,6 +28810,54 @@ async function handleAbModels(req, res) {
         else jsonRes(res, 200, { ok: true, models: [], note: e.message });
     }
 }
+// Каталог fxqidian (`GET /v1/models`) отдаёт ИСТОРИЧЕСКИЙ список: снятые модели
+// (410 EOL, 503 «нет канала») в нём остаются. Поэтому «Обновить модели» показывал
+// deepseek, на который уже нельзя ходить (живой случай 25.11). На force=1 проверяем
+// каждую модель настоящим минимальным запросом; результат держим 10 минут, чтобы
+// повторное нажатие не стоило денег.
+const FX_MODELS_PROBE = { data: new Map(), TTL: 600_000, WORKERS: 4 };
+// Что уже проверено и мертво - помним в памяти процесса, чтобы обычная перечитка
+// вкладки тоже помечала снятые модели, а не только нажатие «Обновить».
+const FX_MODELS_DEAD = new Map();
+async function probeFxModelAlive(model, api_key) {
+    const hit = FX_MODELS_PROBE.data.get(model);
+    if (hit && Date.now() - hit.ts < FX_MODELS_PROBE.TTL) return hit;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 12000);
+    let out;
+    try {
+        const resp = await fetch(`${FX_BASE_URL}/messages`, {
+            method: 'POST',
+            signal: ctrl.signal,
+            headers: { ...FX_CC_HEADERS, 'Authorization': `Bearer ${api_key}`, 'content-type': 'application/json' },
+            body: JSON.stringify({ model, max_tokens: 8, messages: [{ role: 'user', content: 'ping' }] }),
+        });
+        const text = await resp.text();
+        let json = null; try { json = JSON.parse(text); } catch { /* не JSON — оставим текст */ }
+        const msg = String((json && (json.error && json.error.message || json.message)) || text || '').slice(0, 200);
+        out = { alive: resp.status === 200, status: resp.status,
+            reason: resp.status === 200 ? null : (msg || `HTTP ${resp.status}`), ts: Date.now() };
+    } catch (e) {
+        out = { alive: false, status: 0, reason: e.name === 'AbortError' ? 'probe timeout' : e.message, ts: Date.now() };
+    } finally { clearTimeout(timer); }
+    FX_MODELS_PROBE.data.set(model, out);
+    return out;
+}
+async function probeFxModels(models, api_key) {
+    const out = models.slice();
+    let next = 0;
+    const worker = async () => {
+        while (next < out.length) {
+            const i = next++;
+            const p = await probeFxModelAlive(out[i].id, api_key);
+            if (p.alive) FX_MODELS_DEAD.delete(out[i].id);
+            else FX_MODELS_DEAD.set(out[i].id, { probeStatus: p.status, probeReason: p.reason });
+            out[i] = { ...out[i], alive: p.alive, probeStatus: p.status, probeReason: p.reason };
+        }
+    };
+    await Promise.all(Array.from({ length: FX_MODELS_PROBE.WORKERS }, worker));
+    return out;
+}
 async function handleFxModels(req, res) {
     try {
         const url = new URL(req.url, `http://${req.headers.host}`);
@@ -27963,13 +28879,18 @@ async function handleFxModels(req, res) {
             return jsonRes(res, 200, { ok: true, models: [], note: `HTTP ${resp.status}` });
         }
         const data = await resp.json();
-        const models = (data.data || []).map(m => ({
+        let models = (data.data || []).map(m => ({
             id: m.id,
             owned_by: m.owned_by,
             supported_endpoint_types: m.supported_endpoint_types || [],
         }));
+        models = models.map(m => FX_MODELS_DEAD.has(m.id)
+            ? { ...m, alive: false, ...FX_MODELS_DEAD.get(m.id) } : m);
         FX_MODELS_CACHE.data = models;
         FX_MODELS_CACHE.ts = Date.now();
+        // force = человек нажал «Обновить»: каталог врёт, проверяем каждую модель живым
+        // минимальным запросом. Результат (и метки мёртвых) уходит в ответ.
+        if (force) models = await probeFxModels(models, api_key);
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (FX_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: FX_MODELS_CACHE.data, cached: true, note: e.message });
@@ -28178,6 +29099,38 @@ async function handleKkSetModel(req, res) {
         if (!kkKaM.ok) logLine(`kktoken set-model: keepalive :${KK_KEEPALIVE_PORT} НЕ поднялся — ${kkKaM.error || '?'}`);
         logLine(`kktoken set-model: ${m} (base ${KK_KEEPALIVE_URL})`);
         jsonRes(res, 200, { ok: true, model: m, settingsModel, settingsUpdated: settingsOk, modelFile: KK_ACTIVE_MODEL_FILE, base: KK_KEEPALIVE_URL, needRestart: true, keepalive: { up: kkKaM.ok, port: KK_KEEPALIVE_PORT, error: kkKaM.ok ? null : (kkKaM.error || null) } });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleTqSetModel(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const m = String(body.model || '').trim();
+        if (!m) return jsonRes(res, 400, { error: 'model обязателен' });
+        const settingsModel = /^claude-(opus|sonnet)-/.test(m) && !m.includes('[') ? `${m}[1m]` : m;
+        fs.writeFileSync(TQ_ACTIVE_MODEL_FILE, m + '\n', { encoding: 'utf-8', flag: 'w' });
+        let settingsOk = false;
+        try {
+            const raw = fs.readFileSync(SETTINGS_FILE, 'utf-8');
+            const settings = JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+            makeSettingsBackup('settings-tq-model');
+            const mm = (body.modelMap || {});
+            settings.model = mm[m] || settingsModel;
+            settings.env = settings.env || {};
+            settings.env.ANTHROPIC_BASE_URL = TQ_KEEPALIVE_URL;
+            delete settings.apiKeyHelper;
+            delete settings.env.CLAUDE_CODE_API_KEY_HELPER_TTL_MS;
+            delete settings.env.ANTHROPIC_API_KEY;
+            clearOtEnv(settings);
+            settings.env.ANTHROPIC_AUTH_TOKEN = 'dummy';
+            writeSettings(settings);
+            settingsOk = true;
+        } catch (e) {
+            logLine(`talos set-model: settings.json FAILED: ${e.message}`);
+        }
+        const tqKaM = await keepaliveBring(TQ_KEEPALIVE_PORT, { waitMs: 8000 });
+        if (!tqKaM.ok) logLine(`talos set-model: keepalive :${TQ_KEEPALIVE_PORT} НЕ поднялся — ${tqKaM.error || '?'}`);
+        logLine(`talos set-model: ${m} (base ${TQ_KEEPALIVE_URL})`);
+        jsonRes(res, 200, { ok: true, model: m, settingsModel, settingsUpdated: settingsOk, modelFile: TQ_ACTIVE_MODEL_FILE, base: TQ_KEEPALIVE_URL, needRestart: true, keepalive: { up: tqKaM.ok, port: TQ_KEEPALIVE_PORT, error: tqKaM.ok ? null : (tqKaM.error || null) } });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
 async function handleUcSetModel(req, res) {
@@ -28739,6 +29692,18 @@ async function handleKkModelMap(req, res) {
         jsonRes(res, 200, { ok: true, modelMap: mm });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleTqModelMap(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        // 🪤 Слияние, а не перезапись: ручка управляет тремя тирами, а в файле
+        // может лежать `gpt` из вкладки «Маршруты» — полная перезапись стирала его молча.
+        const mm = writeTierMap(TQ_MODELMAP_FILE, {
+            opus: body.opus, sonnet: body.sonnet, haiku: body.haiku,
+        }, null);
+        logLine(`talos modelmap: opus→${mm.opus || '-'} sonnet→${mm.sonnet || '-'} haiku→${mm.haiku || '-'}${mm.gpt ? ` gpt→${mm.gpt} (сохранён)` : ''}`);
+        jsonRes(res, 200, { ok: true, modelMap: mm });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleUcModelMap(req, res) {
     try {
         const body = await readJsonBody(req);
@@ -28947,6 +29912,12 @@ async function handleBaiModelMap(req, res) {
 function kkReadModelMap() {
     try {
         const raw = fs.readFileSync(KK_MODELMAP_FILE, 'utf8');
+        return JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+    } catch { return {}; }
+}
+function tqReadModelMap() {
+    try {
+        const raw = fs.readFileSync(TQ_MODELMAP_FILE, 'utf8');
         return JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
     } catch { return {}; }
 }
@@ -36883,6 +37854,7 @@ function keepaliveInstances() {
         [SK_KEEPALIVE_PORT]: { name: 'SeekAi', spawn: skKeepaliveSpawn },
         [TS_KEEPALIVE_PORT]: { name: 'TrueSOTA', spawn: tsKeepaliveSpawn },
         [KK_KEEPALIVE_PORT]: { name: 'KKtoken', spawn: kkKeepaliveSpawn },
+        [TQ_KEEPALIVE_PORT]: { name: 'TalosAPI', spawn: tqKeepaliveSpawn },
         [UC_KEEPALIVE_PORT]: { name: 'UncensoredLabs', spawn: ucKeepaliveSpawn },
         [XC_KEEPALIVE_PORT]: { name: 'Xingchi', spawn: xcKeepaliveSpawn },
         [XC_CONVERTER_PORT]: { name: 'Xingchi конвертер', spawn: xcConverterSpawn, statusPath: '/health' },
@@ -36915,6 +37887,10 @@ function keepaliveInstances() {
         // Свой `/status` движок и шлюз отдают по общему для keepalive пути, `statusPath` не нужен.
         [GEMINI_ENGINE_PORT]: { name: 'Gemini движок', spawn: () => geminiRoutes.spawnServer() },
         [GEMINI_KEEPALIVE_PORT]: { name: 'Gemini шлюз', spawn: geminiKeepaliveSpawn },
+        // GAZAI шим: OpenAI-фасад над сессионной кукой. Держит `/v1/images/generations`
+        // и ротацию пула по балансу. Без него вкладка регает аккаунты, но генерить не может.
+        // 🪤 statusPath — `/healthz`, а не общий keepalive-путь: шим не keepalive-процесс.
+        [gazaiRoutes.SHIM_PORT]: { name: 'GAZAI шим', spawn: () => gazaiRoutes.spawnShim(), statusPath: '/healthz' },
     };
 }
 
@@ -37091,7 +38067,7 @@ async function bootSweepStaleChildren() {
     // держит пул аккаунтов, тир и квоту, и вкладка обязана показывать их, даже когда Gemini не
     // выбран активным бэкендом. ШЛЮЗ (:20177) сюда НЕ входит — он поднимается активацией, как
     // шлюзы остальных неактивных провайдеров.
-    const keep = new Set([AR_KEEPALIVE_PORT, frontdoorPort(), active, GEMINI_ENGINE_PORT]);   // эти пересоздаём отдельно
+    const keep = new Set([AR_KEEPALIVE_PORT, frontdoorPort(), active, GEMINI_ENGINE_PORT, gazaiRoutes.SHIM_PORT]);   // эти пересоздаём отдельно
     const swept = [];
     if (active === A6_KEEPALIVE_PORT) keep.add(A6_CONVERTER_PORT);
     // FreeGG, как A6/Xingchi, активен только парой keepalive+Responses-конвертер.
@@ -38344,18 +39320,18 @@ const MONEY_GW = {
     // 🪤 У kktoken host — сам домен: панель и API на одном `kktoken.cc`. Эту же строку
     // keepalive-proxy ищет в GW_BY_HOST по Host апстрима, поэтому байт в байт.
     kk: { tag: 'kktoken',     label: 'KKtoken',     host: 'kktoken.cc',     keyFile: KK_ACTIVE_KEY_FILE, load: kkLoad, save: kkSave, balanceFn: kkBalance, applyFn: kkApplyBalance },
-    uc: { tag: 'uncensoredlabs',     label: 'UncensoredLabs',     host: 'uncensoredlabs.dev',     keyFile: UC_ACTIVE_KEY_FILE, load: ucLoad, save: ucSave, balanceFn: ucBalance, applyFn: ucApplyBalance },
+    tq: { tag: 'talos',     label: 'TalosAPI',     host: 'talosapi.com',     keyFile: TQ_ACTIVE_KEY_FILE, load: tqLoad, save: tqSave, balanceFn: tqBalance, applyFn: tqApplyBalance },
+    // 🪤 `minBal`: у площадки аккаунты по $0.10 — это норма её онбординга, а общая планка
+    // MONEY_MIN_BAL = $2.0 объявляла их непригодными («pool-dry» при пяти живых аккаунтах,
+    // живой случай 24.11). Настоящую планку здесь задаёт `need` из текста отказа (шлюз сам
+    // называет резерв под запрос), поэтому кеш-пол берём символический: решает need, а не $2.
+    uc: { tag: 'uncensoredlabs',     label: 'UncensoredLabs',     host: 'uncensoredlabs.dev',     keyFile: UC_ACTIVE_KEY_FILE, load: ucLoad, save: ucSave, balanceFn: ucBalance, applyFn: ucApplyBalance, minBal: 0.01 },
     xc: { tag: 'xingchi',     label: 'Xingchi',     host: 'api.xingchiapi.com',     keyFile: XC_ACTIVE_KEY_FILE, load: xcLoad, save: xcSave, balanceFn: xcBalance, applyFn: xcApplyBalance },
     fg: { tag: 'freegg',     label: 'FreeGG',     host: 'freegg.app',     keyFile: FG_ACTIVE_KEY_FILE, load: fgLoad, save: fgSave, balanceFn: fgBalance, applyFn: fgApplyBalance },
     ax: { tag: 'apinex',     label: 'APINEX',     host: 'api.apinex.bond',     keyFile: AX_ACTIVE_KEY_FILE, load: axLoad, save: axSave, balanceFn: axBalance, applyFn: axApplyBalance },
     kv: { tag: 'kvotum',     label: 'KVOTUM',     host: 'myapi.buzz',     keyFile: KV_ACTIVE_KEY_FILE, load: kvLoad, save: kvSave, balanceFn: kvBalance, applyFn: kvApplyBalance },
     tr: { tag: 'threerouter',     label: 'ThreeRouter',     host: 'api.threerouter.com',     keyFile: TR_ACTIVE_KEY_FILE, load: trLoad, save: trSave, balanceFn: trBalance, applyFn: trApplyBalance },
-    // 🎯 Premier: `quotaMode` вместо прежнего `noAuto` (25.10). Денег у площадки нет вовсе -
-    // Free-план тарифицируется дневной квотой сообщений, - и пока стоял `noAuto`, ротация не
-    // работала совсем: keepalive ловил `429 Сообщения на сегодня закончились`, просил
-    // подмену, а дашборд отвечал «денежная авторотация отключена», и отказ уезжал клиенту
-    // при шести живых аккаунтах в пуле. Теперь у Premier своя единица: остаток сообщений
-    // берётся из `quota.remaining`, планка 1 сообщение, живой чек - прежний `pmBalance`.
+    // Premier ротируется по дневной квоте, а не по предоплате в долларах.
     pm: { tag: 'premier',     label: 'Premier',     host: 'eide.pro',     keyFile: PM_ACTIVE_KEY_FILE, load: pmLoad, save: pmSave, balanceFn: pmBalance, applyFn: pmApplyBalance, quotaMode: true },
     vn: { tag: 'vani',     label: 'Vani',     host: 'api.vani.ai',     keyFile: VN_ACTIVE_KEY_FILE, load: vnLoad, save: vnSave, balanceFn: vnBalance, applyFn: vnApplyBalance },
     dc: { tag: 'dacall',     label: 'dacall.AI',     host: 'api-ru.dacall.ai',     keyFile: DC_ACTIVE_KEY_FILE, load: dcLoad, save: dcSave, balanceFn: dcBalance, applyFn: dcApplyBalance },
@@ -38481,7 +39457,7 @@ function moneyKeyUsable(p, key) {
     const validator = p === 'ak' ? akIsRealKey : p === 'rm' ? rmIsRealKey : isRealKey;
     return validator(key);
 }
-// ── Ёмкость аккаунта: доллары или сообщения (2026-10-25) ─────────────────────
+// ── Ёмкость аккаунта: доллары или доля дневной квоты ────────────────────────
 // У денежных шлюзов кандидата отбирает баланс, у Premier денег нет вовсе: Free-план
 // тарифицируется дневной квотой сообщений, и «кончилось» там выглядит как `429 Сообщения
 // на сегодня закончились`. Пока Premier стоял с `noAuto`, ротация у него не работала
@@ -38492,20 +39468,27 @@ function moneyKeyUsable(p, key) {
 function moneyLeft(s, p) {
     if (MONEY_GW[p] && MONEY_GW[p].quotaMode) {
         const q = s && s.quota;
-        return q && Number.isFinite(q.remaining) ? q.remaining : null;
+        if (!q || q.unlimited) return null;
+        if (q.unit === 'percent') return Number.isFinite(q.remainingPct) ? q.remainingPct : null;
+        if (q.unit === 'messages' && Number.isFinite(q.remaining)) return q.limit > 0 ? q.remaining / q.limit * 100 : 0;
+        return null;
     }
     return typeof (s && s.balance) === 'number' ? s.balance : null;
 }
-// Планка годности. У денежных - доллары: шлюз просит предоплату под запрос (`need`), и
-// аккаунт дешевле неё умрёт на первом же запросе. У Premier предоплаты нет, цена запроса -
-// одно сообщение, поэтому планка ровно 1.
+// У денежных шлюзов порог задаётся предоплатой. Для Premier нужен ненулевой остаток:
+// дробный процент не равен дробному сообщению.
 function moneyBar(p, need) {
-    return MONEY_GW[p] && MONEY_GW[p].quotaMode ? 1 : Math.max(moneyMinBal(p), Number(need) || 0);
+    return MONEY_GW[p] && MONEY_GW[p].quotaMode ? 0 : Math.max(moneyMinBal(p), Number(need) || 0);
 }
-// Подпись цифры для логов и журнала подмен: `$77.16` или `46 сообщений`.
+function moneyCanAfford(s, p, need) {
+    const left = moneyLeft(s, p);
+    if (left === null) return false;
+    return MONEY_GW[p]?.quotaMode ? left > 0 : left >= moneyBar(p, need);
+}
+// Подпись цифры для логов и журнала подмен: `$77.16` или `46%`.
 function moneyFmt(v, p) {
     if (v === null || v === undefined) return '—';
-    return MONEY_GW[p] && MONEY_GW[p].quotaMode ? `${v} сообщений` : `$${Number(v).toFixed(2)}`;
+    return MONEY_GW[p] && MONEY_GW[p].quotaMode ? `${+Number(v).toFixed(2)}%` : `$${Number(v).toFixed(2)}`;
 }
 function moneyUsable(s, p) {
     return !!s && moneyKeyUsable(p, s.api_key) && moneyLeft(s, p) !== null
@@ -38525,10 +39508,9 @@ function moneyUsable(s, p) {
 // человека. Кеш трёх самых вероятных кандидатов и так обновляется живым чеком; если после
 // этого не годится никто, честный ответ — `pool-dry`, чтобы владелец увидел «пополни».
 function moneyRank(list, need, p) {
-    const bar = moneyBar(p, need);
     // Сортировка по остатку: у денежных это «самый маленький достаточный», у Premier -
     // «кто вот-вот кончится, тот и тратится первым» (тот же смысл: жирные в резерве).
-    return list.filter(s => moneyLeft(s, p) >= bar).sort((a, b) => moneyLeft(a, p) - moneyLeft(b, p));
+    return list.filter(s => moneyCanAfford(s, p, need)).sort((a, b) => moneyLeft(a, p) - moneyLeft(b, p));
 }
 
 // Переключение активного аккаунта = ровно два действия, как в handleGoActivate:
@@ -38574,8 +39556,11 @@ async function moneyRotate(p, opts = {}) {
                 // «сколько осталось» в тексте ошибки он не называет. Значит остаток 0
                 // до следующего живого чека: без этого аккаунт вернулся бы в кандидаты
                 // со старой цифрой и ротация ходила бы по кругу.
-                if (from.quota) { from.quota = { ...from.quota, remaining: 0, used: from.quota.limit ?? from.quota.used }; }
-                else from.quota = null;
+                if (from.quota?.unit === 'percent' && !from.quota.unlimited) {
+                    from.quota = { ...from.quota, remainingPct: 0, usedPct: Math.max(100, from.quota.usedPct || 0) };
+                } else if (from.quota?.unit === 'messages') {
+                    from.quota = { ...from.quota, remaining: 0, used: from.quota.limit ?? from.quota.used };
+                } else from.quota = null;
             } else {
             const left = Number(opts.leftUsd);
             // 🔴 Не затираем СВЕЖИЙ ТОЧНЫЙ чек цифрой шлюза.
@@ -38601,10 +39586,22 @@ async function moneyRotate(p, opts = {}) {
             }
         }
         const need = Number(opts.needUsd) || 0;
-        const queue = moneyRank(sessions.filter(s => moneyUsable(s, p) && s.api_key !== cur && s.api_key !== opts.fromKey), need, p);
+        let candidates = sessions.filter(s => moneyUsable(s, p) && s.api_key !== cur && s.api_key !== opts.fromKey);
+        // Gemini на agentrouter.org живёт только в группах, отличных от `default`:
+        // у `default` канала нет вовсе (замер 05.12.2026, `503 分组 default`). Ротация
+        // на такой аккаунт гарантировала бы повторный отказ, поэтому при моделью
+        // Gemini выбираем только из аккаунтов с известной не-default группой.
+        // Неизвестная группа (контакт с площадкой ещё не проверялся) допустима:
+        // отсекаем ровно доказанно неподходящую.
+        if (/^gemini/i.test(String(opts.model || ''))) {
+            const outsideDefault = candidates.filter(s => s.group !== 'default');
+            if (outsideDefault.length) candidates = outsideDefault;
+            else logLine(`money auto ${p}: для Gemini в пуле нет аккаунта вне группы default — ротация бессмысленна`);
+        }
+        const queue = moneyRank(candidates, need, p);
         if (!queue.length) {
             gw.save(sessions);
-            logLine(`money auto ${p}: замены нет — в пуле ни одного живого аккаунта с ${gw.quotaMode ? 'остатком сообщений' : 'балансом'}`);
+            logLine(`money auto ${p}: замены нет — в пуле ни одного живого аккаунта с ${gw.quotaMode ? 'ненулевой квотой' : 'балансом'}`);
             return { ok: false, error: 'pool-dry' };
         }
         let probes = 0;
@@ -38634,8 +39631,8 @@ async function moneyRotate(p, opts = {}) {
                     gw.applyFn(cand, bal);
                 } catch (e) { logLine(`money auto ${p}: чек ${cand.email || cand.name} не прошёл (${e.message}) — беру по кешу`); }
                 const leftNow = moneyLeft(cand, p);
-                if (!moneyUsable(cand, p) || leftNow < moneyBar(p, need)) {
-                    logLine(`money auto ${p}: ${cand.email || cand.name} на самом деле ${moneyFmt(leftNow, p)}${need ? ` (нужно ${moneyFmt(moneyBar(p, need), p)})` : ''} — следующий`);
+                if (!moneyUsable(cand, p) || !moneyCanAfford(cand, p, need)) {
+                    logLine(`money auto ${p}: ${cand.email || cand.name} на самом деле ${moneyFmt(leftNow, p)}${need && !gw.quotaMode ? ` (нужно ${moneyFmt(moneyBar(p, need), p)})` : ''} — следующий`);
                     continue;
                 }
             }
@@ -38647,14 +39644,14 @@ async function moneyRotate(p, opts = {}) {
                 ts: Date.now(), reason: opts.reason || 'manual',
                 from: from ? (from.email || from.name || '') : '',
                 to: cand.email || cand.name || '', balance: moneyLeft(cand, p),
-                needUsd: need || null,
+                needUsd: gw.quotaMode ? null : (need || null),
             });
             st.recent = st.recent.slice(0, 20);
-            logLine(`money auto ${p}: ${opts.reason || 'manual'} → ${cand.email || cand.name} (${moneyFmt(moneyLeft(cand, p), p)}, ***${cand.api_key.slice(-6)})${need ? `, шлюз просил $${need.toFixed(2)}` : ''}`);
+            logLine(`money auto ${p}: ${opts.reason || 'manual'} → ${cand.email || cand.name} (${moneyFmt(moneyLeft(cand, p), p)}, ***${cand.api_key.slice(-6)})${need && !gw.quotaMode ? `, шлюз просил $${need.toFixed(2)}` : ''}`);
             return { ok: true, email: cand.email || cand.name, mask: '***' + cand.api_key.slice(-6), balance: moneyLeft(cand, p) };
         }
         gw.save(sessions);
-        logLine(`money auto ${p}: проверено ${probes} кандидатов, ни у кого нет ${moneyFmt(moneyBar(p, need), p)}`);
+        logLine(`money auto ${p}: проверено ${probes} кандидатов, ни у кого нет ${gw.quotaMode ? 'ненулевой квоты' : moneyFmt(moneyBar(p, need), p)}`);
         return { ok: false, error: 'pool-dry' };
     })();
     st.rotating = run;
@@ -38700,13 +39697,12 @@ function moneyAutoStatus(p) {
         // Без признака новый фронт в паре со старым бэкендом показывал бы «включено»
         // на шлюзе, где включено не было.
         shared: true,
-        // Единица пула: у Premier остаток считают в сообщениях, а не в долларах, и
-        // складывать их с деньгами нельзя. Фронт по этому полю выбирает подпись.
-        unit: quota ? 'messages' : 'usd',
+        // Проценты относятся к каждому аккаунту, их нельзя складывать в баланс пула.
+        unit: quota ? 'percent' : 'usd',
         lastSwitch: st.lastAt, switches: st.switches, rotating: !!st.rotating,
         active, minBal: moneyBar(p, 0),
-        poolReady: pool.filter(s => moneyLeft(s, p) >= moneyBar(p, 0)).length,
-        poolBalance: quota ? pool.reduce((a, s) => a + Math.max(0, moneyLeft(s, p)), 0) : round2(pool.reduce((a, s) => a + Math.max(0, moneyLeft(s, p)), 0)),
+        poolReady: pool.filter(s => moneyCanAfford(s, p, 0)).length,
+        poolBalance: quota ? null : round2(pool.reduce((a, s) => a + Math.max(0, moneyLeft(s, p)), 0)),
         recent: st.recent,
     };
 }
@@ -38726,6 +39722,7 @@ async function handleMoneyRotate(req, res, p) {
             fromKey: String(body.fromKey || '').trim() || null,
             needUsd: body.needUsd,
             leftUsd: body.leftUsd,
+            model: String(body.model || ''),
         });
         jsonRes(res, 200, r);
     } catch (e) { jsonRes(res, 500, { ok: false, error: e.message }); }
@@ -39130,6 +40127,10 @@ const apiGatewayProduction = createProductionApiGateway({
     opencodeJournalPath: process.env.API_GATEWAY_OPENCODE_JOURNAL || undefined,
     canWrite: a6Routes.canWrite,
     validatePublication: input => a6Gateway.validatePublication(input),
+    getModelAvailability: () => {
+        const premier = PM_MODEL_CATALOG.availability();
+        return id => id.startsWith('premier/') ? premier(id.slice('premier/'.length)) : undefined;
+    },
     candidateOptions: {
         providers: [],
         getLiveModels: routesCandidateLiveModels,
@@ -39178,6 +40179,9 @@ const server = http.createServer((req, res) => {
     // на чужие возвращает false — на это стоит проверка в tools/check-media.js.
     if (require('./lib/media-routes').handle(req, res)) return;
     if (require('./lib/a6api-routes').handle(req, res)) return;
+    // ── Вкладка GAZAI: пул сессий и генерация через локальный шим :20196 ──────
+    // Своего тракта у площадки нет (сессионная кука, не ключ), поэтому — модуль, как MEDIA.
+    if (require('./lib/gazai-routes').handle(req, res)) return;
 
     // ── Вкладка Google (пул аккаунтов): весь её HTTP живёт в модуле ───────────
     // У вкладок аккаунтов ручки разбросаны по этой лестнице и сравнивают `req.url`
@@ -40150,6 +41154,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/ar/set-github') return handleArSetGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/go/set-github') return handleGoSetGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/set-github') return handleKkSetGithub(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/tq/set-github') return handleTqSetGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/fg/set-github') return handleFgSetGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kv/set-github') return handleKvSetGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/pm/set-github') return handlePmSetGithub(req, res);
@@ -40177,6 +41182,14 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url === '/__switch/api/ar/checkin-status') return handleArCheckinStatus(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ar/checkin-all')    return handleArCheckinAll(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ar/checkin-cancel') return handleArCheckinCancel(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/xc/checkin-status')) return handleXcCheckinStatus(req, res);
+    if (req.method === 'GET'  && req.url === '/__switch/api/xc/checkin-events') return handleXcCheckinEvents(req, res);
+    if (req.method === 'GET'  && req.url === '/__switch/api/xc/checkin-config') return handleXcCheckinConfig(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/xc/checkin-claim') return handleXcCheckinClaim(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/xc/checkin-all') return handleXcCheckinAll(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/xc/checkin-cancel') return handleXcCheckinCancel(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/xc/checkin-config') return handleXcCheckinConfig(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/xc/checkin-mark') return handleXcCheckinMark(req, res);
 
     // История финансов для вкладки «Финансы»: расход и наливка по бакетам.
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/finance/history')) return handleFinanceHistory(req, res);
@@ -40216,6 +41229,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url === '/__switch/api/go/keepalive/state')  return keepaliveGo.state(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/go/keepalive/config') return keepaliveGo.config(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/kk/keepalive/state')  return keepaliveKk.state(req, res);
+    if (req.method === 'GET'  && req.url === '/__switch/api/tq/keepalive/state')  return keepaliveTq.state(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/uc/keepalive/state')  return keepaliveUc.state(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/xc/keepalive/state')  return keepaliveXc.state(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/fg/keepalive/state')  return keepaliveFg.state(req, res);
@@ -40236,6 +41250,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url === '/__switch/api/uk/keepalive/state')  return keepaliveUk.state(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/ap/keepalive/state')  return keepaliveAp.state(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/keepalive/config') return keepaliveKk.config(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/tq/keepalive/config') return keepaliveTq.config(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/keepalive/config') return keepaliveUc.config(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/xc/keepalive/config') return keepaliveXc.config(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/fg/keepalive/config') return keepaliveFg.config(req, res);
@@ -40274,6 +41289,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/tb/keepalive/latency')) return keepaliveTb.latency(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/go/keepalive/latency')) return keepaliveGo.latency(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/keepalive/latency')) return keepaliveKk.latency(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/tq/keepalive/latency')) return keepaliveTq.latency(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uc/keepalive/latency')) return keepaliveUc.latency(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/xc/keepalive/latency')) return keepaliveXc.latency(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/fg/keepalive/latency')) return keepaliveFg.latency(req, res);
@@ -40338,6 +41354,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/go/import')   return handleGoImport(req, res);
     // ── KKtoken (восьмая вкладка) — те же 22 роута, что у go ───────────────
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/sessions')) return handleKkSessions(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/tq/sessions')) return handleTqSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uc/sessions')) return handleUcSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/xc/sessions')) return handleXcSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/fg/sessions')) return handleFgSessions(req, res);
@@ -40357,6 +41374,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/bai/sessions')) return handleBaiSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uk/sessions')) return handleUkSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/ping'))     return handleKkPing(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/tq/ping'))     return handleTqPing(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uc/ping'))     return handleUcPing(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/xc/ping'))     return handleXcPing(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/fg/ping'))     return handleFgPing(req, res);
@@ -40376,6 +41394,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/bai/ping'))     return handleBaiPing(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uk/ping'))     return handleUkPing(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/balance'))  return handleKkBalance(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/tq/balance'))  return handleTqBalance(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uc/balance'))  return handleUcBalance(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/xc/balance'))  return handleXcBalance(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/fg/balance'))  return handleFgBalance(req, res);
@@ -40395,6 +41414,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/bai/balance'))  return handleBaiBalance(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uk/balance'))  return handleUkBalance(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/models'))   return handleKkModels(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/tq/models'))   return handleTqModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uc/models'))   return handleUcModels(req, res);
     if (['GET', 'POST'].includes(req.method) && req.url.split('?')[0] === '/__switch/api/xc/model-tests') return handleXcModelTests(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/xc/models'))   return handleXcModels(req, res);
@@ -40402,7 +41422,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/ax/models'))   return handleAxModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kv/models'))   return handleKvModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/tr/models'))   return handleTrModels(req, res);
-    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/pm/models'))   return handlePmModels(req, res);
+    if (req.method === 'GET'  && req.url.split('?')[0] === '/__switch/api/pm/models') return handlePmModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/vn/models'))   return handleVnModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/dc/models'))   return handleDcModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/cp/models'))   return handleCpModels(req, res);
@@ -40415,6 +41435,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/bai/models'))   return handleBaiModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uk/models'))   return handleUkModels(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/kk/active-model') return jsonRes(res, 200, { model: kkReadActiveModel() || null });
+    if (req.method === 'GET'  && req.url === '/__switch/api/tq/active-model') return jsonRes(res, 200, { model: tqReadActiveModel() || null });
     if (req.method === 'GET'  && req.url === '/__switch/api/uc/active-model') return jsonRes(res, 200, { model: ucReadActiveModel() || null });
     if (req.method === 'GET'  && req.url === '/__switch/api/xc/active-model') return jsonRes(res, 200, { model: xcReadActiveModel() || null });
     if (req.method === 'GET'  && req.url === '/__switch/api/fg/active-model') return jsonRes(res, 200, { model: fgReadActiveModel() || null });
@@ -40434,6 +41455,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url === '/__switch/api/bai/active-model') return jsonRes(res, 200, { model: baiReadActiveModel() || null });
     if (req.method === 'GET'  && req.url === '/__switch/api/uk/active-model') return jsonRes(res, 200, { model: ukReadActiveModel() || null });
     if (req.method === 'GET'  && req.url === '/__switch/api/kk/modelmap') return jsonRes(res, 200, { ok: true, modelMap: kkReadModelMap() });
+    if (req.method === 'GET'  && req.url === '/__switch/api/tq/modelmap') return jsonRes(res, 200, { ok: true, modelMap: tqReadModelMap() });
     if (req.method === 'GET'  && req.url === '/__switch/api/uc/modelmap') return jsonRes(res, 200, { ok: true, modelMap: ucReadModelMap() });
     if (req.method === 'GET'  && req.url === '/__switch/api/xc/modelmap') return jsonRes(res, 200, { ok: true, modelMap: xcReadModelMap() });
     if (req.method === 'GET'  && req.url === '/__switch/api/fg/modelmap') return jsonRes(res, 200, { ok: true, modelMap: fgReadModelMap() });
@@ -40454,6 +41476,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url === '/__switch/api/bai/modelmap') return jsonRes(res, 200, { ok: true, modelMap: baiReadModelMap() });
     if (req.method === 'GET'  && req.url === '/__switch/api/uk/modelmap') return jsonRes(res, 200, { ok: true, modelMap: ukReadModelMap() });
     if (req.method === 'POST' && req.url === '/__switch/api/kk/add')       return handleKkAdd(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/tq/add')       return handleTqAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/add')       return handleUcAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/xc/add')       return handleXcAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/fg/add')       return handleFgAdd(req, res);
@@ -40473,6 +41496,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/add')       return handleBaiAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/add')       return handleUkAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/key')       return handleKkSetKey(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/tq/key')       return handleTqSetKey(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/key')       return handleUcSetKey(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/xc/key')       return handleXcSetKey(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/fg/key')       return handleFgSetKey(req, res);
@@ -40493,6 +41517,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/key')       return handleBaiSetKey(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/key')       return handleUkSetKey(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/rename')    return handleKkRename(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/tq/rename')    return handleTqRename(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/rename')    return handleUcRename(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/xc/rename')    return handleXcRename(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/fg/rename')    return handleFgRename(req, res);
@@ -40512,6 +41537,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/rename')    return handleBaiRename(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/rename')    return handleUkRename(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/delete')    return handleKkDelete(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/tq/delete')    return handleTqDelete(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/delete')    return handleUcDelete(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/xc/delete')    return handleXcDelete(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/fg/delete')    return handleFgDelete(req, res);
@@ -40531,6 +41557,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/delete')    return handleBaiDelete(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/delete')    return handleUkDelete(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/activate')  return handleKkActivate(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/tq/activate')  return handleTqActivate(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/activate')  return handleUcActivate(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/xc/activate')  return handleXcActivate(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/fg/activate')  return handleFgActivate(req, res);
@@ -40550,6 +41577,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/activate')  return handleBaiActivate(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/activate')  return handleUkActivate(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/set-model') return handleKkSetModel(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/tq/set-model') return handleTqSetModel(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/set-model') return handleUcSetModel(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/xc/set-model') return handleXcSetModel(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/fg/set-model') return handleFgSetModel(req, res);
@@ -40569,6 +41597,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/set-model') return handleBaiSetModel(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/set-model') return handleUkSetModel(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/set-balance') return handleKkSetBalance(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/tq/set-balance') return handleTqSetBalance(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/set-balance') return handleUcSetBalance(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/xc/set-balance') return handleXcSetBalance(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/fg/set-balance') return handleFgSetBalance(req, res);
@@ -40588,6 +41617,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/set-balance') return handleBaiSetBalance(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/set-balance') return handleUkSetBalance(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/map-profiles') return handleKkMapProfiles(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/tq/map-profiles') return handleTqMapProfiles(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/fg/map-profiles') return handleFgMapProfiles(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kv/map-profiles') return handleKvMapProfiles(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/pm/map-profiles') return handlePmMapProfiles(req, res);
@@ -40597,6 +41627,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bd/map-profiles') return handleBdMapProfiles(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/nv/map-profiles') return handleNvMapProfiles(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/modelmap')  return handleKkModelMap(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/tq/modelmap')  return handleTqModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/modelmap')  return handleUcModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/xc/modelmap')  return handleXcModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/fg/modelmap')  return handleFgModelMap(req, res);
@@ -40608,6 +41639,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/dc/modelmap')  return handleDcModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/cp/modelmap')  return handleCpModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/session/open') return handleKkSessionOpen(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/tq/session/open') return handleTqSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/session/open') return handleUcSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/xc/session/open') return handleXcSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/fg/session/open') return handleFgSessionOpen(req, res);
@@ -40631,6 +41663,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/session/open') return handleBaiSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/session/open') return handleUkSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/share')    return handleKkShare(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/tq/share')    return handleTqShare(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/share')    return handleUcShare(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/xc/share')    return handleXcShare(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/fg/share')    return handleFgShare(req, res);
@@ -40650,6 +41683,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/share')    return handleBaiShare(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/share')    return handleUkShare(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/import')   return handleKkImport(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/tq/import')   return handleTqImport(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/import')   return handleUcImport(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/xc/import')   return handleXcImport(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/fg/import')   return handleFgImport(req, res);
@@ -40960,6 +41994,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/ar/add-github')       return handleArAddGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/go/add-github')       return handleGoAddGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/add-github')       return handleKkAddGithub(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/tq/add-github')       return handleTqAddGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/fg/add-github')       return handleFgAddGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kv/add-github')       return handleKvAddGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/pm/add-github')       return handlePmAddGithub(req, res);
@@ -41073,7 +42108,7 @@ if (req.method === 'POST' && req.url === '/__switch/api/custom/scan')           
     // в этой строке (nova - с 17.09). Добавлены обе; класс закрыт утверждением в
     // `tools/check-autorotate.js` §18, которое сверяет ВЕСЬ реестр, а не одну `od`.
     {
-        const m = /^\/__switch\/api\/(ar|go|tb|xp|jw|sk|ts|kk|uc|xc|fg|kv|tr|pm|vn|dc|cp|ab|fx|ls|nv|ap|hn|ak|rm|od|bd)\/(rotate|auto\/status|auto\/start|auto\/stop)$/.exec(req.url || '');
+        const m = /^\/__switch\/api\/(ar|go|tb|xp|jw|sk|ts|kk|tq|uc|xc|fg|kv|tr|pm|vn|dc|cp|ab|fx|ls|nv|ap|hn|ak|rm|od|bd)\/(rotate|auto\/status|auto\/start|auto\/stop)$/.exec(req.url || '');
         if (m) {
             const [, p, what] = m;
             if (what === 'rotate') {
@@ -41643,7 +42678,7 @@ if (req.method === 'POST' && req.url === '/__switch/api/custom/scan')           
             // вкладкой «Свои прокси»: её `proxies-tab.js` и `.css` попали в исключение не
             // сразу, и сделанное в них было не проверить перезагрузкой. Дописывая вкладку
             // с внешними файлами - дописывай сюда её префикс.
-            const FRESH_PREFIXES = ['models-tab', 'api-gateway-tab', 'proxies-tab', 'media-tab', 'google-tab', 'gemini-tab', 'a6api-tab'];
+            const FRESH_PREFIXES = ['models-tab', 'api-gateway-tab', 'model-publication', 'proxies-tab', 'media-tab', 'google-tab', 'gemini-tab', 'a6api-tab'];
             const name = parts[parts.length - 1];
             const fresh = FRESH_PREFIXES.some(p => name.startsWith(p));
             res.writeHead(200, {
@@ -41864,6 +42899,8 @@ server.listen(LISTEN_PORT, () => {
     console.log(`  edits ${SETTINGS_FILE}`);
     console.log(`  current target: ${currentTarget()}`);
     console.log(`  API Gateway OpenCode recovery: ${apiGatewayOpenCodeRecovery.recovered || 'none'}`);
+    // Catalog evidence is in-memory. Do not leave last run's missing labels after restart.
+    refreshPmPickerAvailability();
     console.log(`  backends: ${Object.keys(BACKENDS).join(', ')}`);
 
     // Громко про нативный модуль: без собранного better-sqlite3 куки профилей не
@@ -41966,6 +43003,12 @@ server.listen(LISTEN_PORT, () => {
             return bootRecreateActiveCustomProxy();
         }).then(r => {
             if (r) console.log(r.ok ? `  active custom converter recreated on :${r.port}` : `  active custom converter error: ${r.error || '?'}`);
+            // GAZAI шим пересоздаём на boot: он detached и переживает рестарт дашборда
+            // на СТАРОМ коде. Без force правки шима не применялись до ручного убийства порта.
+            return gazaiRoutes.spawnShim({ force: true });
+        }).then(r => {
+            if (r && !r.ok) console.log(`  GAZAI шим НЕ поднялся: ${r.error || '?'}`);
+            else if (r) console.log(`  GAZAI шим пересоздан на :${r.port}`);
         }).catch(e => console.log('  keepalive boot error:', e.message));
     }
     }

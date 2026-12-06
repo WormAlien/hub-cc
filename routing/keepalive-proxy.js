@@ -161,10 +161,14 @@ const rateBalance = createRateBalancePolicy({
 let poolKeyLogged = '';                       // чтобы «взял из пула» не сыпалось в лог каждый запрос
 // Свободный ключ того же пула для ОДНОГО субагентского запроса. Активный файл не трогаем.
 // Предпочитаем наибольший остаток, исключаем уже опробованные и мёртвые.
-function spareKeyFor(current, tried) {
+function spareKeyFor(current, tried, opts = {}) {
     if (!SESSIONS_FILE) return '';
+    const avoidGroup = opts.notGroup ? String(opts.notGroup) : '';
     const rows = activeKeyLib.poolAccounts(SESSIONS_FILE)
-        .filter(x => x && x.api_key && String(x.api_key).trim() && x.status !== 'dead');
+        .filter(x => x && x.api_key && String(x.api_key).trim() && x.status !== 'dead'
+            // Группа аккаунта в пуле появляется из /api/user/self (см. дашборд).
+            // Неизвестная группа не исключается: отсекаем только доказанно неподходящую.
+            && !(avoidGroup && x.group === avoidGroup));
     const keys = [...new Set(rows.map(x => String(x.api_key).trim()))]
         .filter(k => k !== current && !(tried && tried.has(k)));
     if (!keys.length) return '';
@@ -334,6 +338,17 @@ function tierTargetFor(model, routes) {
 function isGptLike(model) {
     return /gpt|o[0-9]|davinci|chatgpt/i.test(String(model || ''));
 }
+// Новый Gemini у AgentRouter живёт ТОЛЬКО на OpenAI chat-пути. Замер 05.12.2026, один
+// ключ, одна секунда: `/v1/chat/completions` → 200 «OK», `/v1/messages` и `/v1/responses`
+// → `503 当前分组 core 下对于模型 gemini-4-carbon 无可用渠道`. Поэтому gemini идёт тем же
+// конвертером :20132, что и gpt: конвертер сам решает chat vs responses.
+function isGeminiModel(model) {
+    return /^gemini/i.test(String(model || '').replace(/\s*\[[^\]]*\]\s*$/, '').trim());
+}
+// Кому нужен OpenAI-конвертер :20132 вместо нативного /v1/messages.
+function usesChatConverter(model) {
+    return isGptLike(model) || isGeminiModel(model);
+}
 
 // Граница клиентского имени и model id на проводе. Claude Code использует `[1m]`
 // как локальную метку окна и поэтому источник приходит с суффиксом. В GPT-цели
@@ -347,7 +362,7 @@ function isGptLike(model) {
 // настоящий вариант модели (1M-окно), а не клиентская метка.
 function upstreamModelFor(target, sourceModel) {
     const bareTarget = String(target || '').replace(/\s*\[[^\]]*\]\s*$/, '');
-    if (isGptLike(bareTarget)) return bareTarget;
+    if (isGptLike(bareTarget) || isGeminiModel(bareTarget)) return bareTarget;
     const ctxSuffix = /^claude[-_]/i.test(bareTarget) && /\[1m\]$/.test(String(sourceModel || '')) ? '[1m]' : '';
     return bareTarget + ctxSuffix;
 }
@@ -898,7 +913,7 @@ function selectExactTransport(model) {
   // custom-openai adapter for GPT models (Odyssey). This is protocol selection only: the
   // opaque model/body remain unchanged, and only an explicitly opted-in IPv4-loopback
   // adapter may win.
-  if (isGptLike(model) && GPT_PROXY_ENABLED) {
+  if (usesChatConverter(model) && GPT_PROXY_ENABLED) {
     const adapter = {
       requester: gptRequester,
       hostname: gptProxy.hostname,
@@ -1758,6 +1773,16 @@ function catalogHas(id) {
   if (catalogOff() || !catalog.ids) return null;
   return catalog.ids.has(String(id || ''));
 }
+// 🔴 Только СВЕЖИЙ и полный каталог имеет право объявить модель отсутствующей.
+// Живой случай 01.12.2026: agentrouter.org снял `gpt-6.2-astra` из каталога, а тир-карты
+// остались на мёртвых id. Клиент ждал отказ 2-30 с (а через конвертер и дольше), хотя
+// ответ был известен заранее. Каталог при этом ошибается в обе стороны - пустой `200`
+// и `401` без CC-заголовков уже видели, - поэтому устаревший или выключенный каталог
+// ничего не блокирует: пропускаем запрос и работаем как до этой проверки.
+function catalogSaysMissing(id) {
+  if (!id || catalogStale() || catalogHas(id) === null) return false;
+  return catalogHas(id) === false;
+}
 function refreshCatalog(force, cb) {
   const done = (ok) => { catalog.fetching = false; if (cb) cb(ok); };
   if (catalogOff()) { if (cb) cb(false); return; }
@@ -2044,7 +2069,18 @@ function isFastFail5xx(status, buf, elapsedMs) {
 // как «авторотация не работает»: пул из шести аккаунтов стоял нетронутым, хотя у четырёх квота
 // была живой (замер tools/probe-premier-reasoning.js --accounts). Отбор по смыслу сохранён:
 // обычный «too many requests» по-прежнему аккаунт не меняет.
-const OUT_OF_BALANCE_RE = /insufficient (?:account |user )?(?:balance|quota|credit)|exceeds your available credit|credit balance is empty|pre[- ]?consumed?\s+quota\s+failed|user\s+quota\s+is\s+not\s+enough|余额不足|额度不足|预扣费额度失败|额度已用完|欠费|(?:day|week|month)'?s allowance|need(?:s)? a paid plan|daily message limit|message limit reached|daily free limit(?:\s*\([^)]*\))?\s+is\s+used\s+up|сообщения\s+(?:на сегодня\s+)?закончились|недостаточно\s+средств/i;
+// 🪤 `insufficient available credit` — формулировка UncensoredLabs (24.11): «Insufficient
+// available credit for this request. Available credit: $0.014398906. This request needs
+// $0.016115400 reserved for input and up to 32000 output tokens». Прежний шаблон требовал
+// сразу `balance|quota|credit` после `insufficient `, слово `available` его рвало, и отказ
+// по деньгам уезжал клиенту как чужая ошибка запроса.
+// 🪤 `daily limit reached` / `дневной лимит исчерпан` — новая формулировка Premier (01.12.2026).
+// Кабинет перешёл со «сколько сообщений» на проценты, и вместе с счётчиком сменился ТЕКСТ
+// отказа: «Дневной лимит исчерпан (он общий с чатом)… / Daily limit reached; it resets at
+// 00:00 Moscow time». Ни одна прежняя метка его не ловила, rotateReason отвечал null,
+// 429 уезжал клиенту, и в пуле стояли аккаунты с 98-100% - снаружи «авторотация сломалась».
+// Ущерб ограничен: лимит НА МОДЕЛЬ (`quota exceeded for this model`) по-прежнему не ловится.
+const OUT_OF_BALANCE_RE = /insufficient (?:account |user |available )?(?:balance|quota|credit)|existing requests are holding enough credit|exceeds your available credit|credit balance is empty|credit balance is empty|pre[- ]?consumed?\s+quota\s+failed|user\s+quota\s+is\s+not\s+enough|余额不足|额度不足|预扣费额度失败|额度已用完|欠费|(?:day|week|month)'?s allowance|need(?:s)? a paid plan|daily message limit|daily\s+limit\s+reached|message limit reached|daily free limit(?:\s*\([^)]*\))?\s+is\s+used\s+up|сообщения\s+(?:на сегодня\s+)?закончились|дневной\s+лимит\s+исчерпан|недостаточно\s+средств/i;
 // Ключ отозван/забанен — деньги на нём не помогут, аккаунт надо пометить мёртвым.
 // `无效的令牌` = «недействительный токен», `令牌已过期` = «токен истёк».
 const DEAD_KEY_RE = /has been banned|account (?:is )?(?:banned|disabled|suspended)|无效的令牌|令牌已过期|令牌不存在|用户已被封禁|token has expired|invalid (?:api[ _-]?key|token|access token)/i;
@@ -2065,8 +2101,13 @@ function moneyNum(s, ...labels) {
   }
   return null;
 }
-function neededUsd(s) { return moneyNum(s, '需要预扣费额度', 'need\\s+quota'); }
-function leftUsd(s) { return moneyNum(s, '用户剩余额度', 'user\\s+quota'); }
+// 🪤 Площадка может называть те же две цифры своими словами, и метка обязана их знать:
+// UncensoredLabs на 402 пишет «This request needs $0.016115400 reserved for input and up to
+// 32000 output tokens … Available credit: $0.014398906». Без этих меток need/left оставались
+// null: планка кандидата падала до MONEY_MIN_BAL, а ушедший аккаунт не получал настоящий
+// остаток из текста отказа и возвращался в кандидаты со старой цифрой.
+function neededUsd(s) { return moneyNum(s, '需要预扣费额度', 'need\\s+quota', 'needs?\\s+\\$'); }
+function leftUsd(s) { return moneyNum(s, '用户剩余额度', 'user\\s+quota', 'available\\s+credit'); }
 // Причина ротации по ответу шлюза: 'out-of-balance' | 'dead' | null.
 // Статус проверяем, чтобы фраза из чужого контекста (эхо тела в 200) не считалась
 // отказом. 402 сюда добавлен на будущее: в HTTP это и есть Payment Required.
@@ -2101,6 +2142,7 @@ const GW_BY_HOST = {
   'seekai.cc': 'sk',
   'true-sota.com': 'ts',
   'kktoken.cc': 'kk',
+  'talosapi.com': 'tq',
   'uncensoredlabs.dev': 'uc',
   'api.xingchiapi.com': 'xc',
   'freegg.app': 'fg',
@@ -2131,12 +2173,33 @@ const GW_BY_HOST = {
   // реально ходит keepalive, иначе авторотация промолчит.
   'api.wisdomsatan.club': 'ws',
 };
+// 🪤 Таблица хостов не видит ЛОКАЛЬНЫХ апстримов: у шлюзов со своим конвертером
+// (uncensoredlabs, xingchi, freegg, kvotum, odyssey…) `upstream.hostname` — `127.0.0.1`,
+// записи о петле в GW_BY_HOST нет, и `ROTATE_ON` оставался false. Снаружи это выглядело
+// как «авторотация не работает»: пул аккаунтов стоял нетронутым, а клиент получал 402
+// (живой случай 24.11: 21×402 на uncensoredlabs при пяти аккаунтах по $0.10 в пуле).
+// Поэтому вторым источником стал `CUSTOM_PROVIDER_ID` — тот же самый идентификатор,
+// которым спавн уже называет шлюз для rate-balance и публикации. Он едет в env ЛЮБЫМ
+// путём спавна, а значит не разъезжается между дашбордом, keepalive-spawn.js и ps1.
+// `ROTATE_PROVIDER` остаётся перебивкой (тесты и смена домена у площадки).
+const CUSTOM_IDS_WITH_MONEY_GW = new Set([
+  'uncensoredlabs', 'xingchi', 'freegg', 'kvotum', 'odyssey', 'premier', 'vani', 'dacall',
+  'cleanapis', 'artbloom', 'fxqidian', 'lsapi', 'budsin', 'nova', 'threerouter', 'apinex',
+  'aipm', 'aikeysapi', 'hcnsec', 'getunikey', 'bai',
+]);
+const PROVIDER_KEY_BY_CUSTOM_ID = {
+  uncensoredlabs: 'uc', xingchi: 'xc', freegg: 'fg', kvotum: 'kv', odyssey: 'od',
+  premier: 'pm', vani: 'vn', dacall: 'dc', cleanapis: 'cp', artbloom: 'ab',
+  fxqidian: 'fx', lsapi: 'ls', budsin: 'bd', nova: 'nv', threerouter: 'tr',
+  apinex: 'ax', aipm: 'ap', aikeysapi: 'ak', hcnsec: 'hn', getunikey: 'uk', bai: 'bai',
+};
 const ROTATE_P = GW_BY_HOST[upstream.hostname] || '';
+const ROTATE_FROM_CUSTOM_ID = PROVIDER_KEY_BY_CUSTOM_ID[String(process.env.CUSTOM_PROVIDER_ID || '')] || '';
 // ROTATE_PROVIDER — только для тестов (routing/test-rotate.js прогоняет весь путь
 // против фейкового шлюза на 127.0.0.1, которого в таблице хостов нет) и как аварийный
 // ход, если шлюз сменит домен. Основной путь остаётся выводом из апстрима: env,
 // который надо помнить в трёх местах спавна, уже разъезжался.
-const ROTATE_PROVIDER = process.env.ROTATE_PROVIDER || ROTATE_P;
+const ROTATE_PROVIDER = process.env.ROTATE_PROVIDER || ROTATE_P || ROTATE_FROM_CUSTOM_ID;
 const DASH_URL = process.env.DASHBOARD_URL || `http://127.0.0.1:${process.env.SWITCHER_PORT || 8200}`;
 // Не наш шлюз (или AUTOROTATE=0) → фича спит, поведение прежнее.
 const ROTATE_ON = !PAID_SINGLE_KEY && process.env.AUTOROTATE !== '0' && !!ROTATE_PROVIDER;
@@ -2355,7 +2418,7 @@ function remapHaiku(method, reqPath, body, routes, overrideModel, final) {
     const finalTarget = upstreamModelFor(overrideModel, model);
     const newBody = Buffer.from(JSON.stringify(Object.assign({}, j, { model: finalTarget })), 'utf8');
     log(`${method} ${reqPath} ⛔ пул пуст: ${finalTarget} вместо ${model}`);
-    if (isGptLike(finalTarget) && GPT_PROXY_ENABLED) {
+    if (usesChatConverter(finalTarget) && GPT_PROXY_ENABLED) {
       return { body: newBody, requester: gptRequester, hostname: gptProxy.hostname, port: gptProxy.port || 80, base: gptBase, host: gptProxy.host };
     }
     // В том числе gpt-цель на ЧУЖОМ шлюзе (конвертер :20132 агентроутеровский): уводить
@@ -2390,6 +2453,16 @@ function remapHaiku(method, reqPath, body, routes, overrideModel, final) {
     log(`${method} ${reqPath} ${model} via ${HAIKU_GPT_PROXY}`);
     return { body, requester: gptRequester, hostname: gptProxy.hostname, port: gptProxy.port || 80, base: gptBase, host: gptProxy.host };
   }
+  // Gemini — только на chat-путь и независимо от HAIKU_REMAP (тот выключает лишь
+  // маппинг тиров). mm.gpt к gemini НЕ применяем: это переключатель GPT-запросов.
+  // Без своего конвертера (tabi/gorouter) отдаём как есть — чужой ключ туда не шлём.
+  if (isGeminiModel(model)) {
+    if (!GPT_PROXY_ENABLED) return null;
+    const bareGemini = model.replace(/\s*\[[^\]]*\]\s*$/, '');
+    const newBody = Buffer.from(JSON.stringify(Object.assign({}, j, { model: bareGemini })), 'utf8');
+    log(`${method} ${reqPath} gemini ${bareGemini} via ${HAIKU_GPT_PROXY}`);
+    return { body: newBody, requester: gptRequester, hostname: gptProxy.hostname, port: gptProxy.port || 80, base: gptBase, host: gptProxy.host };
+  }
   if (!HAIKU_REMAP) return null;
   // Суффикс контекстного окна вида `[1m]`, `[200k]` — у agentrouter таких моделей нет.
   const bare = model.replace(/\s*\[[^\]]*\]\s*$/, '');
@@ -2403,7 +2476,7 @@ function remapHaiku(method, reqPath, body, routes, overrideModel, final) {
   if (tm && tm.target && tm.target !== bare) {
     const target = tm.target;
     const finalTarget = upstreamModelFor(target, model);
-    if (isGptLike(target)) {
+    if (usesChatConverter(target)) {
       newBody = Buffer.from(JSON.stringify(Object.assign({}, j, { model: finalTarget })), 'utf8');
       // Конвертера нет (не агентроутеровский инстанс) — маппинг уважаем, но модель
       // отдаём своему же шлюзу, а не чужому конвертеру.
@@ -3059,22 +3132,21 @@ const server = http.createServer((req, res) => {
           if (status < 200 || status >= 300 || isCompressedBody(hdrs)) {
             // Падение конвертации (400 content-blocked, отказ схемы инструмента) приходит
             // МЕДЛЕННО: AgentRouter отвечает 400 через 16-58 с, а пре-коммит пробелов
-            // срабатывает на 15-й. Тело отказа при этом непустое и разбирается — раньше
-            // мы его выбрасывали и рвали соединение, клиент видел только «upstream failed»
-            // и причину найти было негде. Дописываем объект ошибки в тот же открытый JSON:
-            // пробелы перед значением легальны, клиент читает честный код и message.
+            // срабатывает на 15-й. Статус к этому моменту уже отправлен клиенту.
+            // 🪤 Дописать объект ошибки в открытый JSON нельзя: клиент читает тело ответа
+            // 200 как СООБЩЕНИЕ модели. Живой случай 30.11.2026: «body is JSON but not a
+            // Message», запрос не повторяется, а причина видна только в логе. Поэтому
+            // причина пишется сюда, а клиенту отдаётся обрыв — Claude Code читает его как
+            // сетевую ошибку и ретраит сам (контракт jsonHoldFail выше).
             let upstreamError = null;
             try {
               const parsed = JSON.parse(String(body || '').toString('utf8'));
               if (parsed && parsed.error) upstreamError = parsed;
-            } catch { /* тело не JSON — ниже обрыв, как раньше */ }
-            if (upstreamError && !isCompressedBody(hdrs)) {
-              stopTimer();
-              log(`${req.method} ${reqPath} отказ ${status} дописан в открытый JSON (${jsonDrips} капель): ${String(upstreamError.error.message || upstreamError.error.type || '').slice(0, 160)}`);
-              res.end(body);
-              return;
-            }
-            return jsonHoldFail(`апстрим ответил ${status}${isCompressedBody(hdrs) ? ' сжатым телом' : ''}`);
+            } catch { /* тело не JSON — в обрыв уходит только код статуса */ }
+            const detail = upstreamError
+              ? `: ${String(upstreamError.error.message || upstreamError.error.type || '').slice(0, 160)}`
+              : '';
+            return jsonHoldFail(`апстрим ответил ${status}${isCompressedBody(hdrs) ? ' сжатым телом' : ''}${detail}`);
           }
           stopTimer();
           log(`${req.method} ${reqPath} дописываю тело в открытый JSON (${jsonDrips} капель, ${body.length}Б)`);
@@ -3371,7 +3443,7 @@ const server = http.createServer((req, res) => {
     log(`${req.method} ${reqPath} ${status} «${reason}» на ${mask}`
       + `${need != null ? `, шлюз просит $${need}` : ''}${left != null ? `, осталось $${left}` : ''}`
       + ` — прошу дашборд подменить аккаунт`);
-    askRotate({ reason, fromKey: key || null, needUsd: need, leftUsd: left }).then((rot) => {
+    askRotate({ reason, fromKey: key || null, needUsd: need, leftUsd: left, model: clientModel || '' }).then((rot) => {
       rotating = false;
       if (finished || aborted) return;
       if (rot && rot.ok) {
@@ -3505,6 +3577,11 @@ const server = http.createServer((req, res) => {
         triedKeys.add(arKey);
         headers.authorization = `Bearer ${arKey}`;
         headers['x-api-key'] = arKey;
+        // Конвертер :20132 берёт ключ из ar-active-key.txt и заголовок игнорирует.
+        // Значит разовый ключ пула (фолбэк Gemini на аккаунт другой группы) до вендора
+        // не доехал бы. Передаём его отдельным заголовком, который конвертер читает
+        // ПЕРВЫМ; наверх он не уходит — конвертер собирает заголовки с нуля.
+        if (keyOverride && keyOverride === arKey) headers['x-ar-key'] = arKey;
       }
     }
     // Длину тела пересчитываем ВСЕГДА, а не только при ремапе. Тело меняет не один
@@ -3672,6 +3749,26 @@ const server = http.createServer((req, res) => {
             }
             log(`${req.method} ${reqPath} 429 у субагента, но свободных ключей пула нет - обычные повторы`);
           }
+          // Gemini: у группы `default` канала под модель нет вовсе (`503 … 无可用渠道`,
+          // замер 05.12.2026). Активный ключ мог быть выбран вручную на такой аккаунт —
+          // берём свободный ключ пула с другой группой ТОЛЬКО для этого запроса;
+          // активный файл не меняем (как и в ветке 429 выше).
+          if (status === 503 && keyFallbacks < MAX_KEY_FALLBACKS
+              && isGeminiModel(clientModel) && /无可用渠道/.test(buf.toString('utf8'))) {
+            const alt = spareKeyFor(sentKey, triedKeys, { notGroup: 'default' });
+            if (alt) {
+              keyFallbacks += 1;
+              bonusAttempts += 1;
+              keyOverride = alt;
+              triedKeys.add(alt);
+              stats.keyFallbacks += 1;
+              activeSet.delete(upReq);
+              log(`${req.method} ${reqPath} gemini: у группы активного ключа нет канала — беру ключ пула #${keyFallbacks} вне default и повторяю`);
+              setTimeout(() => { if (!finished && !aborted) makeUpstream('ключ пула gemini'); }, RETRY_DELAY_MS);
+              return;
+            }
+            log(`${req.method} ${reqPath} gemini: канала нет, а свободного ключа вне группы default в пуле не нашлось — отдаю 503`);
+          }
           if (reason) {
             // Ротация уже идёт (её начал параллельный мульти-дубль) — эта попытка
             // просто уходит: запрос доведёт та, что стартует после подмены.
@@ -3791,7 +3888,13 @@ const server = http.createServer((req, res) => {
       // умирала на `API Error: 402` (живой случай 15.09 04:52 МСК).
       // Тело читаем ЦЕЛИКОМ на каждом 402 — иначе китайская формулировка того же смысла
       // опять была бы невидимой: тела постоянных ошибок сейчас не логируются вовсе.
-      if (status === 402 && !exactMode) {
+      // 🪤 Exact-режим НЕ отменяет подмену АККАУНТА: контракт «exact» держит неизменными
+      // модель и тело запроса, а ключ в заголовке меняет наш же keepalive на каждой попытке
+      // (`activeKeyNow()` читается заново). Подмена аккаунта поэтому exact-контракт не рвёт —
+      // и без неё пул из пяти аккаунтов по $0.10 стоял нетронутым, а клиент получал 402
+      // (живой случай 24.11: 21×402 на uncensoredlabs при четырёх живых аккаунтах в пуле).
+      // Подмена МОДЕЛИ (pool fallback) остаётся запрещённой в exact — она меняет тело.
+      if (status === 402) {
         drain(() => {
           if (finished || aborted) return;
           const buf = Buffer.concat(chunks, size);
@@ -3841,6 +3944,14 @@ const server = http.createServer((req, res) => {
               log(`${req.method} ${reqPath} 402 и на фолбэке «${cfg.poolFallbackModel}» — отдаю ошибку клиенту`);
               forwardBuffered(buf, headers);
             }
+            return;
+          }
+          // Exact-маршрут обещает клиенту ровно ту модель, что он назвал: уход из пула
+          // подменой модели — изменение тела, поэтому здесь он запрещён. Подмена АККАУНТА
+          // выше уже отработала; если и она не помогла, честный ответ — ошибка клиенту.
+          if (exactMode) {
+            log(`${req.method} ${reqPath} 402 в exact-маршруте: подмены модели нет, отдаю ошибку клиенту`);
+            forwardBuffered(buf, headers);
             return;
           }
           const fb = cfg.poolFallbackModel ? poolFallbackFor(wasModel, true) : null;
@@ -3949,6 +4060,20 @@ const server = http.createServer((req, res) => {
       exactModel = modelInBody(rawBody0);
       exactBody = rawBody0;
       exactTransport = selectExactTransport(exactModel);
+      // Gemini: вендор на `stream:true` отдаёт `200` и один `data: [DONE]` без дельт
+      // (замер 05.12.2026). В exact-режиме тело фиксируется здесь и дальше не правится,
+      // поэтому перевод в не-стрим делаем тут же — SSE нарисуем сами в forward().
+      if (isGeminiModel(exactModel) && GPT_PROXY_ENABLED) {
+        try {
+          const ej = JSON.parse(exactBody.toString('utf8') || '{}');
+          if (ej.stream === true) {
+            ej.stream = false;
+            exactBody = Buffer.from(JSON.stringify(ej), 'utf8');
+            noStreamSynth = true;
+            log(`${req.method} ${reqPath} NOSTREAM: exact gemini -> без стрима, SSE рисуем сами`);
+          }
+        } catch (e) { /* не-JSON тело — переключать нечего */ }
+      }
       try { assertExactAttemptModel(exactBody, exactModel); }
       catch (error) {
         res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
@@ -4059,19 +4184,60 @@ const server = http.createServer((req, res) => {
       const sent = String(JSON.parse(reqBody.toString('utf8') || '{}').model || '');
       if (sent && !res.headersSent) res.setHeader('x-actual-model', sent);
     } catch (e) { /* не-JSON тело: реальную модель знать неоткуда, заголовка не будет */ }
+    // ── Модель, которую вендор убрал: отвечаем сразу ───────────────────────────
+    // Свежий каталог говорит, что модели нет → наверх не идём. Тело клиенту - только
+    // ФАКТ, без списка доступных моделей: перечисление приглашает поставить вслепую
+    // другую модель, а это подмена владельца, а не наша. 404 выбран потому, что
+    // Claude Code и Hermes его не ретраят: ошибка видна сразу, без ожидания.
+    if (!exactMode && req.method === 'POST' && /^\/v1\/messages(\?|$)/.test(reqPath)
+        && !isModelValidationProbe(req.method, reqPath, reqBody)) {
+      let wire = '';
+      try { wire = String(JSON.parse(reqBody.toString('utf8') || '{}').model || ''); } catch { /* не-JSON тело */ }
+      wire = wire.replace(/\s*\[[^\]]*\]\s*$/, '');   // `[1m]` - метка окна клиента, не модель
+      // Gemini: каталог у группы `default` модель не содержит ВООБЩЕ (замер 05.12.2026,
+      // с ключом default `/v1/models` отдаёт две модели из четырёх), поэтому здесь 404
+      // чаще значит «у этого аккаунта нет канала», а не «вендор снял модель». Если в
+      // пуле есть ключ другой группы — не отвечаем 404, а идём наверх: вендор ответит
+      // `503 … 无可用渠道`, и ветка ниже подставит ключ пула на этот запрос.
+      const geminiPoolAlt = isGeminiModel(wire) && GPT_PROXY_ENABLED
+        && !!spareKeyFor(activeKeyNow(), null, { notGroup: 'default' });
+      if (catalogSaysMissing(wire) && geminiPoolAlt) {
+        log(`${req.method} ${reqPath} gemini «${wire}» нет в каталоге активного ключа — пробую ключ пула другой группы`);
+      } else if (catalogSaysMissing(wire)) {
+        stats.catalogMissing = (stats.catalogMissing || 0) + 1;
+        log(`${req.method} ${reqPath} модели «${wire}» нет в каталоге ${upstream.host} - отвечаю 404 без запроса к шлюзу`);
+        refreshCatalog(true);   // следующий заход увидит свежий список, если модель вернули
+        const errBody = JSON.stringify({ type: 'error', error: { type: 'not_found_error',
+          message: `model ${wire} is not available - the provider removed it from its catalog` } });
+        res.writeHead(404, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(errBody) });
+        res.end(errBody);
+        return;
+      }
+      // Каталог протух — освежаем в фоне, но запрос не держим: старое поведение цело.
+      if (catalogStale()) refreshCatalog(false);
+    }
     streaming = wantsStream(req.method, reqPath, req.headers, reqBody);
     // Гейт NOSTREAM: клиент просит поток, а шлюз отдаёт по стриму пустоту. Просим у него
     // готовый JSON (не-стрим у justwoker работает), а SSE нарисуем сами в forward().
     // 🪤 Тело правим ПОСЛЕ wantsStream: иначе прокси решил бы, что клиент потока не просил,
     // и потерял бы и пре-коммит, и удержание, и защиту от пустого потока.
-    if (!exactMode && UPSTREAM_NOSTREAM && streaming && req.method === 'POST' && /^\/v1\/messages(\?|$)/.test(reqPath)) {
+    //
+    // Gemini (05.12.2026): вендор на `stream:true` отвечает `200`, ждёт 3-5 с и присылает
+    // ОДИН `data: [DONE]` без дельт — у обоих новых id и при любом теле. Не-стрим тот же
+    // запрос отдаёт нормально, поэтому для gemini включаем тот же NOSTREAM-синтез, не
+    // дожидаясь пустого потока от апстрима. Быстрая проверка `includes('gemini')` по
+    // буферу отсекает чужие запросы до JSON.parse.
+    const geminiStreamGate = !exactMode && GPT_PROXY_ENABLED && streaming && req.method === 'POST'
+      && /^\/v1\/messages(\?|$)/.test(reqPath) && reqBody.includes('gemini');
+    if ((!exactMode && UPSTREAM_NOSTREAM && streaming && req.method === 'POST' && /^\/v1\/messages(\?|$)/.test(reqPath))
+        || geminiStreamGate) {
       try {
         const j = JSON.parse(reqBody.toString('utf8') || '{}');
-        if (j.stream === true) {
+        if (j.stream === true && (UPSTREAM_NOSTREAM || isGeminiModel(j.model))) {
           j.stream = false;
           reqBody = Buffer.from(JSON.stringify(j), 'utf8');
           noStreamSynth = true;
-          log(`${req.method} ${reqPath} NOSTREAM: наверх без стрима, SSE рисуем сами`);
+          log(`${req.method} ${reqPath} NOSTREAM: наверх без стрима, SSE рисуем сами${isGeminiModel(j.model) ? ' (gemini: пустой поток вендора)' : ''}`);
         }
       } catch (e) { /* не-JSON тело — переключать нечего */ }
     }
@@ -4289,6 +4455,17 @@ if (process.argv[2] === 'selftest') {
   // ремап: не-маппленная модель (не haiku, не gpt, без суффикса) — passthrough (null)
   const o = Buffer.from(JSON.stringify({ model: 'custom-model-x' }));
   assert.strictEqual(remapHaiku('POST', '/v1/messages', o), null, 'не-маппленная модель без изменений');
+  // Gemini живёт у вендора только на OpenAI chat-пути (замер 05.12.2026), поэтому
+  // обязан уйти на конвертер, а не на нативный /v1/messages.
+  GPT_PROXY_ENABLED = true;
+  const gem = remapHaiku('POST', '/v1/messages', Buffer.from(JSON.stringify({ model: 'gemini-4-carbon[1m]', messages: [] })));
+  GPT_PROXY_ENABLED = haikuGate;
+  assert.ok(gem, 'gemini должен уходить на конвертер');
+  assert.strictEqual(gem.host, gptProxy.host, 'gemini -> конвертер, не agentrouter.org');
+  assert.strictEqual(parse(gem.body).model, 'gemini-4-carbon', 'gemini уезжает без метки окна');
+  assert.strictEqual(isGeminiModel('gemini-4-neon'), true, 'gemini-4-neon = gemini');
+  assert.strictEqual(isGeminiModel('claude-opus-5'), false, 'claude - не gemini');
+  assert.strictEqual(isGeminiModel('muse-gemini-x'), false, 'gemini не в начале имени - не переключаем');
   // ремап: не-JSON не трогаем (null)
   assert.strictEqual(remapHaiku('POST', '/v1/messages', Buffer.from('not json')), null, 'не-JSON без изменений');
   // ремап: не /v1/messages не трогаем
@@ -4671,6 +4848,18 @@ if (process.argv[2] === 'selftest') {
   catalog.ids = new Set(['gpt-5.6-sol']);
   assert.strictEqual(availableTarget('sonnet', 'claude-opus-4-8', 'claude-sonnet-5', { opus: '', sonnet: 'claude-opus-4-8', haiku: '' }), null,
     'нечем заменить внутри семейства — не подменяем вовсе');
+  // Свежий каталог объявляет модель отсутствующей; протухший, пустой и выключенный - нет.
+  catalog.ids = new Set(['gpt-6.2-sol']);
+  catalog.at = Date.now();
+  assert.strictEqual(catalogSaysMissing('gpt-6.2-astra'), true,
+    'свежий каталог без модели - основание ответить 404 сразу, не дожидаясь шлюза');
+  assert.strictEqual(catalogSaysMissing('gpt-6.2-sol'), false, 'модель из каталога не блокируется');
+  assert.strictEqual(catalogSaysMissing(''), false, 'пустое имя модели не повод отказывать');
+  catalog.at = Date.now() - cfg.catalogTtlMs - 1;
+  assert.strictEqual(catalogSaysMissing('gpt-6.2-astra'), false,
+    'протухший каталог ничего не блокирует - он уже врал');
+  catalog.ids = null; catalog.at = 0;
+  assert.strictEqual(catalogSaysMissing('gpt-6.2-astra'), false, 'без каталога не судим о моделях');
   catalog.ids = null; catalog.at = 0;   // не оставляем каталог селфтеста живому процессу
   // Выключатель: `catalogTtlMs: 0` возвращает поведение «строго по карте», как до 04.09.
   catalog.ids = new Set(['claude-opus-5']);
@@ -4879,8 +5068,16 @@ if (process.argv[2] === 'selftest') {
   // assertions in tools/check-pool-fallback.js no longer describe AgentRouter policy.
   assert.ok(evStore.EVENTS.includes('pooldrop'),
     'событие зарегистрировано в закрытом списке event-store — иначе ev.note молча ничего не пишет');
-  assert.ok(/if \(status === 402 && !exactMode\) \{/.test(holdSrc),
+  assert.ok(/if \(status === 402\) \{/.test(holdSrc),
     '402 перехватывается отдельной веткой (в shouldRetryStatus его нет и быть не должно)');
+  // 🪤 Exact-маршрут держит неизменными модель и тело, но НЕ аккаунт: ключ в заголовке
+  // меняет наш же keepalive. Пока ветка 402 была закрыта `!exactMode`, пул из пяти
+  // аккаунтов по $0.10 стоял нетронутым, а клиент получал 402 (живой случай 24.11).
+  // Подмена МОДЕЛИ в exact запрещена и проверяется отдельным утверждением ниже.
+  assert.ok(/if \(status === 402\) \{[\s\S]{0,4000}?const rotReason = ROTATE_ON \? rotateReason\(status, buf\) : null;/.test(holdSrc),
+    'ветка 402 достижима и в exact-маршруте: иначе авторотация аккаунта молча не работает');
+  assert.ok(/if \(exactMode\) \{[\s\S]{0,300}?подмены модели нет, отдаю ошибку клиенту/.test(holdSrc),
+    'уход из пула подменой модели в exact запрещён: он меняет тело запроса');
   assert.ok(/let poolDropTried = false;/.test(holdSrc),
     'уход из пула — ровно один раз за запрос: фолбэк, сам давший 402, отдаёт честную ошибку');
   assert.ok(/if \(poolDropTried\) \{[\s\S]{0,700}?forwardBuffered\(buf, headers\);[\s\S]{0,120}?return;/.test(holdSrc),

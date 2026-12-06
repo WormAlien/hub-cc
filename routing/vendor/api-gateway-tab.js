@@ -46,7 +46,8 @@
   function restoreCache() {
     const cached = readCache();
     if (!cached) return false;
-    S.data = cached.data;
+    S.data = { ...cached.data, models: cached.data.models.map(model => model.availability
+      ? { ...model, availability: 'unknown' } : model) };
     S.clients = cached.clients || null;
     S.sidecar = cached.sidecar || null;
     return true;
@@ -314,6 +315,7 @@
   function renderModel(model) {
     const disabled = !S.data.canWrite;
     const editing = S.editing.has(model.id);
+    const availability = window.MODEL_PUBLICATION?.catalogStatus?.(model.availability);
     const published = window.MODEL_PUBLICATION
       ? element('span', { dataset: { publicationSlot: model.id } })
       : input('published', '', 'checkbox', {
@@ -347,7 +349,8 @@
           element('span', { class: 'ag-model-id', text: model.id, title: model.id }),
         ]),
         element('div', { class: 'ag-model-summary' }, [
-          badge(healthLabel(model.health?.state), healthTone(model.health?.state), model.health?.reason || 'Нет данных о состоянии'),
+          availability ? badge(availability.label, model.availability === 'missing' ? 'warning' : 'unknown', availability.detail)
+            : badge(healthLabel(model.health?.state), healthTone(model.health?.state), model.health?.reason || 'Нет данных о состоянии'),
           element('span', { class: 'ag-limit', text: `${Number(model.contextTokens || 0).toLocaleString('ru-RU')} контекст` }),
           element('span', { class: 'ag-limit', text: `${Number(model.outputTokens || 0).toLocaleString('ru-RU')} ответ` }),
         ]),
@@ -376,7 +379,7 @@
   function sortedModels() {
     const visible = new Set(visibleProviders());
     return [...(S.data?.models || [])]
-      .filter(model => visible.has(model.provider))
+      .filter(model => visible.has(model.provider) && (model.published || S.candidatesOpen))
       .sort((a, b) => {
       if (Boolean(a.published) !== Boolean(b.published)) return a.published ? -1 : 1;
       return String(a.id).localeCompare(String(b.id), 'en');
@@ -729,10 +732,13 @@
     const data = event.detail;
     if (!S.data || !data?.manifest || !Array.isArray(data.models)) return;
     const published = new Map(data.models.filter(model => model.published).map(model => [model.id, model]));
-    const models = (S.data.models || []).map(model => {
+    const models = (S.data.models || []).flatMap(model => {
       const next = published.get(model.id);
-      published.delete(model.id);
-      return next || { ...model, published: false, publishedAt: null };
+      if (next) {
+        published.delete(model.id);
+        return S.candidatesOpen ? { ...model, ...next, catalog: model.catalog, passive: model.passive, probe: model.probe, health: model.health } : next;
+      }
+      return S.candidatesOpen && model.catalog?.present ? { ...model, published: false, publishedAt: null } : [];
     });
     S.data = { ...S.data, ...data, models: models.concat([...published.values()]) };
     writeCache(); setNavCount();

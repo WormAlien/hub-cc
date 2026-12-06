@@ -863,6 +863,90 @@ section('маршруты и обвязка · полнота спеки (уро
     }
 }
 
+// ── общий список моделей ──────────────────────────────────────────────────────
+// Урок 01.12.2026 (AgentRouter/astra): пока каждая вкладка держала свою копию
+// цикла по моделям, исчезнувшая из каталога модель пропадала вместе с тумблером
+// OFF - выключить её было нечем. Новая вкладка обязана рисовать список через
+// общий MODEL_PUBLICATION, иначе регресс вернётся в копии.
+section('общий список моделей · новые вкладки не приезжают копией');
+{
+    const dashboard = read(path.join(REPO, 'routing', 'proxy-dashboard.html')) || '';
+    const vendor = read(path.join(REPO, 'routing', 'vendor', 'model-publication.js')) || '';
+    check(/renderModelList/.test(vendor) && /modelRows/.test(vendor),
+        'model-publication.js экспортирует общий рендер списка моделей');
+    const renderers = [...dashboard.matchAll(/async function (render[A-Za-z]*Models)\(/g)].map((m) => m[1]);
+    check(renderers.length > 0, 'рендереры моделей найдены в дашборде');
+    const own = renderers.filter((name) => {
+        const start = dashboard.indexOf(`async function ${name}(`);
+        const slice = dashboard.slice(start, start + 4000);
+        return /innerHTML\s*=\s*list\.map\(/.test(slice) && !/MODEL_PUBLICATION/.test(slice);
+    });
+    check(own.length === 0,
+        `ни одна вкладка не держит свой цикл по моделям мимо MODEL_PUBLICATION${own.length ? ': ' + own.join(', ') : ''}`);
+    check(/model-publication\.js\?v=/.test(dashboard),
+        'ассет общего списка версионирован (иначе старый immutable-кеш возвращает старое поведение)');
+}
+
+// ── 11. граница региона и inline-JS дашборда ─────────────────────────────────
+// Урок 03.12.2026 (TalosAPI): `span: "lines:520"` устарел, регион обрывался на середине
+// `kkSaveModelMap`, копия садилась ВНУТРЬ чужого тела. Итог — `SyntaxError` и не парсящаяся
+// страница при «0 дефектов»: `node --check` гоняется только по `.js`, разметку сторожит
+// `checkHtmlStructure`, а JS внутри `.html` не проверял никто.
+section('граница региона и inline-JS дашборда');
+{
+    const tool = require(ADD_GATEWAY);
+    const need = ['checkInlineScripts', 'regionBalance', 'looksLikeJs', 'regionEndVerdict'];
+    const missing = need.filter((n) => typeof tool[n] !== 'function');
+    check(missing.length === 0, `инструмент отдаёт сторожа региона (${need.join(', ')})`
+        + (missing.length ? ` — нет: ${missing.join(', ')}` : ''));
+
+    if (!missing.length) {
+        // 1. Сломанный inline-скрипт обязан находиться, целый — нет.
+        const broken = '<html><body><script>\nfunction a(){}\nfunction b(){\n</script></body></html>';
+        const good = '<html><body><script src="/x.js"></script><script>\nconst a = 1;\n</script></body></html>';
+        check(tool.checkInlineScripts(broken).length > 0, 'сломанный inline-<script> пойман');
+        check(tool.checkInlineScripts(good).length === 0, 'целый inline-<script> не даёт дефекта');
+        check(tool.checkInlineScripts('<html></html>').length > 0,
+            'файл без inline-скриптов: проверка не притворяется, что всё ок');
+
+        // 2. Баланс скобок не обманывается ни строкой, ни регекспом.
+        check(tool.regionBalance("const s = '{';").sealed === true,
+            'фигурная скобка в строке не считается открывающей (она в литерале)');
+        check(tool.regionBalance("const r = a.replace(/\\//g, '_').replace(/\\(/g, 'x');").sealed,
+            'регексп с экранированным слэшем и скобкой не ломает баланс');
+
+        // 3. Регион, обрывающийся внутри чужой функции, — дефект с причиной.
+        const lines = [
+            'function kkPoolStats(sessions) {',
+            '  return 1;',
+            '}',
+            'async function kkSaveModelMap() {',
+            '  const mm = { opus: 1 };',
+            '  try {',
+            "    const res = await fetch('/x', {",
+            '      method: "POST",',
+            '    });',
+            '  } catch (e) {}',
+            '}',
+            'function ucPoolStats(sessions) {',
+            '  return 2;',
+            '}',
+        ];
+        const stale = tool.regionEndVerdict(lines, 0, 6);      // как в живом дефекте: 520 вместо 530
+        check(typeof stale === 'string' && /не запечатан/.test(stale), 'обрезанный регион назван причиной');
+        check(tool.regionEndVerdict(lines, 0, 10) === null, 'настоящая граница блока принимается');
+        check(tool.looksLikeJs(lines.join('\n')), 'блок функций распознан как JS');
+        check(!tool.looksLikeJs('<div data-tab-content="x">\n  <h1>Заголовок</h1>\n</div>'),
+            'разметка не принимается за JS (иначе скобки в атрибутах судились бы как код)');
+
+        // 4. Инвариант «эталон даёт ПОЛНО» после сторожа: ни одна точка kktoken не должна
+        //    попасть в дефекты из-за новой проверки.
+        const run = spawnSync(process.execPath, [ADD_GATEWAY, 'check', 'kktoken'], { encoding: 'utf8', cwd: REPO, maxBuffer: 64 * 1024 * 1024 });
+        check(run.status === 0 && /ПОЛНО/.test(run.stdout || ''),
+            'эталон kktoken проходит новый сторож региона без единого пропуска');
+    }
+}
+
 // ── итог ──────────────────────────────────────────────────────────────────────
 if (warns.length) console.log(`\n! замечаний без провала: ${warns.length} (в вердикт не идут)`);
 console.log(`\ncheck-add-gateway: ${total - fails.length}/${total}`);

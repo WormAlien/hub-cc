@@ -153,6 +153,11 @@ function askJson(port) {
       let raw = '';
       res.on('data', (c) => { raw += c; });
       res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, raw, ms: Date.now() - t0 }));
+      // 🪤 Обрыв ПОСЛЕ заголовков приходит не в `req.on('error')`: запрос уже отправлен,
+      // и Node рвёт ответ (`res.on('error')`/`aborted`). Без этих слушателей промис не
+      // разрешается никогда, и сцена 11 висит вместо «клиент получил обрыв».
+      res.on('error', reject);
+      res.on('aborted', () => reject(new Error('соединение оборвано')));
     });
     req.on('error', reject);
     req.end(body);
@@ -469,9 +474,10 @@ function ask(port, model) {
 
     // ── Сцена 11: медленный ОТКАЗ после пре-коммита ───────────────────────────────
     // AgentRouter отдаёт 400 (content-blocked, отказ схемы инструмента) через 16-58 с,
-    // то есть уже после того, как JSON открыт пробелами. Раньше тело отказа выбрасывалось
-    // и соединение рвалось: клиент видел «upstream failed» без причины. Теперь объект
-    // ошибки дописывается в тот же открытый JSON — клиент читает честный код и message.
+    // то есть уже после того, как JSON открыт пробелами. Статус сменить нельзя. Объект
+    // ошибки с кодом 200 клиент разбирает как СООБЩЕНИЕ модели: живой случай 30.11.2026 -
+    // «body is JSON but not a Message», и запрос не повторяется. Поэтому причина уходит
+    // в лог, а клиенту — обрыв: его Claude Code читает как сетевую ошибку и ретраит сам.
     {
       const [P, U] = [28361, 28362];
       const srv = http.createServer((req, res) => {
@@ -503,15 +509,12 @@ function ask(port, model) {
       open.push({ close: () => { try { srv.close(); } catch {} } }, kp.proc);
       await waitFor(() => /listening on http/.test(kp.log), 8000, 'старт keepalive (сцена 11)');
 
-      const r = await askJson(P);
+      let aborted = null;
+      try { await askJson(P); } catch (e) { aborted = e; }
       assert.ok(/пре-коммит JSON/.test(kp.log), 'JSON-удержание сработало');
-      assert.ok(/отказ 400 дописан в открытый JSON/.test(kp.log),
-        'тело отказа должно дописываться, а не теряться в обрыве');
-      assert.ok(r.raw.trimStart().startsWith('{'), 'тело — объект ошибки после капель-пробелов');
-      const parsed = JSON.parse(r.raw);
-      assert.strictEqual(parsed.error && parsed.error.type, 'invalid_request_error',
-        'клиент видит честный тип отказа, а не обрыв');
-      assert.match(String(parsed.error.message), /content-blocked/, 'причина сохранена');
+      assert.ok(aborted, 'клиент получил обрыв, а не 200 с объектом ошибки');
+      assert.ok(/отдать код ошибки нельзя/.test(kp.log), 'обрыв записан в лог с причиной');
+      assert.match(kp.log, /content-blocked/, 'причина от апстрима осталась в логе');
       checks += 4;
     }
 

@@ -210,7 +210,16 @@ function saveOwn(text, opts = {}) {
     // логином на одном host:port - это два разных выхода, но один id. Поэтому копим
     // ДОСЛОВНЫЕ строки: из `label` логин с паролем обратно не восстановить.
 
-    const doc = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8') || '{}');
+    // 🔴 Живой случай 30.11.2026: `routing/proxy-pool.json` лежит в .gitignore (внутри
+    // креды прокси), поэтому на чистой установке его нет вовсе. Вкладка рисовалась
+    // нормально (`state()` читает через existsSync), а первое же «добавить свои прокси»
+    // падало `ENOENT ... proxy-pool.json` - кнопка живая, сохранить нельзя. Первое
+    // сохранение обязано само создать конфиг, как это уже делает `setSource` в пуле.
+    let doc = {};
+    if (fs.existsSync(CONFIG_FILE)) {
+        doc = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8') || '{}');
+        if (!doc || typeof doc !== 'object' || Array.isArray(doc)) doc = {};
+    }
     const prev = Array.isArray(doc.ownList) ? doc.ownList : [];
     const prevCount = prev.length;
     // Замена - ровно прежнее поведение: список становится тем, что вставили. Импорт -

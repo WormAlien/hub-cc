@@ -216,6 +216,43 @@ test('field-only patch preserves an own __proto__ key without changing object pr
     assert.equal(patched.model, 'x');
 });
 
+test('Claude picker marks missing and unverified exact IDs without changing the command or manifest', () => {
+    const lib = load();
+    const missing = 'premier/vendor/exact-model';
+    const unknown = 'premier/other-model';
+    const manifest = { ...INITIAL_MANIFEST, models: { ...INITIAL_MANIFEST.models, [missing]: META, [unknown]: SECOND_META } };
+    const before = structuredClone(manifest);
+    const getAvailability = id => id === missing ? 'missing' : id === unknown ? 'unknown' : undefined;
+    const label = (id, resolve) => lib.buildModelPicker(manifest, resolve).options.find(option => option.model === id).label;
+    assert.equal(label(missing + '[1m]', getAvailability), META.displayName + ' · Сейчас недоступна');
+    assert.equal(label(unknown, getAvailability), SECOND_META.displayName + ' · Доступность не проверена');
+    assert.equal(label(missing + '[1m]', () => 'listed'), META.displayName);
+    assert.deepEqual(manifest, before);
+});
+
+test('catalog refresh updates only existing managed picker without a manifest revision or a settings write on no-op', () => {
+    const lib = load();
+    const f = fixture('availability');
+    const id = 'agentrouter/gpt-5.6-sol';
+    const before = fs.readFileSync(f.manifestPath);
+    const settings = settingsValue();
+    settings.modelPicker = lib.buildModelPicker(INITIAL_MANIFEST);
+    fs.writeFileSync(f.settingsPath, encodeSettings(settings));
+    const catalog = availability => exact => exact === id ? availability : undefined;
+    lib.refreshClaudePicker({ ...f, getModelAvailability: catalog('missing') });
+    const marked = parseJsonBytes(fs.readFileSync(f.settingsPath));
+    assert.equal(marked.modelPicker.options[0].label, META.displayName + ' · Сейчас недоступна');
+    assert.deepEqual({ ...marked, modelPicker: settings.modelPicker }, settings);
+    assert.deepEqual(fs.readFileSync(f.manifestPath), before);
+    const stamp = fs.statSync(f.settingsPath).mtimeMs;
+    assert.deepEqual(lib.refreshClaudePicker({ ...f, getModelAvailability: catalog('missing') }), { changed: false });
+    assert.equal(fs.statSync(f.settingsPath).mtimeMs, stamp);
+    lib.refreshClaudePicker({ ...f, getModelAvailability: catalog('listed') });
+    assert.deepEqual(fs.readFileSync(f.settingsPath), encodeSettings(settings));
+    assert.deepEqual(fs.readFileSync(f.manifestPath), before);
+    assert.deepEqual(transientFiles(f.dir), []);
+});
+
 test('successful save increments once and preserves every unrelated settings value', () => {
     const lib = load();
     const f = fixture('success');

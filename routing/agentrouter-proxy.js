@@ -82,6 +82,12 @@ function applyModelMap(model) {
 }
 
 function resolveKey(req) {
+    // Разовый ключ от keepalive — первым. Файл описывает АКТИВНЫЙ аккаунт, а этот
+    // заголовок — выбор на один запрос: так работает фолбэк Gemini с аккаунта группы
+    // `default` (у неё нет канала) на аккаунт, у которого он есть (05.12.2026).
+    // Заголовок ставит ТОЛЬКО keepalive :20133 при keyOverride; наверх он не уходит.
+    const oneShot = String(req.headers['x-ar-key'] || '').trim();
+    if (oneShot.startsWith('sk-')) return oneShot;
     // Файл первичен: активный ключ из ar-active-key.txt на каждый запрос (смена на лету).
     try {
         const active = fs.readFileSync(ACTIVE_KEY_FILE, 'utf8').trim();
@@ -129,6 +135,17 @@ function upstreamRequest(pathSuffix, apiKey, body, onResponse, onError) {
 function isGptModel(model) {
     const m = String(model || '').toLowerCase();
     return /(^|[-_.\/])?(gpt|o[0-9]|davinci|chatgpt)/.test(m) || m.includes('gpt');
+}
+
+// Gemini-линейка AgentRouter живёт только на OpenAI chat-пути: тот же ключ и модель
+// на /v1/messages и /v1/responses дают `503 无可用渠道`, на /v1/chat/completions - 200
+// (замер 05.12.2026). Значит gemini идёт той же конвертацией, что и gpt, а не
+// passthrough-ом. Суффикс окна `[1m]` снимает convertClaudeToOpenAI (stripWindow).
+function isGeminiModel(model) {
+    return /^gemini/i.test(String(model || '').replace(/\s*\[[^\]]*\]\s*$/, '').trim());
+}
+function usesOpenAiChat(model) {
+    return isGptModel(model) || isGeminiModel(model);
 }
 
 // Pass-through: claude-модели и всё не-GPT — шлём тело как есть в /v1/messages.
@@ -954,6 +971,14 @@ const CONTENT_FILTER_REFUSAL_TEXT = "I'm sorry, but I cannot assist with that re
 // reduce the measured all-filtered chance to about 1%. Only usage 0/0 terminals use it.
 const RESPONSES_CONTENT_FILTER_ATTEMPTS = 12;
 
+// 🪤 Живой случай 30.11.2026 (macOS у второго пользователя): вендор отдавал `200` и
+// закрывал SSE, не прислав ни одного содержательного события. 11 ответов 502 из 13
+// запросов за три минуты, при этом соседние запросы того же вида проходили. `empty_stream`
+// дешёвый (контента и usage нет), а до commit() клиенту не ушло ни байта, поэтому один
+// повтор безопасен и не дублирует ответ. Только пустой поток: rate-limit и прочие отказы
+// по-прежнему уходят клиенту честно, он ретраит сам.
+const RESPONSES_EMPTY_STREAM_ATTEMPTS = 2;
+
 // Текст отказа из события `response.failed`/`error`. Формы различаются: у `error` полезное
 // лежит в `.error`, у `response.failed` — в `.response.error`. Читаем обе, не угадывая.
 // 🪤 Третья форма, найденная живьём 23.10 на `gpt-6.1-sol`: у события `error`
@@ -1029,18 +1054,25 @@ function handleResponsesStreaming(clientRes, claudeReq, makeRequest, blockedBody
                     claudeError(clientRes, 429, info.message, 'rate_limit_error');
                 },
                 onHardFail: (info) => {
-                    finished = true;
                     // 🪤 Уход клиента — НЕ отказ апстрима. Раньше оба случая сходились в
                     // empty_stream, и в журнале появлялся «502 upstream вернул поток без
                     // содержимого» там, где на самом деле клиент закрыл соединение
                     // (живой случай 22.11: [frontdoor] клиент ушёл → ECONNRESET →
                     // [ar] empty_stream - отдаю 502). Клиенту писать уже некуда, а
-                    // ложный 502 уводил разбор в чужую сторону.
+                    // ложный 502 уводил разбор в чужую сторону. Повторять нечего.
                     if (info.code === 'client_gone') {
                         stats.clientGone = (stats.clientGone || 0) + 1;
                         logLine('responses: клиент ушёл до контента - не считаю отказом апстрима');
                         return;
                     }
+                    // Пустой поток до commit(): клиенту не ушло ни байта, повтор не
+                    // дублирует ответ (живой случай 30.11.2026, см. константу выше).
+                    if (info.code === 'empty_stream' && attempt < RESPONSES_EMPTY_STREAM_ATTEMPTS) {
+                        stats.emptyStreamRetries = (stats.emptyStreamRetries || 0) + 1;
+                        logLine(`responses: пустой поток апстрима, повтор ${attempt + 1}/${RESPONSES_EMPTY_STREAM_ATTEMPTS}`);
+                        return run();
+                    }
+                    finished = true;
                     logLine(`responses: отказ до контента (${info.code}) - отдаю 502`);
                     claudeError(clientRes, 502, info.message, 'api_error');
                 },
@@ -1385,7 +1417,7 @@ function createResponsesEmitter(clientRes, claudeReq, { onCommit, onContentFilte
 
 // ══════════════════════ HANDLERS ══════════════════════
 
-const stats = { requests: 0, streamed: 0, errors: 0, sanitized: 0, blocked: 0, contentFilterRetries: 0, contentFilterExhausted: 0, clientGone: 0, lastBlockedDump: '', lastModel: '', started: new Date().toISOString() };
+const stats = { requests: 0, streamed: 0, errors: 0, sanitized: 0, blocked: 0, contentFilterRetries: 0, contentFilterExhausted: 0, emptyStreamRetries: 0, clientGone: 0, lastBlockedDump: '', lastModel: '', started: new Date().toISOString() };
 
 function claudeError(res, code, message, errType) {
     stats.errors++;
@@ -1418,7 +1450,7 @@ function handleMessages(req, res, body) {
     claudeReq.model = applyModelMap(claudeReq.model);
 
     // claude-* и прочее не-GPT → pass-through в agentrouter /v1/messages (работает как есть)
-    if (!isGptModel(claudeReq.model)) {
+    if (!usesOpenAiChat(claudeReq.model)) {
         stats.requests++;
         stats.lastModel = `${claudeReq.model} → passthrough`;
         logLine(`/v1/messages ${claudeReq.model} → passthrough stream=${!!claudeReq.stream}`);
@@ -1908,6 +1940,11 @@ if (process.argv[2] === 'selftest') {
     assert.strictEqual(isGptModel('gpt-5.6-sol'), true, 'gpt-5.6-sol = gpt');
     assert.strictEqual(isGptModel('claude-opus-5'), false, 'claude-opus-5 = passthrough');
     assert.strictEqual(isGptModel('claude-opus-4-8'), false, 'claude-opus-4-8 = passthrough');
+    // Gemini: у вендора нет Anthropic-канала, только chat (замер 05.12.2026).
+    assert.strictEqual(usesOpenAiChat('gemini-4-carbon'), true, 'gemini-4-carbon = chat-путь');
+    assert.strictEqual(usesOpenAiChat('gemini-4-neon[1m]'), true, 'gemini с меткой окна = chat-путь');
+    assert.strictEqual(usesOpenAiChat('claude-opus-5'), false, 'claude по-прежнему passthrough');
+    assert.strictEqual(usesOpenAiChat('deepseek-v4.1-flash'), false, 'deepseek - не chat-конвертер');
 
     // Мультимодальная ветка: текст РЯДОМ С КАРТИНКОЙ уходит в parts сырым, минуя
     // cyrEncode — именно она обошла бы санитайзер, если бы он стоял на call-site'ах.

@@ -6,6 +6,92 @@
   const validId = id => typeof id === 'string' && id.trim() === id && !/\s|[\x00-\x1f\x7f]/u.test(id)
     && id.indexOf('/') > 0 && id.indexOf('/') < id.length - 1;
   const current = id => !!S.data?.models?.some(model => model.id === id && model.published);
+  const publishedFor = provider => (S.data?.models || []).filter(model => model.published && model.provider === provider);
+  const catalogStatus = status => status === 'missing'
+    ? { label: 'Сейчас недоступна', detail: 'Нет в свежем каталоге' }
+    : status === 'unknown' ? { label: 'Доступность не проверена', detail: 'Нет подтверждения из свежего каталога' } : null;
+  // Свой escape: файл грузится раньше вкладок и не должен зависеть от window.esc.
+  const escHtml = value => String(value ?? '').replace(/[&<>"']/g, ch => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+
+  // Один список моделей на все вкладки. Раньше каждый провайдер держал свою копию
+  // этого цикла, поэтому исчезнувшая из каталога модель пропадала вместе с тумблером
+  // OFF, и выключить её было нечем (AgentRouter/astra, 01.12). Теперь сюда приходит
+  // живой каталог, helper сам добавляет опубликованные ID, которых в каталоге нет.
+  // catalog: { ids: Set|null, complete: bool } - null означает "каталог не получен";
+  // без свежего полного каталога статус только unknown, missing не выдумывается.
+  const normalizeCatalog = catalog => {
+    if (!catalog) return { ids: null, complete: false };
+    const ids = catalog.ids instanceof Set ? catalog.ids
+      : Array.isArray(catalog.models) ? new Set(catalog.models.map(row => row?.id).filter(Boolean))
+      : Array.isArray(catalog.ids) ? new Set(catalog.ids) : null;
+    return { ids, complete: catalog.complete === true && ids !== null };
+  };
+
+  // Возвращает строки для рендера: живые модели в порядке каталога, затем пропавшие
+  // опубликованные. missing ставится только при свежем полном каталоге.
+  // published: явный список опубликованных строк. Без него берём живой снимок
+  // Gateway. Явный список нужен и вызывающему, у которого строки уже есть, и
+  // регрессу, который не должен зависеть от сетевого чтения.
+  function modelRows({ provider, models = [], catalog, rowOf, published } = {}) {
+    const { ids, complete } = normalizeCatalog(catalog);
+    const shape = row => (typeof rowOf === 'function' ? rowOf(row) || {} : {});
+    const list = (Array.isArray(models) ? models : []).filter(row => row && row.id);
+    const rows = list.map(row => ({ ...shape(row), id: row.id, source: row, availability: 'listed' }));
+    const seen = new Set(rows.map(row => row.id));
+    const known = Array.isArray(published) ? published : publishedFor(provider);
+    for (const model of known) {
+      if (seen.has(model.model)) continue;
+      rows.push({ ...shape(model), id: model.model, source: model, model,
+        availability: complete && ids && !ids.has(model.model) ? 'missing' : 'unknown' });
+    }
+    return { rows, complete, catalogIds: ids };
+  }
+
+  // Бейдж статуса: пусто для живой модели, иначе причина.
+  function modelBadge(availability) {
+    const status = catalogStatus(availability);
+    if (!status) return '';
+    return `<span class="mp-catalog-badge" data-availability="${availability}" title="${escHtml(status.detail)}">${status.label}</span>`;
+  }
+
+  // Обёртка одного чипа: ставит бейдж и гасит выбор у недоступной модели.
+  // Отдельная функция, потому что вкладка может строить список своим циклом
+  // (свои бейджи FREE/PAID, проба живости, кнопка теста) и всё равно обязана
+  // получить метку. Без неё xingchi/apinex/fxqidian/... показывали пропавшую
+  // модель как живую (02.12).
+  function decorateChip(chip, availability) {
+    if (typeof chip !== 'string' || !chip) return '';
+    const badge = modelBadge(availability);
+    if (availability === 'listed' || !badge) return chip;
+    const disabled = chip.replace(/<button\b([^>]*?)onclick=/g, '<button$1disabled onclick=');
+    // Бейдж ставим ВНУТРЬ .mp-choice, перед его закрывающим </span>: как у
+    // uncensoredlabs. Снаружи .mp-choice он становится отдельным flex-элементом
+    // чипа, ломает перенос на узкой ширине и съезжает с базовой линии.
+    // Якорь - слот публикации: он есть в разметке всегда (modelPublicationChip),
+    // а кнопки выбора может не быть вовсе (платная apinex гасится своим правилом).
+    const slotAt = disabled.indexOf('<span data-publication-slot');
+    const closeAt = slotAt > 0 ? disabled.lastIndexOf('</span>', slotAt) : -1;
+    if (closeAt > 0) return disabled.slice(0, closeAt) + badge + disabled.slice(closeAt);
+    return disabled.replace('<span data-publication-slot', `${badge}<span data-publication-slot`);
+  }
+
+  // Общий рендер: chipOf(id, row) возвращает разметку выбранной модели.
+  // Для missing кнопка выбора гасится, OFF и копирование остаются.
+  function renderModelList({ provider, container, models, catalog, active, chipOf, rowOf, empty, published } = {}) {
+    const host = typeof container === 'string'
+      ? (document.getElementById(container.replace(/^#/, '')) || document.querySelector(container))
+      : container;
+    if (!host) return null;
+    const { rows, complete, catalogIds } = modelRows({ provider, models, catalog, rowOf, published });
+    host.innerHTML = rows.map(row => {
+      if (typeof chipOf !== 'function') return '';
+      const chip = chipOf(row.id, row, { listed: row.availability === 'listed', active: row.id === active });
+      return decorateChip(chip, row.availability);
+    }).join('') || (typeof empty === 'string' ? empty : (complete ? 'Каталог пуст' : 'Доступность не проверена'));
+    return { count: rows.length, complete, catalogIds };
+  }
+
   const known = id => Array.isArray(S.data?.providers) && S.data.providers.includes(id.slice(0, id.indexOf('/')));
   const slots = () => [...document.querySelectorAll('[data-publication-slot]')];
   const blocked = (id, source) => source ? source.dataset.publicationBlocked || '' :
@@ -174,7 +260,7 @@
 
   function enhance() {
     const hosts = slots();
-    if (!hosts.length) return;
+    if (!hosts.length && !document.querySelector('[data-tab-content="premier"].active')) return;
     paint(); refresh();
   }
 
@@ -187,7 +273,8 @@
     queueMicrotask(() => { queued = false; enhance(); });
   });
   observer.observe(document.body, { childList: true, subtree: true });
-  window.MODEL_PUBLICATION = Object.freeze({ refresh, enhance, change, retrySync });
+  window.MODEL_PUBLICATION = Object.freeze({ refresh, enhance, change, retrySync, publishedFor, catalogStatus,
+    modelRows, modelBadge, decorateChip, renderModelList });
   if (typeof window.showTab === 'function') {
     const show = window.showTab;
     window.showTab = function (...args) {

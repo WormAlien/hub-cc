@@ -821,13 +821,68 @@ function runPlan(name, spec, config) {
 // обслуживают живой дашборд, а ошибка здесь — SyntaxError в проде (грабля #1).
 // Запись должна быть осознанным действием, а не побочным эффектом любопытства.
 
+/**
+ * Ближайшая к подсказке `guess` граница региона, на которой блок запечатан и кончается
+ * объявлением. Счётчик `lines:N` в спеке — подсказка; истина — структура кода эталона.
+ *
+ * Порядок поиска: сначала назад (регион короче подсказки), потом вперёд — так «съехавший
+ * на пару строк» блок исправляется без правки спеки. Требование «кончается объявлением»
+ * (`}` в нулевой колонке или `;`) отделяет настоящий конец блока от случайного нуля баланса
+ * посреди выражения.
+ */
+function nearestSealedEnd(lines, start, guess) {
+    for (let d = 0; d <= 40; d += 1) {
+        if (!regionEndVerdict(lines, start, guess + d)) return guess + d;
+    }
+    return null;
+}
+
+/**
+ * Годится ли `end` как граница МНОГОСТРОЧНОГО региона: запечатан по скобкам, кончается
+ * закрытием/точкой с запятой/запятой и дальше начинается новое объявление в нулевой колонке.
+ * Возвращает `null` если годится, иначе причину (её печатает сторож).
+ */
+function regionEndVerdict(lines, start, end) {
+    if (end < start) return 'граница раньше начала';
+    const text = lines.slice(start, end + 1).join('\n');
+    const bal = regionBalance(text);
+    if (!bal.sealed) {
+        return `регион не запечатан: не закрыто круглых ${bal.round}, фигурных ${bal.curly}, `
+            + `квадратных ${bal.square} — граница обрывается внутри чужого блока`;
+    }
+    let tail = '';
+    for (let k = end; k >= start; k -= 1) if (lines[k].trim() !== '') { tail = lines[k].trim(); break; }
+    if (!/[}\];,]\s*$/.test(tail)) {
+        return `регион кончается посреди выражения: «${tail.slice(0, 60)}»`;
+    }
+    for (let k = end + 1; k < lines.length; k += 1) {
+        if (!lines[k].trim()) continue;
+        if (/^\s/.test(lines[k])) return `после региона продолжается чужое тело: «${lines[k].trim().slice(0, 60)}»`;
+        if (!/^(async\s+function|function|const|let|var|class|\/\/|\/\*)/.test(lines[k].trim())) {
+            return `после региона нет нового объявления: «${lines[k].trim().slice(0, 60)}»`;
+        }
+        return null;
+    }
+    return null;    // до конца файла
+}
+
 /** Сколько строк занимает регион эталона, начиная с якорной. */
 function extractRegion(lines, start, span) {
     if (span === 'line') return { end: start };
     if (/^lines:\d+$/.test(span)) {
         const n = Number(span.slice('lines:'.length));
         if (start + n > lines.length) return { error: `нужно ${n} строк, а файл кончается на ${lines.length}` };
-        return { end: start + n - 1 };
+        // 🪤 Счётчик `lines:N` устаревает молча, когда эталон растёт: 03.12.2026 блок функций
+        // kktoken стал 530 строк, а в спеке стояло 520 — регион обрывался на середине
+        // `kkSaveModelMap`, и копия садилась ВНУТРЬ чужого тела (`SyntaxError` в дашборде при
+        // «0 дефектов»). Поэтому для JS-подобных регионов N — подсказка, а не истина: берём
+        // ближайшую к нему границу, где регион запечатан и кончается объявлением.
+        // Разметку (панель вкладки, `lines:158`) не трогаем: скобки в атрибутах не балансируются.
+        const exact = start + n - 1;
+        if (!looksLikeJs(lines.slice(start, exact + 1).join('\n'))) return { end: exact };
+        const near = nearestSealedEnd(lines, start, exact);
+        if (near == null) return { end: exact };     // структура не подтвердила — судит сторож
+        return { end: near, adjusted: near !== exact ? { from: n, to: near - start + 1 } : null };
     }
     if (span === 'until-blank') {
         let i = start + 1;
@@ -985,6 +1040,85 @@ function checkHtmlStructure(text) {
         });
     }
     return problems;
+}
+
+/**
+ * Компиляция inline-`<script>` дашборда — то, чего не видит НИ `node --check` (файл `.html`),
+ * НИ `checkHtmlStructure` (она про разметку).
+ *
+ * 🪤 Живой случай 03.12.2026, TalosAPI: вставка села внутрь чужого тела функции (спан
+ * `lines:520` устарел и заканчивался на середине `kkSaveModelMap`), страница перестала
+ * парситься целиком (`SyntaxError: Unexpected identifier`), а отчёт был зелёным — оба
+ * сторожа молчат, потому что JS внутри HTML не проверял никто.
+ */
+function checkInlineScripts(text) {
+    const vm = require('vm');
+    const problems = [];
+    let n = 0;
+    for (const m of text.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+        const attrs = m[1] || '';
+        if (/\bsrc\s*=/.test(attrs)) continue;                 // внешний файл — не наш текст
+        const body = m[2];
+        if (!body.trim()) continue;
+        n += 1;
+        const before = text.slice(0, m.index).split('\n').length;   // ≈ строка начала скрипта
+        try {
+            new vm.Script(body, { filename: 'inline-' + n });
+        } catch (e) {
+            const rel = String(e.stack || '').match(/inline-\d+:(\d+)/);
+            const at = rel ? ` (строка ~${before + Number(rel[1])})` : '';
+            problems.push(`inline <script> №${n}${at}: ${String(e.message || e).split('\n')[0]}`);
+        }
+    }
+    if (!n) problems.push('inline <script> не найдено — проверять нечего, файл не похож на дашборд');
+    return problems;
+}
+
+/**
+ * Запечатан ли регион: закрыты ли все скобки внутри него.
+ *
+ * 🪤 Зачем. `span: "lines:N"` — фиксированный счётчик, который молча устаревает, когда ЭТАЛОН
+ * растёт. У TalosAPI (03.12.2026) блок функций занимал больше 520 строк, регион обрывался на
+ * середине `kkSaveModelMap`, и копия вставлялась ВНУТРЬ чужого тела: `check` и `apply` при этом
+ * печатали «0 дефектов». Скобки считаем по тексту без строковых литералов и комментариев —
+ * иначе `'{'` в подсказке сбивает счётчик.
+ */
+/** Текст без строковых литералов, регекспов и комментариев — для счёта скобок и поиска тегов. */
+function stripJsLiterals(s) {
+    return String(s)
+        // 🪤 Регексп-литералы маскируем ПЕРВЫМИ. Иначе `/\\//g` внутри `.replace(…)` выглядит
+        // как начало однострочного комментария, строка обрезается и теряется закрывающая
+        // скобка: живой ложный дефект 03.12.2026 на `kkB64UrlEncode` (баланс круглых 1).
+        // Начало регекспа узнаём по предыдущему значимому символу — так же, как это делает
+        // лексер, но без полного парсера.
+        .replace(/(^|[=(,:;[!&|?{}~]|\breturn\s+|\btypeof\s+)\/(?![*/])(?:\\.|\[[^\]]*\]|[^/\\\n])+\/[gimsuy]*/g,
+            (m, pre) => pre + ' R ')
+        .replace(/'(?:[^'\\]|\\.)*'/g, "''")
+        .replace(/"(?:[^"\\]|\\.)*"/g, '""')
+        .replace(/`(?:[^`\\]|\\.)*`/g, '``')
+        .replace(/\/\*[\s\S]*?\*\//g, ' ')
+        .replace(/(^|[^:\\])\/\/.*$/gm, '$1');
+}
+
+function regionBalance(text) {
+    let round = 0, curly = 0, square = 0;
+    for (const ch of stripJsLiterals(text)) {
+        if (ch === '(') round += 1; else if (ch === ')') round -= 1;
+        else if (ch === '{') curly += 1; else if (ch === '}') curly -= 1;
+        else if (ch === '[') square += 1; else if (ch === ']') square -= 1;
+    }
+    return { round, curly, square, sealed: round === 0 && curly === 0 && square === 0 };
+}
+
+/**
+ * Регион — это JS, а не разметка. 🪤 Первая версия искала `<` во всём тексте и считала JS-блок
+ * разметкой: в шаблонных литералах вкладки живут `<span …>` и `<option …>`, и проверка
+ * отключалась ровно там, где нужна. Поэтому литералы снимаем и смотрим только на код.
+ */
+function looksLikeJs(text) {
+    const code = stripJsLiterals(text);
+    const tags = (code.match(/<\/?[a-zA-Z][\w-]*/g) || []).length;
+    return tags < 3;
 }
 
 function refFor(point, rule, src) {
@@ -1179,6 +1313,25 @@ function applyPoint(point, rule, src, dst, pairs, files, spec) {
         }
     }
 
+    // 🪤 Сторож ЗАПЕЧАТАННОСТИ региона (03.12.2026, TalosAPI). `span: "lines:N"` — счётчик,
+    // который молча устаревает, когда эталон растёт: блок функций kktoken стал длиннее 520
+    // строк, регион обрывался на середине `kkSaveModelMap`, копия садилась ВНУТРЬ чужого тела
+    // и роняла парсинг всей страницы (`SyntaxError`), а `apply` печатал «0 дефектов».
+    // Проверяем ДО записи и только для JS-подобного многострочного текста: у HTML-панели
+    // скобки в атрибутах законно несбалансированы, а у одиночной строки (`line`, запись
+    // реестра `kk: {...},`) границей служит сама эта строка.
+    if (span !== 'line' && span !== 'braces' && /\.(js|html)$/i.test(String(p.rel || abs || ''))) {
+        const regionLines = lines.slice(start, region.end + 1);
+        if (looksLikeJs(regionLines.join('\n'))) {
+            const why = regionEndVerdict(lines, start, region.end);
+            if (why) {
+                p.status = 'bad';
+                p.note = `${why} (span «${span}») — обнови span: подсказка стоит не на границе блока`;
+                return p;
+            }
+        }
+    }
+
     // 🪤 Регион вставляется ПОСЛЕ своей последней строки, а не после якорной: иначе копия
     // влезает ВНУТРЬ копируемого объекта или функции (проверено на kktoken/CC_HEADERS:
     // SyntaxError, и на функциях — вложенные копии, грабля #19).
@@ -1193,6 +1346,9 @@ function applyPoint(point, rule, src, dst, pairs, files, spec) {
         // Отступ новой записи берём от эталона — он уже выровнен по файлу.
         .map(l => (l === '' ? l : l));
     p.note = `${span}, строк ${region.end - start + 1}`;
+    if (region.adjusted) {
+        p.note = `lines:${region.adjusted.from} → ${region.adjusted.to} (счётчик устарел, граница взята по структуре)`;
+    }
 
     // 🪤 Клон может принести код, опора которого у ЦЕЛИ выключена флагом (см. `relaxedNeedles`).
     // Проверяем ДО записи: ReferenceError по кнопке ищется глазами дороже, чем строка в отчёте.
@@ -1377,6 +1533,7 @@ function runApply(name, spec, config, write) {
     }
 
     let written = 0;
+    const pending = [];
     for (const [rel, list] of byFile) {
         const abs = path.join(REPO, rel);
         const original = fs.readFileSync(abs, 'utf8');
@@ -1394,8 +1551,37 @@ function runApply(name, spec, config, write) {
             }
             written += 1;
         }
-        fs.writeFileSync(abs, lines.join('\n'), 'utf8');
-        console.log(`${C.ok}записано${C.off} ${rel}  ${C.dim}(${list.length} точек)${C.off}`);
+        pending.push({ rel, abs, text: lines.join('\n'), points: list.length });
+    }
+
+    // 🪤 ПРОВЕРКА ДО ЗАПИСИ (03.12.2026). Раньше файл писали сразу, а проверяли потом —
+    // и «потом» видело только `.js` (`node --check`) и разметку. JS внутри
+    // `proxy-dashboard.html` не проверял никто, поэтому вставка, севшая внутрь чужого тела,
+    // роняла парсинг всей страницы при зелёном отчёте. Теперь сначала собираем содержимое
+    // в памяти, компилируем его и только потом пишем: на дефекте не трогается ни один файл.
+    {
+        const bad = [];
+        for (const f of pending) {
+            if (f.rel.endsWith('.html')) {
+                const problems = [...checkInlineScripts(f.text), ...checkHtmlStructure(f.text)];
+                if (problems.length) bad.push(`${f.rel}: ${problems.slice(0, 3).join(' · ')}`);
+            } else if (f.rel.endsWith('.js')) {
+                try { new (require('vm').Script)(f.text, { filename: f.rel }); }
+                catch (e) { bad.push(`${f.rel}: ${String(e.message || e).split('\n')[0]}`); }
+            }
+        }
+        if (bad.length) {
+            console.error(`\n${C.bad}${C.b}ВСТАВКА ЛОМАЕТ ФАЙЛ — запись отменена целиком, файлы не тронуты.${C.off}`);
+            for (const b of bad) console.error(`  ${C.bad}✗${C.off} ${b}`);
+            console.error(`${C.dim}Это дефект региона/якоря, а не площадки: посмотри, где кончается регион `
+                + `точки (span «lines:N» устаревает, когда эталон растёт).${C.off}`);
+            return 1;
+        }
+    }
+
+    for (const f of pending) {
+        fs.writeFileSync(f.abs, f.text, 'utf8');
+        console.log(`${C.ok}записано${C.off} ${f.rel}  ${C.dim}(${f.points} точек)${C.off}`);
     }
     console.log(`${C.dim}бэкап: ${path.relative(REPO, backupDir).split(path.sep).join('/')}${C.off}`);
 
@@ -1562,4 +1748,4 @@ function main() {
 // функции отсюда, и без этой развилки импорт выполнял бы `main()` с чужим argv.
 if (require.main === module) process.exit(main());
 
-module.exports = { validateOnboarding, renderOnboardingWrapper, subst, xForm, tokenPairs, toTarget, loadConfig, specFiles, foreignMarkers, codeArtifacts, nestedEntries, checkHtmlStructure, flagsOff, relaxedNeedles, claimComments, portAudit, portConflicts, portGuard, keyGuard };
+module.exports = { validateOnboarding, renderOnboardingWrapper, subst, xForm, tokenPairs, toTarget, loadConfig, specFiles, foreignMarkers, codeArtifacts, nestedEntries, checkHtmlStructure, checkInlineScripts, regionBalance, looksLikeJs, regionEndVerdict, nearestSealedEnd, extractRegion, flagsOff, relaxedNeedles, claimComments, portAudit, portConflicts, portGuard, keyGuard };

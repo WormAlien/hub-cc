@@ -69,6 +69,12 @@ Object.assign(process.env, {
 });
 const gateway = require('../routing/lib/api-gateway.js');
 const { createProductionApiGateway } = require('../routing/lib/api-gateway-integration.js');
+const { createPremierModelCatalog, createPremierModelsHandler } = require('../routing/lib/premier-model-catalog.js');
+const { canWrite: canRefreshPremier } = require('../routing/lib/a6api-routes.js');
+const premierPreview = process.env.PUBLICATION_PREVIEW_PREMIER === '1';
+const premierModelIds = ['glm-5.3-flash', 'vendor/deepseek-fixture'];
+let premierMode = 'full';
+const premierIds = () => premierMode === 'full' ? premierModelIds : premierMode === 'missing' ? premierModelIds.slice(0, 1) : [];
 const write = (file, value) => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify(value, null, 2) + '\n');
@@ -78,16 +84,35 @@ const seed = { version: 1, revision: 7, enabled: true, models: {
         claudeBehavesAs: 'claude-sonnet-5', contextTokens: 200000, outputTokens: 24000,
         publishedAt: '2026-11-20T00:00:00.000Z' },
 } };
+if (premierPreview) {
+    for (const id of premierModelIds) seed.models['premier/' + id] = {
+        displayName: 'Premier / ' + id,
+        claudeBehavesAs: 'claude-opus-5', contextTokens: 1000000, outputTokens: 32000,
+        publishedAt: '2026-11-20T00:00:00.000Z',
+    };
+}
 write(paths.manifestPath, seed);
 write(paths.defaultManifestPath, seed);
-write(paths.backendsPath, { providers: { agentrouter: {}, gorouter: {}, gemini: {}, a6api: {} }, activeProvider: 'agentrouter' });
+write(paths.backendsPath, { providers: { agentrouter: {}, gorouter: {}, gemini: {}, a6api: {}, ...(premierPreview ? { premier: {} } : {}) }, activeProvider: 'agentrouter' });
 write(paths.settingsPath, { model: 'agentrouter/gpt-5.6-sol[1m]', permissions: { defaultMode: 'ask' },
     modelPicker: gateway.buildModelPicker(seed), previewSentinel: 'unchanged' });
 write(targets[0].path, { model: 'abuse-hub/agentrouter/gpt-5.6-sol', providers: { other: { name: 'Unchanged fixture' } }, previewSentinel: 'unchanged' });
 write(targets[1].path, { model: 'other/unchanged', provider: { other: { name: 'Unchanged fixture' } }, previewSentinel: 'unchanged' });
+const premierCatalog = createPremierModelCatalog({
+    getKeys: () => ['fixture-active', 'fixture-pool'],
+    getPublishedModels: () => Object.keys(gateway.readManifest(paths).models).filter(id => id.startsWith('premier/')).map(id => id.slice(8)),
+    fetchModels: async () => new Response(JSON.stringify({ data: premierIds().map(id => ({ id })) }), {
+        status: premierMode === 'rate-limited' ? 429 : 200,
+    }),
+    onChange: () => product.refreshClaudeAvailability(),
+});
 const product = createProductionApiGateway({
     repoRoot: hub, home, wikiRoot: path.join(run, 'wiki'), paths, opencodeTargets: targets,
     opencodeJournalPath: path.join(run, 'opencode.txn'),
+    ...(premierPreview ? { getModelAvailability: () => {
+        const availability = premierCatalog.availability();
+        return id => id.startsWith('premier/') ? availability(id.slice(8)) : undefined;
+    } } : {}),
     resolveModelCandidates: async () => ['gpt-5.6-sol', 'gpt-6.1-sol'].map(model => ({ provider: 'agentrouter', model, source: 'preview-fixture' })),
     readPassive: async () => ({}), readProbes: async () => ({}),
     sidecarStatus: async () => ({ status: 'unavailable', installed: false, verified: false }),
@@ -100,8 +125,10 @@ function json(res, status, value) {
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
     res.end(JSON.stringify(value));
 }
+const handlePmModels = createPremierModelsHandler({ catalog: premierCatalog, canRefresh: canRefreshPremier, json });
 const session = { id: 'preview-only', name: 'Изолированный preview', email: 'preview@example.test',
     api_key: 'fixture-not-a-live-key', active: true, status: 'live', balance: 25, grant: 25 };
+const keepaliveCfg = { hedgeMs: 20000, maxHedges: 0, maxAttempts: 3, preCommitMs: 10000, poolFallbackModel: '' };
 const catalog = ['gpt-5.6-sol', 'gpt-6.1-sol'].map(id => ({ id, supported_endpoint_types: ['openai'] }));
 const server = http.createServer((req, res) => {
     const pathname = new URL(req.url, 'http://127.0.0.1').pathname;
@@ -118,6 +145,22 @@ const server = http.createServer((req, res) => {
             return { label: target.label, current: config.model || null, models: Object.keys(provider.models) };
         }), guards, requests,
     });
+    if (premierPreview && pathname === '/__publication-preview/premier-catalog' && req.method === 'POST') {
+        let raw = '';
+        req.setEncoding('utf8');
+        req.on('data', chunk => { raw += chunk; });
+        req.on('end', () => { premierMode = JSON.parse(raw).mode; json(res, 200, { ok: true }); });
+        return;
+    }
+    if (premierPreview && pathname === '/__switch/api/pm/models' && req.method === 'GET') return handlePmModels(req, res);
+    if (premierPreview && pathname === '/__switch/api/pm/sessions') return json(res, 200, { sessions: [session] });
+    if (premierPreview && pathname === '/__switch/api/pm/active-model') return json(res, 200, { ok: true, model: premierModelIds[0] });
+    if (premierPreview && pathname === '/__switch/api/pm/modelmap') return json(res, 200, { ok: true, modelMap: { opus: premierModelIds[0] } });
+    if (premierPreview && pathname === '/__switch/api/pm/keepalive/state') return json(res, 200, {
+        ok: true, cfg: keepaliveCfg, defaults: keepaliveCfg, stats: {}, latency: {}, port: 0,
+    });
+    if (premierPreview && pathname.startsWith('/__switch/api/pm/') && req.method === 'GET') return json(res, 200, { ok: true, running: false });
+    if (pathname === '/__switch/api/grok/sessions') return json(res, 200, { sessions: [] });
     if (pathname === '/openai/v1/models') return json(res, 200, { object: 'list', data: gateway.toOpenAiModels(gateway.readPublishedManifest(paths)) });
     if (pathname === '/__switch/api/status') return json(res, 200, {
         current: 'agentRouter', presets: { agentRouter: { model: 'gpt-5.6-sol', base_url: origin } },
@@ -130,8 +173,7 @@ const server = http.createServer((req, res) => {
     if (pathname === '/__switch/api/ar/keepalive/state') {
         // Visual fixture only; the actual keepalive path is exercised separately
         // by check-keepalive-defaults with a real isolated child and HTTP readback.
-        const cfg = { hedgeMs: 20000, maxHedges: 0, maxAttempts: 3, preCommitMs: 10000, poolFallbackModel: '' };
-        return json(res, 200, { ok: true, cfg, defaults: cfg, stats: {}, latency: {}, port: 0 });
+        return json(res, 200, { ok: true, cfg: keepaliveCfg, defaults: keepaliveCfg, stats: {}, latency: {}, port: 0 });
     }
     if (pathname === '/__switch/api/go/sessions') return json(res, 200, { ok: true, sessions: [] });
     if (pathname === '/__switch/api/go/active-model') return json(res, 200, { ok: true, model: 'fixture-model' });
@@ -164,6 +206,7 @@ server.listen(port, '127.0.0.1', () => {
     console.log('PUBLICATION_PREVIEW ' + JSON.stringify(receipt));
 });
 function shutdown() {
+    premierCatalog.close();
     net.Socket.prototype.connect = connect;
     write(path.join(run, 'final.json'), {
         manifest: gateway.readPublishedManifest(paths), requests, guards, closing: true,

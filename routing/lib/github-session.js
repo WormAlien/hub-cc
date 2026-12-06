@@ -51,6 +51,7 @@ const PROFILE_ROOTS = [
     // оба на `kktoken.cc`. Без строки hostToTag('kktoken.cc') вернул бы null, и заселение
     // GitHub-сессии отвечало бы «неизвестный хост».
     { tag: 'kk', dir: path.join(ROOT, 'kktoken', 'profiles'), host: 'kktoken.cc' },
+    { tag: 'tq', dir: path.join(ROOT, 'talos', 'profiles'), host: 'talosapi.com' },
     // Xingchi (2026-11-21). 🪤 Панель (кабинет, рефка, куки входа) — КОРЕНЬ
     // `xingchiapi.com`; `api.xingchiapi.com` — только шлюз `/v1` и там кук кабинета нет.
     // Строка обязана совпадать с ключом NEWAPI_PROFILE_DIRS и HOST_AUTH БАЙТ В БАЙТ,

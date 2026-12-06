@@ -62,6 +62,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const http = require('http');
 const https = require('https');
 const tls = require('tls');
@@ -195,23 +196,48 @@ function schemeFromFilename(file) {
     return SCHEMES.includes(base) ? base : null;
 }
 
-// Строки → { proxies, bad }. Дедуп по label: в списках скрапера повторы обычное дело,
-// а дубль в пуле перекосил бы раскладку привязок (least-loaded считает записи).
+// 🔴 Один host:port - не всегда один прокси. Провайдеры ротации выдают выход по ИМЕНИ
+// пользователя на общем адресе: `...-session-A` и `...-session-B` на одном `host:port`
+// - два РАЗНЫХ адреса с разной ёмкостью. id по host:port схлопывал их в один, и вторая
+// строка молча исчезала из пула (живой случай 30.11.2026: вставили две, в таблице одна).
+// Поэтому при нескольких РАЗНЫХ строках на одном адресе id получает короткий тег от
+// кредов. Логин с паролем в id/label не попадают: тег - sha1, 6 hex-символов.
+// Одиночный адрес сохраняет прежний id, чтобы старые привязки не осиротели.
+function authTag(p) {
+    return crypto.createHash('sha1').update(`${p.user} ${p.pass}`).digest('hex').slice(0, 6);
+}
+
+// Строки → { proxies, bad }. Дословные повторы - по-прежнему один прокси: в списках
+// скрапера это обычное дело, а дубль в пуле перекосил бы раскладку привязок
+// (least-loaded считает записи).
 function parseList(lines, defScheme = 'http') {
     const arr = Array.isArray(lines) ? lines : String(lines == null ? '' : lines).split(/\r?\n/);
-    const proxies = [];
     const bad = [];
-    const seen = new Set();
+    const byRaw = new Map();
     for (const line of arr) {
         const s = String(line == null ? '' : line).trim();
         if (!s || s.startsWith('#')) continue;
         const p = parseProxy(s, defScheme);
         if (!p) { bad.push(s); continue; }
-        if (seen.has(p.id)) continue;
-        seen.add(p.id);
-        proxies.push(p);
+        if (!byRaw.has(p.raw)) byRaw.set(p.raw, p);
     }
-    return { proxies, bad };
+    const byBase = new Map();
+    for (const p of byRaw.values()) {
+        if (!byBase.has(p.id)) byBase.set(p.id, []);
+        byBase.get(p.id).push(p);
+    }
+    for (const [base, group] of byBase) {
+        if (group.length < 2) continue;
+        const used = new Set();
+        for (const p of group) {
+            let tag = authTag(p);
+            for (let n = 2; used.has(tag); n += 1) tag = `${authTag(p)}-${n}`;
+            used.add(tag);
+            p.id = `${base}#${tag}`;
+            p.label = `${base} #${tag}`;
+        }
+    }
+    return { proxies: [...byRaw.values()], bad };
 }
 
 // Файл со списком. Схема: явная > из имени файла > http.

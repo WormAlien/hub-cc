@@ -458,10 +458,31 @@ kktoken/profiles/
 kktoken/sessions/
 kktoken/gh-sessions/
 routing/kktoken-sessions.json
+routing/talos-sessions.json
+# TalosAPI: профили Chromium с живой сессией GitHub (кнопка «Открыть сессию»).
+talos/profiles/
+talos/sessions/
+talos/gh-sessions/
+# Логи разведки и записи сетевых проб (в них адреса и тексты писем — не в git).
+talos/recordings/
 routing/uncensoredlabs-sessions.json
 uncensoredlabs/profiles/
 uncensoredlabs/sessions/
 uncensoredlabs/gh-sessions/
+# UC-ферма: профили Camoufox (куки сессий), живой банк ключей и socks-списки.
+# prof_* создаются на каждый аккаунт/ящик - тысячи файлов кеша браузера.
+uncensoredlabs/farm/prof_*/
+uncensoredlabs/farm/prof_full/
+uncensoredlabs/farm/bank.jsonl
+uncensoredlabs/farm/socks-alive.txt
+uncensoredlabs/farm/socks-fresh.txt
+uncensoredlabs/farm/smailpro_box.json
+uncensoredlabs/farm/mailprobe.log
+uncensoredlabs/farm/scrape*.log
+# PID-файл запущенной автореги - runtime-состояние, не код.
+routing/uncensoredlabs-autoreg.pid
+# SMailPro: дамп формы из отладки (почтовые тройки).
+smailpro/_tr_form_dump.json
 routing/xingchi-sessions.json
 routing/xingchi-model-tests-cache.json*
 # Xingchi: профили браузера и снимки (куки, localStorage, тысячи файлов кеша).
@@ -774,6 +795,8 @@ gemini/src/constants.js
 /_sandbox/a6api-public-contract.json
 /_sandbox/worklog-a6api-api.md
 /_sandbox/worklog-a6api-ui.md
+# Одноразовые патчи и бэкапы разбора (25.11): не исходники, а следы ручной работы.
+/_sandbox/stale-patches/
 /tools/ar-model-probe.js
 /tools/ar-switch-opus55.js
 /vani/_probe_mail.py
@@ -787,3 +810,13 @@ routing/threerouter-proxy-ledger.json
 kvotum/profiles/
 kvotum/sessions/
 kvotum/gh-sessions/
+
+# ── GAZAI (gazai.ai): сессии — это куки, они же ключи ────────────────────────
+# bank.jsonl держит живые __Secure-authjs.session-token, shim.log — адреса аккаунтов.
+routing/gazai/sessions/
+routing/gazai/bank.jsonl
+# ферма пишет gazai_bank.jsonl, где лежат РЕАЛЬНЫЕ email + пароль аккаунта
+routing/gazai/gazai_bank.jsonl
+
+# эталонные рабочие версии gazai: сравнение при отладке, не код
+routing/gazai/versions/

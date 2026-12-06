@@ -3,6 +3,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const { isDeepStrictEqual } = require('node:util');
 const durableDefault = require('./durable-write.js');
 
 const ERROR_DETAILS = Object.freeze({
@@ -279,6 +280,10 @@ function sortedModelEntries(manifest) {
 // прежним.
 const PICKER_1M_SUFFIX = '[1m]';
 const PICKER_1M_MIN_CONTEXT = 1000000;
+const PICKER_AVAILABILITY_SUFFIX = Object.freeze({ __proto__: null,
+    missing: ' · Сейчас недоступна',
+    unknown: ' · Доступность не проверена',
+});
 
 function pickerModelId(id, metadata) {
     if (id.includes('[')) return id;
@@ -288,7 +293,16 @@ function pickerModelId(id, metadata) {
         : id;
 }
 
-function buildModelPicker(manifest) {
+// Undo only a decoration the managed picker can generate. A literal published
+// ID ending in [1m] takes precedence; unknown exact IDs stay opaque.
+function canonicalIdForPicker(id, manifest) {
+    if (manifest?.enabled !== true || !id.endsWith(PICKER_1M_SUFFIX)
+        || Object.hasOwn(manifest.models, id)) return id;
+    const base = id.slice(0, -PICKER_1M_SUFFIX.length);
+    return Object.hasOwn(manifest.models, base) && pickerModelId(base, manifest.models[base]) === id ? base : id;
+}
+
+function buildModelPicker(manifest, getModelAvailability = () => undefined) {
     if (!isPlainObject(manifest) || typeof manifest.enabled !== 'boolean' || !isPlainObject(manifest.models)) {
         fail('api_gateway_manifest_invalid');
     }
@@ -296,7 +310,7 @@ function buildModelPicker(manifest) {
         replaceBuiltInOptions: true,
         options: manifest.enabled ? sortedModelEntries(manifest).map(([id, metadata]) => ({
             model: pickerModelId(id, metadata),
-            label: metadata.displayName,
+            label: metadata.displayName + (PICKER_AVAILABILITY_SUFFIX[getModelAvailability(id)] || ''),
             description: 'ABUSE HUB',
             behavesAs: metadata.claudeBehavesAs,
         })) : [],
@@ -621,12 +635,48 @@ function recoverManifestAndPicker(options = {}) {
     }
 }
 
+// Catalog refresh owns only labels in the existing generated picker. It must
+// not publish, bump the revision, create settings, or replace a custom picker.
+function refreshClaudePicker({ manifestPath, backendsPath, settingsPath, getModelAvailability,
+    durableImpl = durableDefault } = {}) {
+    if (!fs.existsSync(manifestPath) || !fs.existsSync(settingsPath)) return { changed: false };
+    const { journal, lock, updateJournal } = transactionPaths(manifestPath);
+    const lockFd = acquireLock(lock);
+    let stage;
+    try {
+        if (fs.existsSync(journal) || fs.existsSync(updateJournal)) fail('api_gateway_busy');
+        const manifest = readManifest({ manifestPath, backendsPath });
+        const original = fs.readFileSync(settingsPath);
+        const settings = readSettings(original);
+        const base = buildModelPicker(manifest);
+        const picker = settings.modelPicker;
+        if (!Array.isArray(picker?.options) || picker.options.length !== base.options.length) return { changed: false };
+        const normalized = picker.options.map((option, i) => {
+            const label = base.options[i].label;
+            const managed = [label, ...Object.values(PICKER_AVAILABILITY_SUFFIX).map(suffix => label + suffix)];
+            return managed.includes(option?.label) ? { ...option, label } : option;
+        });
+        if (!isDeepStrictEqual({ ...picker, options: normalized }, base)) return { changed: false };
+        const next = buildModelPicker(manifest, getModelAvailability);
+        if (isDeepStrictEqual(picker, next)) return { changed: false };
+        const bytes = encodeSettings(patchModelPicker(settings, next), original);
+        stage = durableImpl.stageAtomicSync(settingsPath, bytes);
+        if (!fs.readFileSync(settingsPath).equals(original)) fail('api_gateway_source_conflict');
+        durableImpl.commitAtomicSync(stage);
+        if (!fs.readFileSync(settingsPath).equals(bytes)) fail('api_gateway_source_conflict');
+        return { changed: true };
+    } finally {
+        try { if (stage) durableImpl.discardAtomicSync(stage); } finally { releaseLock(lock, lockFd); }
+    }
+}
+
 function saveManifestAndPicker({
     manifestPath,
     backendsPath,
     settingsPath,
     expectedRevision,
     draft,
+    getModelAvailability,
     onStep = () => {},
     durableImpl = durableDefault,
 } = {}) {
@@ -658,7 +708,7 @@ function saveManifestAndPicker({
         };
         const next = prepareManifestUpdate(current, draftManifest, expectedRevision, providers);
         const settings = readSettings(settingsBefore);
-        const nextSettings = patchModelPicker(settings, buildModelPicker(next));
+        const nextSettings = patchModelPicker(settings, buildModelPicker(next, getModelAvailability));
         const manifestAfter = Buffer.from(JSON.stringify(next, null, 2) + '\n', 'utf8');
         const settingsAfter = encodeSettings(nextSettings, settingsBefore);
         const transactionId = `${process.pid}-${crypto.randomBytes(6).toString('hex')}`;
@@ -819,28 +869,35 @@ function makeRedactedOpenAiError(status, code, publicModel, messageOverride) {
     const normalizedStatus = status === 400 ? 400
         : status === 404 ? 404
             : status === 403 && code === 'content_filtered' ? 403
-                : status === 504 && code === 'upstream_timeout' ? 504
-                    : 503;
+                // 402 не глотаем в 503: это деньги провайдера, а не сбой. Клиент
+                // (Hermes) по коду 402 понимает «billing» и не повторяет запрос.
+                : status === 402 || code === 'insufficient_balance' ? 402
+                    : status === 504 && code === 'upstream_timeout' ? 504
+                        : 503;
     const normalizedCode = normalizedStatus === 403
         ? 'content_filtered'
         : normalizedStatus === 400
             ? 'invalid_request'
             : normalizedStatus === 404
                 ? 'model_not_found'
-                : normalizedStatus === 504
-                    ? 'upstream_timeout'
-                    : (code === 'api_gateway_busy' ? 'api_gateway_busy' : 'upstream_unavailable');
+                : normalizedStatus === 402
+                    ? 'insufficient_balance'
+                    : normalizedStatus === 504
+                        ? 'upstream_timeout'
+                        : (code === 'api_gateway_busy' ? 'api_gateway_busy' : 'upstream_unavailable');
     const fallbackMessage = normalizedStatus === 403
         ? 'The provider blocked this request by its content policy.'
         : normalizedStatus === 400
             ? 'Invalid request.'
             : normalizedStatus === 404
                 ? 'Model not found.'
-                : normalizedStatus === 504
-                    ? 'Upstream request timed out.'
-                    : normalizedCode === 'api_gateway_busy'
-                        ? 'API Gateway is busy.'
-                        : 'Upstream request failed.';
+                : normalizedStatus === 402
+                    ? 'Provider account balance is exhausted. Add credits or switch to another provider.'
+                    : normalizedStatus === 504
+                        ? 'Upstream request timed out.'
+                        : normalizedCode === 'api_gateway_busy'
+                            ? 'API Gateway is busy.'
+                            : 'Upstream request failed.';
     const message = (typeof messageOverride === 'string' && messageOverride.trim())
         ? messageOverride.trim()
         : fallbackMessage;
@@ -871,7 +928,9 @@ module.exports = {
     readPublishedManifest,
     toOpenAiModels,
     buildModelPicker,
+    canonicalIdForPicker,
     patchModelPicker,
+    refreshClaudePicker,
     saveManifestAndPicker,
     recoverManifestAndPicker,
     recoverManifestAndPickerLocked: recoverManifestAndPickerUnlocked,

@@ -27,13 +27,7 @@ provider prefixes. The client suffix is idempotent and the context override is
 2.1.330 accepted the explicit `/model agentrouter/gpt-6.1-sol[1m]`; the observed
 historical 401 `Нет ключа AgentRouter` is not a suffix rejection.
 
-## Premier - квота сообщений (23.10.2026, WIP)
-
-Вкладка не готова к выпуску. Подтверждённые незакрытые дефекты: нет авторотации по
-дневному лимиту, квота cookie-профиля не сверяется с владельцем ключа, кеш моделей общий
-для разных ключей, подсветка активной модели теряется, активация может показать ложный
-успех. Статусбар и обновление квоты от трафика также не адаптированы. Локальные тесты ниже
-не покрывают эти случаи; успешная живая приёмка ещё не выполнена.
+## Premier - дневная квота
 
 Вкладка `premier`, короткий префикс `pm`, keepalive `20189`, сайт и API `eide.pro`.
 Каркас добавляет `tools/add-gateway.js`; панель своя, не New API.
@@ -43,17 +37,18 @@ historical 401 `Нет ключа AgentRouter` is not a suffix rejection.
 - `premier/open-session.js` принимает `acct_<id>`; импортирует GitHub через существующий
   менеджер. Вход подтверждается `/api/auth/me`, затем `/api/dev/state`. Пользователь
   подтверждает OAuth в браузере; запуск процесса не считается успешным входом.
-- `routing/lib/premier-api.js` нормализует `usage.used/limit/resets_at` из `/api/dev/state`.
-  Квота общая с веб-чатом, запрос списывает вес модели. Снимок сессии пишет браузер;
-  квота в строке - `remaining / limit`, неизвестная не превращается в 50/50 или ноль.
-- Денежные итоги и USD-авторотация отключены. `FLAT_RATE_HOSTS` запрещает дубли,
-  дневной 429 не ретраится как временная перегрузка.
+- `routing/lib/premier-api.js` читает `usage.pct/left/unlimited/resets_at` из `/api/dev/state`.
+  Приём квоты требует ровно одной маски текущего ключа в кабинете аккаунта. Квота общая
+  с веб-чатом; интерфейс показывает остаток в процентах и время сброса, без перевода
+  в сообщения или USD. Старый `usage.used/limit` и сохранённые снимки читаются как legacy.
+- Денежные итоги не учитывают Premier. При авторотации известный ненулевой остаток
+  сравнивается по доле лимита; `FLAT_RATE_HOSTS` запрещает дубли, дневной 429 не
+  ретраится как временная перегрузка.
 - Префиксный путь использует `premier-routes-modelmap.json` с `default`, активный -
   `premier-modelmap.json`. Значения только из каталога ключа, не несуществующий Claude.
 - Проверки: `node tools/check-premier.js`, `node tools/check-premier-render.js`,
-  `node tools/add-gateway.js check premier`. Второй тест гоняет настоящий HTML без сети.
-- На 23.10 код проверен локально; рестарт дашборда отложен владельцем, живой вход и
-  успешная генерация пока не приняты. Ключ при пробе отвечал исчерпанной дневной квотой.
+  `node tools/check-premier-quota-refresh.js`. Браузерный тест гоняет настоящий HTML
+  на desktop и mobile без доступа к реальным аккаунтам.
 
 ## Сервисы и порты
 
@@ -630,6 +625,10 @@ repository-wide check-hub/check-deps gates. Canon: Obsidian's
 `ABUSE HUB - Model publication - Surface Canon`. Source/UI acceptance is not live
 deployment, which still requires a separate approved reload.
 
+Premier availability (01.12.2026): `routing/lib/premier-model-catalog.js` tracks fresh exact IDs per routable key. Only a complete fresh snapshot can establish that an ID is missing; failures, partial coverage and stale evidence do not. Provider Models retains published IDs with copy and OFF; Gateway and the existing managed Claude picker project the same status without altering wire IDs, metadata, manifest revision or current model. OpenCode and Hermes keep their existing allowlist projections. `node tools/check-premier-model-publication-ui.js` uses the real HTTP handlers and disposable configs.
+
+The publication helper assets use versioned dashboard URLs and revalidate, so pre-existing immutable copies cannot block model rendering. For native Premier requests only, Front Door removes a managed `[1m]` picker decoration before forwarding, with literal published IDs taking precedence. The public response keeps the exact client selection. No tier map or alternate model is involved.
+
 Provider advanced UI (23.11.2026): UncensoredLabs/Xingchi/FreeGG/Fxqidian retain
 the full Models catalog/select/copy/publication. The existing tier compatibility
 selects/save now live in a default-closed details block below Models. Prefix-local
@@ -641,6 +640,14 @@ Checks: `check-provider-advanced-ui.js`8 provider/viewport cases1440/393 plus2 A
 regressions,190 assertions; prefix checks cover concurrent saves and HTTP failures.
 Catalog/save fixtures are intercepted; real publication HTTP/readback remains
 `check-model-publication-http-ui.js`. These are source checks, not live inference.
+
+Xingchi daily Claim uses the existing per-account Chromium panel profile, not
+the inference key. `xingchi-panel-session.js` reads panel-origin localStorage
+through Chromium and saves the rotated pair to the same profile after a provider
+refresh. Same-profile operations are serialized. `xingchi-checkin.js` retries
+only the status GET after a 401; it does not retry a Claim POST. An open account
+browser may hold the profile; close it before retrying. The runner's schedule
+remains opt-in (`Asia/Shanghai`).
 
 Tabs Manager now partitions navigation into Visible/Hidden drag columns. Moving
 across columns changes sidebar visibility; moving inside Visible changes its

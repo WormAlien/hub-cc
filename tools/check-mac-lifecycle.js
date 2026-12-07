@@ -363,11 +363,23 @@ function windowsUtilityGate(life, hub = fs.readFileSync(path.join(ROOT, 'hub.js'
     return failures;
 }
 
+// ── Пути фикстуры ────────────────────────────────────────────────────────────
+// 🪤 `path` в песочнице подменяется на posix для darwin/linux, а `__dirname` остаётся
+// родным. На Windows `path.posix.resolve('C:\\…','x')` считает такой базой ОТНОСИТЕЛЬНЫЙ
+// путь, клеит к нему cwd — и сверка скрипта не совпадает ни при каком argv. Поэтому
+// для не-Windows ветки даём по-настоящему posix-абсолютный корень: '/c/Users/…/routing'.
+const POSIX_SOURCEDIR = platform => {
+    const posix = path.posix.dirname(SOURCE.replace(/^([A-Za-z]):/, (_, drive) => '/' + drive.toLowerCase()).replace(/\\/g, '/'));
+    return platform === 'win32' ? path.dirname(SOURCE) : posix;
+};
+// Ожидаемый путь скрипта так же, как его посчитает сам модуль: routing/<script>.
+const posixRouting = platform => (...parts) => path.posix.join(POSIX_SOURCEDIR(platform), ...parts);
+
 // Run real platform branches with only the unavailable OS seam replaced.
 function platformLifecycle(platform, run, read = fs.readFileSync, customCleanup = null) {
     const source = fs.readFileSync(SOURCE, 'utf8');
     const sandbox = {
-        module: { exports: {} }, __dirname: path.dirname(SOURCE), Buffer,
+        module: { exports: {} }, __dirname: POSIX_SOURCEDIR(platform), Buffer,
         process: { ...process, platform }, console, setTimeout, clearTimeout,
         require: name => name === 'child_process' ? { ...require(name), spawnSync: run }
             : name === 'fs' ? { ...fs, readFileSync: read }
@@ -419,15 +431,12 @@ test('Linux identifies Node by its executable when comm is node-MainThread', { s
     }), false);
 });
 
-// Ожидаемый путь шима считается тем же `path`, что подменяет фикстура (posix), а
-// `__dirname` остаётся родным: на Windows сравнение абсолютных путей не сойдётся
-// ни при каком argv, поэтому проверка Linux-ветки — только на Linux. Родную для
-// Windows границу (python там НЕ наш) держит соседний тест ниже.
-test('restart recognizes the GAZAI Python listener by its exact entrypoint',
-    { skip: process.platform !== 'linux' }, async () => {
+// 🪤 Путь ждём в той же форме, в какой его посчитает `serviceScriptPath`: фикстура даёт
+// posix-абсолютный `__dirname`, поэтому и ожидание строим через posix-корень фикстуры.
+test('restart recognizes the GAZAI Python listener by its exact entrypoint', async () => {
     const linux = platformLifecycle('linux', () => ({ status: 1, stdout: '' }));
     const svc = linux.killPlan('restart').find(item => item.port === 20196).service;
-    const shim = path.join(ROOT, 'routing', 'gazai', 'gazai_shim.py');
+    const shim = posixRouting('linux')('gazai', 'gazai_shim.py');
     const opts = {
         pidExecutable: () => '/usr/bin/python3.13',
         pidImage: () => 'python3',
@@ -443,13 +452,54 @@ test('restart recognizes the GAZAI Python listener by its exact entrypoint',
     assert.equal(await linux.verifyProcessOwnership(svc, 123, {
         ...opts, pidExecutable: () => '/usr/bin/node',
     }), false);
+    // Debian зовёт бинарник `python3.13m`, nix — `python3.13`.
+    assert.equal(await linux.verifyProcessOwnership(svc, 123, {
+        ...opts, pidExecutable: () => '/usr/bin/python3.13m', pidImage: () => 'python3.13m',
+    }), true);
 });
 
-test('Windows does not enable Linux-only GAZAI ownership', () => {
+test('Windows recognizes its own GAZAI Python shim and refuses a foreign one', () => {
     const windows = platformLifecycle('win32', () => ({ status: 1, stdout: '' }));
     const svc = windows.killPlan('restart').find(item => item.port === 20196).service;
-    assert.equal(svc.runtime, undefined);
-    assert.equal(windows.isOursForService(svc, 'python.exe'), false);
+    assert.equal(svc.runtime, 'python');
+    const shim = posixRouting('win32')('gazai', 'gazai_shim.py');
+    // Windows отдаёт командную строку строкой (CIM CommandLine), а не массивом argv.
+    assert.equal(windows.isOursForService(svc, 'python.exe', '', `python "${shim}"`), true);
+    assert.equal(windows.isOursForService(svc, 'python.exe', '', 'python C:/other/foreign.py'), false);
+    assert.equal(windows.isOursForService(svc, 'node.exe', '', `node "${shim}"`), false);
+});
+
+test('Linux accepts nodejs and thread names, and still identifies a process without /proc/PID/exe', async () => {
+    const linux = platformLifecycle('linux', () => ({ status: 1, stdout: '' }));
+    const svc = { script: 'transparent-proxy.js' };
+    const entry = posixRouting('linux')(svc.script);
+    // `nodejs` — Debian/Ubuntu, `node-MainThread` — имя потока Node 26 в comm.
+    for (const image of ['node', 'nodejs', 'node-MainThread']) {
+        assert.equal(linux.isOursForService(svc, image, '/usr/bin/node', ['/usr/bin/node', entry]), true, image);
+    }
+    assert.equal(linux.isOursForService(svc, 'bash', '/usr/bin/bash', ['/usr/bin/bash', entry]), false);
+    // hidepid=2: /proc/PID/exe не читается, опознаём по comm — но только при точном скрипте.
+    const opts = { pidExecutable: () => '', pidImage: () => 'node-MainThread', pidArguments: () => ['/usr/bin/node', entry] };
+    assert.equal(await linux.verifyProcessOwnership(svc, 123, opts), true);
+    assert.equal(await linux.verifyProcessOwnership(svc, 123, {
+        ...opts, pidArguments: () => ['/usr/bin/node', '/foreign.js'],
+    }), false);
+});
+
+test('Python service is launched by the interpreter, never by node', () => {
+    // 🪤 Со `script` без `runtime` подъём шёл бы как `node gazai_shim.py` — шим молча
+    // умирал бы на первом же respawn.
+    const calls = [];
+    const svc = { port: 20196, name: 'GAZAI шим', script: path.join('gazai', 'gazai_shim.py'), runtime: 'python' };
+    L.startService(svc, {
+        platform: 'win32',
+        spawnSync: (executable, args) => { calls.push([executable, args.join(' ')]); return { status: 0, stdout: '4242' }; },
+        rotateLog: () => path.join(os.tmpdir(), 'gazai-shim-fixture.log'),
+    });
+    const ps = calls.find(([executable]) => executable === 'powershell');
+    assert.ok(ps, 'Start-Process не вызывался');
+    assert.match(ps[1], /gazai_shim\.py/, 'скрипт шима не попал в команду');
+    assert.equal(/node(\.exe)?\s/.test(ps[1]), false, 'шим поднимают через node');
 });
 
 test('Node ownership refuses entrypoint spoofing by extra args, preload, eval, unknown flags, or relative paths', () => {

@@ -512,10 +512,18 @@ function convertClaudeToOpenAI(claudeReq) {
             const out = { role: 'assistant' };
             out.content = texts.length ? texts.join('\n') : null;
             if (toolUses.length) {
+                // Gemini на канале Antigravity требует `thoughtSignature` на каждой части
+                // functionCall в ИСТОРИИ; Claude Code хранит tool_use без подписи, поэтому
+                // вторая половина хода падала: `400 Function call is missing a
+                // thought_signature in functionCall parts` (живой отказ 08.12.2026).
+                // Шлём документированный Google маркер «проверку подписи пропустить» —
+                // это часть контракта OpenAI-совместимого слоя, не подделка подписи.
+                const geminiTools = isGeminiModel(claudeReq.model);
                 out.tool_calls = toolUses.map(tu => ({
                     id: tu.id,
                     type: 'function',
                     function: { name: tu.name, arguments: JSON.stringify(tu.input || {}) },
+                    ...(geminiTools ? { extra_content: { google: { thought_signature: 'skip_thought_signature_validator' } } } : {}),
                 }));
             }
             if (out.content !== null || out.tool_calls) messages.push(out);
@@ -2019,6 +2027,17 @@ if (process.argv[2] === 'selftest') {
     assert.strictEqual(gptConv.tools[0].function.parameters.additionalProperties, false, 'gpt-схема уходит как есть');
     const gemConv = convertClaudeToOpenAI({ model: 'gemini-4-carbon', messages: [{ role: 'user', content: 'x' }], tools: [{ name: 't', input_schema: dirtySchema }] });
     assert.strictEqual(gemConv.tools[0].function.parameters.additionalProperties, undefined, 'gemini-схема вычищена в конвертере');
+    // История с tool_use: gemini получает маркер подписи, gpt - нет (08.12.2026).
+    const histMsgs = [
+        { role: 'user', content: 'run it' },
+        { role: 'assistant', content: [{ type: 'tool_use', id: 'call_1', name: 'list_files', input: { d: '.' } }] },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'call_1', content: 'ok' }] },
+    ];
+    const g1 = convertClaudeToOpenAI({ model: 'gemini-4-carbon', messages: histMsgs });
+    const call1 = g1.messages.find(m => m.role === 'assistant').tool_calls[0];
+    assert.strictEqual(call1.extra_content.google.thought_signature, 'skip_thought_signature_validator', 'gemini history несёт маркер подписи');
+    const g2 = convertClaudeToOpenAI({ model: 'gpt-6.2-sol', messages: histMsgs });
+    assert.strictEqual(g2.messages.find(m => m.role === 'assistant').tool_calls[0].extra_content, undefined, 'gpt history без маркера');
 
     // Мультимодальная ветка: текст РЯДОМ С КАРТИНКОЙ уходит в parts сырым, минуя
     // cyrEncode — именно она обошла бы санитайзер, если бы он стоял на call-site'ах.

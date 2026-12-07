@@ -2589,7 +2589,7 @@ const server = http.createServer((req, res) => {
   // до и после проходят (замер 07.12.2026 на хабе друга). Повтор того же запроса с
   // задержкой реально вытягивает вызов, поэтому это не ошибка формата, а транзиент.
   let antigravityRetries = 0;
-  const ANTIGRAVITY_BLOCK_RE = /unsupported client for Antigravity channel|requests are rejected upstream by Google|switch to an official API channel/i;
+  const ANTIGRAVITY_BLOCK_RE = /unsupported client for Antigravity channel|requests are rejected upstream by Google|switch to an official API channel|missing a thought_signature/i;
   const triedKeys = new Set();
   const triedRateBalanceGroups = new Set();
   // Ownership belongs to an upstream attempt, not to the client request: retries

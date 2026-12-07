@@ -526,5 +526,53 @@
     "parser": "regex",
     "origin_repo": "https://github.com/dpangestuw/Free-Proxy",
     "enabled": true
+  },
+  {
+    "name": "maximilianfeix All",
+    "url": "https://raw.githubusercontent.com/maximilianfeix/free-proxy-list/main/all.txt",
+    "protocol": "MIXED",
+    "parser": "regex",
+    "enabled": true,
+    "origin_repo": "https://github.com/maximilianfeix/proxy-scraper"
+  },
+  {
+    "name": "maximilianfeix Stable",
+    "url": "https://raw.githubusercontent.com/maximilianfeix/free-proxy-list/main/stable.txt",
+    "protocol": "MIXED",
+    "parser": "regex",
+    "enabled": true,
+    "origin_repo": "https://github.com/maximilianfeix/proxy-scraper"
+  },
+  {
+    "name": "Anonym0usWork1221 HTTP",
+    "url": "https://raw.githubusercontent.com/Anonym0usWork1221/Free-Proxies/main/proxy_files/http_proxies.txt",
+    "protocol": "HTTP",
+    "parser": "regex",
+    "enabled": true,
+    "origin_repo": "https://github.com/Anonym0usWork1221/Free-Proxies"
+  },
+  {
+    "name": "Anonym0usWork1221 HTTPS",
+    "url": "https://raw.githubusercontent.com/Anonym0usWork1221/Free-Proxies/main/proxy_files/https_proxies.txt",
+    "protocol": "HTTPS",
+    "parser": "regex",
+    "enabled": true,
+    "origin_repo": "https://github.com/Anonym0usWork1221/Free-Proxies"
+  },
+  {
+    "name": "Anonym0usWork1221 SOCKS4",
+    "url": "https://raw.githubusercontent.com/Anonym0usWork1221/Free-Proxies/main/proxy_files/socks4_proxies.txt",
+    "protocol": "SOCKS4",
+    "parser": "regex",
+    "enabled": true,
+    "origin_repo": "https://github.com/Anonym0usWork1221/Free-Proxies"
+  },
+  {
+    "name": "Anonym0usWork1221 SOCKS5",
+    "url": "https://raw.githubusercontent.com/Anonym0usWork1221/Free-Proxies/main/proxy_files/socks5_proxies.txt",
+    "protocol": "SOCKS5",
+    "parser": "regex",
+    "enabled": true,
+    "origin_repo": "https://github.com/Anonym0usWork1221/Free-Proxies"
   }
 ]

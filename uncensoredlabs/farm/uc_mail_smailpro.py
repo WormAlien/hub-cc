@@ -320,14 +320,96 @@ class SmailproBox:
             raise RuntimeError("smailpro message HTTP %s" % status)
         return result
 
+    def ui_body(self):
+        """Тело НОВЕЙШЕГО письма через штатный клик в веб-интерфейсе smailpro.
+
+        🪤 06.12 ручка `/v1/.../message` с payload из `/app/inbox` отвечает 401
+        `Invalid credentials`: payload имеет аудиторию `/inbox`. Правильный путь
+        сайта — `GET /app/message?email&mid&key` с заголовком `x-captcha`
+        (Turnstile-токен из Alpine-метода captcha('message')), а наш `evaluate`
+        живёт в изолированном мире и JS страницы (window.Alpine) не видит.
+        Поэтому кликаем строку как человек: сайт сам берёт токен и рисует тело
+        в `iframe[srcdoc]`; оттуда читаем готовый HTML.
+        """
+        try:
+            if "smailpro.com" not in (self.pg.url or ""):
+                self.pg.goto(SMAILPRO, wait_until="domcontentloaded", timeout=60000)
+                time.sleep(2)
+            # список дорисовывается после загрузки IndexedDB
+            for _ in range(24):
+                if self.pg.locator("h3.line-clamp-1").count():
+                    break
+                time.sleep(0.5)
+            if not self.pg.locator("h3.line-clamp-1").count():
+                # одна перезагрузка: SPA иногда стартует до готовности IndexedDB
+                self.pg.goto(SMAILPRO, wait_until="domcontentloaded", timeout=60000)
+                for _ in range(24):
+                    if self.pg.locator("h3.line-clamp-1").count():
+                        break
+                    time.sleep(0.5)
+            if not self.pg.locator("h3.line-clamp-1").count():
+                log("  ui: список писем не отрисован")
+                return ""
+            # 🪤 Строка может быть ниже вьюпорта или перекрыта баннером:
+            # Playwright ждёт actionability, 5 с мало на медленной странице.
+            # 🪤 Если модалка от прошлого письма осталась открытой, список под
+            # ней и click ждёт actionability до таймаута (прогон 09:35).
+            try:
+                self.pg.keyboard.press("Escape")
+                time.sleep(0.3)
+            except Exception:
+                pass
+            _row = self.pg.locator("h3.line-clamp-1").first
+            try:
+                _row.scroll_into_view_if_needed(timeout=5000)
+            except Exception:
+                pass
+            try:
+                _row.click(timeout=6000)
+            except Exception:
+                # дом-клик: событие доходит до Alpine-обработчика @click
+                ok = self.pg.evaluate("""() => {
+                    const h = document.querySelector('h3.line-clamp-1');
+                    if (!h) return false;
+                    h.click();
+                    return true;
+                }""")
+                if not ok:
+                    log("  ui: строку письма открыть не удалось")
+            src = ""
+            for _ in range(40):
+                try:
+                    src = self.pg.evaluate("""() => {
+                        const f = [...document.querySelectorAll('iframe[srcdoc]')]
+                            .map(x => x.getAttribute('srcdoc') || '')
+                            .filter(s => s.length > 200);
+                        f.sort((a, b) => b.length - a.length);
+                        return f[0] || '';
+                    }""")
+                except Exception:
+                    src = ""
+                if src:
+                    break
+                time.sleep(0.5)
+            try:
+                self.pg.keyboard.press("Escape")
+            except Exception:
+                pass
+            return src
+        except Exception as e:
+            log("  ui: чтение письма не удалось:", str(e)[:80])
+            return ""
+
     def wait_link(self, deadline=240, want_host="uncensoredlabs",
-                  want=("verify", "confirm", "uncensored", "trial")):
+                  want=("verify", "confirm", "uncensored", "trial"),
+                  link_contains=None):
         """Ссылка из письма. Возвращает URL или ''."""
         expected_host = "uncensoredlabs.dev" if want_host == "uncensoredlabs" else want_host
         t0 = time.time()
         seen = set()
         while time.time() - t0 < deadline:
-            time.sleep(6)
+            # письмо приходит за 3-5 с: опрос раз в 3 с, не 6.
+            time.sleep(3)
             try:
                 box = self.inbox()
             except Exception as e:
@@ -340,16 +422,21 @@ class SmailproBox:
                 if not mid or mid in seen:
                     continue
                 subj = (m.get("subject") or "")[:60]
+                body = ""
                 try:
                     body = (self.message(mid) or {}).get("body") or ""
                 except Exception as e:
                     # 🪤 Прогон 26.11 01:30: письмо с темой 'Verify your email
                     # address' лежало (скриншот владельца), но wait_link молча
                     # вернул пусто. Причина была невидима: message() падал и
-                    # письмо пропускалось через continue. Логируем ЖЁСТКО —
-                    # это не «нет письма», это «не смогли прочитать письмо».
+                    # письмо пропускалось через continue. Теперь читаем тело
+                    # через ШТАТНЫЙ UI-клик (см. ui_body) и логируем жёстко.
                     log("  wait_link: message EXC " + subj[:40] + ": " + str(e)[:90])
-                    continue
+                    body = self.ui_body()
+                    if body:
+                        log("  wait_link: тело прочитано через UI")
+                    else:
+                        continue
                 if not body:
                     continue
                 seen.add(mid)
@@ -363,6 +450,8 @@ class SmailproBox:
                     except ValueError:
                         continue
                     if hostname == expected_host:
+                        if link_contains and link_contains not in l:
+                            continue
                         log(f"  письмо: {subj}")
                         return l.rstrip(".,;")
                 if any(w in subj.lower() for w in want):
@@ -375,7 +464,8 @@ class SmailproBox:
         t0 = time.time()
         seen = set()
         while time.time() - t0 < deadline:
-            time.sleep(6)
+            # письмо приходит за 3-5 с: опрос раз в 3 с, не 6.
+            time.sleep(3)
             try:
                 box = self.inbox()
             except Exception:
@@ -387,7 +477,9 @@ class SmailproBox:
                 try:
                     body = (self.message(mid) or {}).get("body") or ""
                 except Exception:
-                    continue
+                    body = self.ui_body()
+                    if not body:
+                        continue
                 if not body:
                     continue
                 seen.add(mid)
@@ -491,7 +583,8 @@ if __name__ == "__main__":
                         box.refresh_payload()
                         out = {"ok": bool(box.payload), "addr": box.addr}
                     elif cmd == "link":
-                        link = box.wait_link(deadline=int(req.get("deadline", 240)))
+                        link = box.wait_link(deadline=int(req.get("deadline", 240)),
+                                             link_contains=req.get("contains"))
                         out = {"ok": bool(link), "link": link}
                     elif cmd == "code":
                         code = box.wait_code(deadline=int(req.get("deadline", 240)))

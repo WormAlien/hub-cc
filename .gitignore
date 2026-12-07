@@ -820,3 +820,6 @@ routing/gazai/gazai_bank.jsonl
 
 # эталонные рабочие версии gazai: сравнение при отладке, не код
 routing/gazai/versions/
+
+# Логи прогонов UC-фермы: почты, ключи, прокси - не в git
+uncensoredlabs/farm/*.log

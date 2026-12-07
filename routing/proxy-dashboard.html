@@ -7642,7 +7642,7 @@ window.finNavCount = async () => {
             </label>
             <label class="flex items-center gap-1" title="сколько аккаунтов регистрируются ОДНОВРЕМЕННО; каждому достаётся свой прокси из списка (лимит 5/IP/24ч не нарушается)">параллельно:
               <select id="uc-autoreg-parallel" class="bg-elevated border border-line-soft rounded px-2 py-1 text-xs">
-                <option value="1">1 (по очереди)</option><option value="2">2</option><option value="3">3</option>
+                <option value="1">1 (по очереди)</option><option value="2">2</option><option value="3" selected>3</option>
                 <option value="4">4</option><option value="6">6</option><option value="8">8</option>
               </select>
             </label>
@@ -22136,7 +22136,7 @@ async function ucCheckBalance(api_key) {
 async function ucCheckAllBalances() {
   $('uc-list').innerHTML = `<div class="p-12 text-center text-amber text-xs">💳 считаю балансы всех ключей…</div>`;
   try {
-    const res = await fetch('/__switch/api/uc/sessions?balance=1');
+    const res = await fetch('/__switch/api/uc/sessions?balance=1&force=1');
     const data = await res.json();
     if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
     state.uncensoredlabs = data.sessions || [];

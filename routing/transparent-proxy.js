@@ -20551,6 +20551,9 @@ async function handleUcSessions(req, res) {
         const params = new URL(req.url, `http://localhost:${LISTEN_PORT}`).searchParams;
         const probe = params.get('probe') === '1';
         const balance = params.get('balance') === '1';
+        // 🪤 Явный клик «Балансы всех» обязан обходить 30-минутный тротл проб:
+        // иначе кнопка отдаёт цифры из пула и снаружи выглядит как «не обновляет».
+        const force = params.get('force') === '1';
         const sessions = ucLoad();
         if (probe) {
             for (let i = 0; i < sessions.length; i += 3) {
@@ -20560,7 +20563,7 @@ async function handleUcSessions(req, res) {
         }
         if (balance) {
             for (let i = 0; i < sessions.length; i += 3) {
-                await Promise.all(sessions.slice(i, i + 3).map(async s => ucApplyBalance(s, await ucBalance(s))));
+                await Promise.all(sessions.slice(i, i + 3).map(async s => ucApplyBalance(s, await ucBalance(s, { force }))));
             }
             ucSave(sessions);
         }
@@ -27462,7 +27465,9 @@ async function handleUcAutoregStart(req, res) {
         const rounds = Math.max(1, Math.min(20, parseInt(body.rounds, 10) || 1));
         // parallel — сколько аккаунтов ОДНОВРЕМЕННО (каждому свой прокси из списка).
         // Ферма сама клампит до 8: больше = риск CF-банящей IP и бардак в логах.
-        const parallel = Math.max(1, Math.min(8, parseInt(body.parallel, 10) || 1));
+        // 🎯 По умолчанию 3 параллельных аккаунта: каждый держит свой Camoufox,
+        // так пачка проходит почти втрое быстрее. Верхняя граница 8 прежняя.
+        const parallel = Math.max(1, Math.min(8, parseInt(body.parallel, 10) || 3));
         if (ucAutoreg.running && ucAutoreg.proc) {
             return jsonRes(res, 409, { error: 'авторега UncensoredLabs уже идёт', ...ucAutoregPublic() });
         }
@@ -27487,7 +27492,16 @@ async function handleUcAutoregStart(req, res) {
         // остановил бы event loop дашборда целиком — панель, front-door и
         // проксирование Claude Code встали бы на всё это время.
         let scrapeNote = '';
+        // 🎯 Свежий список моложе 10 минут не перескрапываем: прокси живут минуты,
+        // а скрап всех источников стоит 1-3 мин ожидания на кнопке.
+        let fresh = false;
         try {
+            const st = fs.statSync(UC_FARM_PROXIES);
+            const lines = fs.readFileSync(UC_FARM_PROXIES, 'utf8').split(/\r?\n/).filter(l => l.trim()).length;
+            fresh = lines > 0 && Date.now() - st.mtimeMs < 10 * 60_000;
+            if (fresh) scrapeNote = `proxies: список ${Math.max(1, Math.round((Date.now() - st.mtimeMs) / 60000))} мин назад`;
+        } catch {}
+        if (!fresh) try {
             const vd = path.join(__dirname, '..', 'tools', 'proxy-validator');
             await execFileAsync('python', ['-m', 'proxy_scraper.find_for_host',
                 '--host', 'uncensoredlabs.dev', '--path', '/v1/models',
@@ -27509,7 +27523,10 @@ async function handleUcAutoregStart(req, res) {
         // Предварительный скрап кнопкой оставлен как прогрев файла: он же
         // обновляет UC_FARM_PROXIES для случая, когда ферма стартует с --no-scrape
         // по отладке.
-        const proc = spawn(py, ['-u', UC_FARM_SCRIPT, '--per-ip', String(perIp), '--rounds', String(rounds), '--parallel', String(parallel), '--proxies', UC_FARM_PROXIES], {
+        // 🎯 `--no-scrape`: свежий список уже собран предварительным скрапом
+        // выше. Без флага ферма скрапит ВТОРОЙ раз (ещё до трёх минут), и кнопка
+        // выглядит «долгим запуском».
+        const proc = spawn(py, ['-u', UC_FARM_SCRIPT, '--per-ip', String(perIp), '--rounds', String(rounds), '--parallel', String(parallel), '--no-scrape', '--proxies', UC_FARM_PROXIES], {
             cwd: path.dirname(UC_FARM_SCRIPT),
             windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
             env: { ...process.env, PYTHONIOENCODING: 'utf-8',

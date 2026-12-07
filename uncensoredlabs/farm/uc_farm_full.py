@@ -70,6 +70,283 @@ import subprocess as _sp
 
 from uc_mail_rpc import MailProcessClient
 
+# ── ранние отказы и бюджет времени ──────────────────────────────────────
+# 🪤 Скрапер проверяет адреса на /v1/models, а не на /signup: живой для API
+# прокси может не отдать страницу регистрации. Без дешёвой проверки ферма
+# платит goto-таймаутом (45-90 с) и уже созданным ящиком за каждый мёртвый
+# адрес. Любой HTTP-код (включая 403 от Cloudflare) = адрес живой; 000 и
+# таймаут = мёртвый. Это отсекает только недоступные, а не «CF не проходит».
+# 🪤 Порог 6 с отвергал ЖИВЫЕ адреса: живой прокси отдаёт 403 Cloudflare за
+# 4-8 с, а первый ответ через SOCKS бывал 7.6 с. Мёртвый висит до таймаута,
+# поэтому connect обрываем за 6 с, а полный ответ ждём до 20 с.
+PROXY_CHECK_TIMEOUT = float(os.environ.get("UC_PROXY_CHECK_TIMEOUT", "20"))
+# Сколько секунд ждать прохождения еслинтерстишла Cloudflare до отказа.
+# 🪤 25 с мало: напрямую заставка проходит за 5-9 с, а через медленный прокси
+# виджет ещё 0x0 к этому моменту. Исторический рабочий потолок - 45 с.
+CF_SECONDS = int(os.environ.get("UC_CF_SECONDS", "45"))
+# Сколько разных прокси пробовать на ОДИН ящик при раннем отказе (goto/CF).
+# Ящик дороже прокси: smailpro-аккаунт создаётся один раз и переиспользуется.
+EARLY_TRIES = int(os.environ.get("UC_EARLY_TRIES", "3"))
+
+
+def read_own_proxies():
+    """Свои прокси пула хаба (`routing/own-proxies.txt`) в формате URL.
+
+    🪤 Свободные SOCKS из скрапера живут минуты и на /signup чаще всего получают
+    блок; свои адреса с нод флота стабильны и отвечают заставкой CF за <1 с.
+    Форматы строк - как у `routing/lib/proxy-pool.js`: URL, `ip:port:user:pass`,
+    `ip:port`. Учётки в лог не попадают (см. mask_proxy).
+    """
+    path = os.path.abspath(os.path.join(HERE, "..", "..", "routing", "own-proxies.txt"))
+    out = []
+    try:
+        for line in open(path, encoding="utf-8"):
+            l = line.strip()
+            if not l or l.startswith("#"):
+                continue
+            if "://" in l:
+                p = l
+            else:
+                parts = l.split(":")
+                if len(parts) == 4:
+                    p = "http://%s:%s@%s:%s" % (parts[2], parts[3], parts[0], parts[1])
+                elif len(parts) == 2:
+                    p = "http://%s:%s" % (parts[0], parts[1])
+                else:
+                    continue
+            out.append(p)
+    except FileNotFoundError:
+        return []
+    return out
+
+
+def mask_proxy(p):
+    """URL прокси без учётки — для логов."""
+    if not p:
+        return "direct"
+    return re.sub(r"://[^@/]+@", "://***@", p)
+
+
+def playwright_proxy(p):
+    """Прокси для Camoufox/Playwright: учётка отдельными полями.
+
+    🪤 Свои прокси приходят как `http://user:pass@ip:port`. curl такую строку
+    понимает, а Playwright НЕТ: он ждёт `server` без userinfo и поля
+    `username`/`password`. Иначе Firefox отвечает
+    `NS_ERROR_PROXY_CONNECTION_REFUSED` на живом адресе (замер 07.12).
+    """
+    if not p:
+        return None
+    from urllib.parse import urlsplit, unquote
+    u = urlsplit(p)
+    host = u.hostname or ""
+    port = u.port
+    server = "%s://%s" % (u.scheme or "http", host)
+    if port:
+        server += ":%d" % port
+    cfg = {"server": server}
+    if u.username:
+        cfg["username"] = unquote(u.username)
+    if u.password:
+        cfg["password"] = unquote(u.password)
+    return cfg
+
+
+_GEO_CACHE = {}
+
+
+def proxy_geo(proxy):
+    """Гео выходного IP прокси для контекста: таймзона, координаты, локаль.
+
+    🪤 При прокси на УРОВНЕ БРАУЗЕРА Camoufox сам подбирает гео. В тёплом
+    браузере прокси задаётся на КОНТЕКСТ, и тогда эмуляция должна совпадать с
+    IP прокси вручную - иначе CF видит «русские часы с нидерландским IP».
+    Источник - ip-api.com по адресу самого прокси; кеш на процесс.
+    """
+    if not proxy:
+        return {}
+    host = re.sub(r".*@", "", proxy).split("://")[-1].split(":")[0]
+    if host in _GEO_CACHE:
+        return _GEO_CACHE[host]
+    out = {}
+    try:
+        req = urllib.request.Request(
+            "http://ip-api.com/json/%s?fields=status,timezone,lat,lon" % host,
+            headers={"User-Agent": "curl/8"})
+        d = json.load(urllib.request.urlopen(req, timeout=8))
+        if d.get("status") == "success" and d.get("timezone"):
+            out = {"timezone_id": d["timezone"],
+                   "geolocation": {"latitude": float(d.get("lat") or 0),
+                                   "longitude": float(d.get("lon") or 0)},
+                   "permissions": ["geolocation"]}
+    except Exception:
+        out = {}
+    _GEO_CACHE[host] = out
+    return out
+
+
+def context_options(proxy):
+    """Опции Playwright-контекста под конкретный прокси (тёплый браузер)."""
+    opts = {}
+    cfg = playwright_proxy(proxy)
+    if cfg:
+        opts["proxy"] = cfg
+    opts["locale"] = "en-US"
+    opts.update(proxy_geo(proxy))
+    return opts
+
+
+def preflight_proxy(browser, proxy, timeout=20):
+    """Браузерная предпроверка: открывается ли ФОРМА /signup через прокси.
+
+    🪤 curl видит заставку CF, но браузер на таком IP может не дождаться формы
+    (виджет 0x0/невидимый челлендж) - и ферма тратит ящик и до 45 с ожидания.
+    Здесь тёплый браузер открывает страницу в отдельном контексте и ждёт поле
+    email; дорого (~5-20 с), но только для адресов, прошедших curl.
+    Возвращает True/False; без тёплого браузера - True (проверку не делаем).
+    """
+    if browser is None or not proxy:
+        return True
+    ctx = None
+    try:
+        ctx = browser.new_context(**context_options(proxy))
+        pg = ctx.new_page()
+        pg.set_default_timeout(15000)
+        try:
+            pg.goto(SITE + "/signup", wait_until="commit", timeout=30000)
+        except Exception:
+            return False
+        end = time.time() + timeout
+        while time.time() < end:
+            try:
+                if pg.evaluate("() => !!(document.querySelector('input[type=email],input[name=email]'))"):
+                    return True
+            except Exception:
+                pass
+            if _cf_frame_geo(pg):
+                _cf_click(pg)
+            time.sleep(0.5)
+        return False
+    except Exception:
+        return False
+    finally:
+        try:
+            if ctx is not None:
+                ctx.close()
+        except Exception:
+            pass
+
+
+def proxy_http_ok(proxy, timeout=PROXY_CHECK_TIMEOUT):
+    """Живой ли прокси ДЛЯ РЕГИСТРАЦИИ: /signup отдаёт заставку, а не блок.
+
+    🪤 Прежняя проверка принимала любой HTTP-код («403 = адрес живой»), и
+    прокси, которым CF показывает жёсткий блок, тратили попытку. Здесь читаем
+    тело: заставка (challenge-platform/just a moment/turnstile) или обычная
+    страница 200 = годен; блок CF или пусто/000 = нет. Свободные прокси
+    флапают, поэтому функция вызывается дважды: на старте и перед браузером.
+    """
+    if not proxy:                      # UC_DIRECT=1 — прямой канал, проверять нечего
+        return True
+    try:
+        r = _sp.run(
+            ["curl", "-s", "--connect-timeout", "6", "-m", str(int(timeout)),
+             "-x", proxy, SITE + "/signup"],
+            capture_output=True, timeout=timeout + 6)
+    except Exception:
+        return False
+    # 🪤 Без text=True: локальная кодировка Windows (cp1251) роняет декод UTF-8.
+    body = (r.stdout or b"").decode("utf-8", "ignore").lower()
+    if not body:
+        return False
+    if any(m in body for m in ("you have been blocked", "attention required",
+                               "cf-error-details", "error 1020")):
+        return False
+    return any(m in body for m in ("challenge-platform", "just a moment",
+                                   "turnstile", "cf-chl", "<html", "<!doctype"))
+
+
+def _page_diag(pg):
+    """Снимок страницы на момент отказа: что реально отдал сайт через прокси.
+
+    🪤 «Капча не появлялась» снаружи одинаково выглядит у блок-страницы CF,
+    у ошибки прокси и у несмонтированного React. Без снимка причина неизвестна -
+    именно так прогон 06.12 дал 0 кликов и никаких деталей.
+    """
+    try:
+        diag = pg.evaluate("""() => ({
+            url: location.href,
+            title: document.title || '',
+            bodyLen: document.body ? (document.body.innerText || '').length : -1,
+            text: ((document.body && document.body.innerText) || '').replace(/\\s+/g, ' ').slice(0, 240),
+            iframes: [...document.querySelectorAll('iframe')].map(f => f.src || '').slice(0, 6),
+            cfField: !!document.querySelector('input[name="cf-turnstile-response"]'),
+            forms: document.querySelectorAll('form').length,
+        })""")
+    except Exception as e:
+        return {"err": type(e).__name__ + ":" + str(e)[:80]}
+    # 🪤 iframe виджета может жить в shadow root: document.querySelectorAll его не
+    # видит, а Playwright-фреймы видит. Поэтому в снимок идёт дерево фреймов с
+    # геометрией - по нему ясно, кадр есть и какого он размера, или его нет вовсе.
+    frames = []
+    for f in pg.frames:
+        try:
+            bb = f.frame_element().bounding_box()
+        except Exception:
+            bb = None
+        frames.append({"url": (f.url or "")[:110],
+                       "box": [round(bb["x"]), round(bb["y"]), round(bb["width"]), round(bb["height"])] if bb else None})
+    diag["frames"] = frames
+    return diag
+
+
+def wait_until(fn, timeout, step=0.5):
+    """Ждать ФАКТ, а не время: возвращает первое истинное значение или None."""
+    end = time.time() + timeout
+    while time.time() < end:
+        try:
+            v = fn()
+        except Exception:
+            v = None
+        if v:
+            return v
+        time.sleep(step)
+    return None
+
+
+def session_of(pg):
+    """Сессионная кука UC (authjs), если она уже установлена в контексте.
+
+    🪤 В GAZAI-ферме функция есть, в UC-код её скопировали только вызовом:
+    проба после verify падала NameError, которую try/except скрывал, а без
+    глушилки - роняла уже зарегистрированный аккаунт (прогон 08:20).
+    """
+    try:
+        for c in pg.context.cookies("https://uncensoredlabs.dev"):
+            if c.get("name") == "__Secure-authjs.session-token":
+                return c.get("value")
+    except Exception:
+        pass
+    return None
+
+
+def key_available_usd(secret, timeout=15):
+    """Фактический доступный баланс ключа через /v1/key.
+
+    🪤 `409 No trial verification is required` не означает ноль: $0.10
+    начисляется сам при подтверждении почты (замер 07.12: claim-ветка 409,
+    а ключ показывает $0.10). Пишем в пул реальную цифру, а не флаг claim.
+    """
+    try:
+        req = urllib.request.Request(
+            SITE + "/v1/key", headers={"Authorization": "Bearer " + secret})
+        d = json.load(urllib.request.urlopen(req, timeout=timeout)).get("data") or {}
+        v = d.get("available_usd")
+        return float(v) if v is not None else None
+    except Exception:
+        return None
+
+
 
 def make_mailbox(proxy=None):
     """Поднять процесс-ящик smailpro и создать @gmail.com.
@@ -161,7 +438,7 @@ def save_pool(rec):
             sys.path.insert(0, HERE)
         import uc_pool
         email = rec.get("email") or rec.get("acc") or ""
-        record = uc_pool.make_record(email, key, None,
+        record = uc_pool.make_record(email, key, rec.get("balance"),
                                      acc_id=rec.get("acc"),
                                      note="farm" if not rec.get("claimed") else None)
         n = uc_pool.pool_append(record, pool=POOL)
@@ -174,7 +451,7 @@ def save_pool(rec):
 
 
 
-def read_verify_link(m, deadline_s=240):
+def read_verify_link(m, deadline_s=240, contains=None):
     """Ссылка подтверждения из письма smailpro.
 
     Чтение перекладывается на процесс-ящик: письмо приходит на api.sonjj.com
@@ -187,12 +464,18 @@ def read_verify_link(m, deadline_s=240):
     """
     if m.get("proc") and m["proc"].poll() is not None:
         log("verify DIAG: почтовый процесс УЖЕ МЁРТВ (rc=%s)" % m["proc"].returncode)
-    r = _mail_ask(m, cmd="link", deadline=deadline_s, timeout=deadline_s + 60)
+    req = {"cmd": "link", "deadline": deadline_s}
+    if contains:
+        req["contains"] = contains
+    r = _mail_ask(m, **req)
     log("verify DIAG: link-ответ ok=%s err=%s link=%s" % (
         r.get("ok"), str(r.get("error"))[:80], bool(r.get("link"))))
     if not r.get("ok"):
         # вторая попытка: процесс мог моргнуть
-        r2 = _mail_ask(m, cmd="link", deadline=60, timeout=120)
+        req2 = {"cmd": "link", "deadline": 60}
+        if contains:
+            req2["contains"] = contains
+        r2 = _mail_ask(m, **req2)
         log("verify DIAG: повтор ok=%s link=%s" % (r2.get("ok"), bool(r2.get("link"))))
         if r2.get("link"):
             return r2["link"]
@@ -240,6 +523,42 @@ def _cf_frame_geo(pg):
         return (bb["x"] + 30.0, bb["y"] + bb["height"] / 2.0,
                 bb["width"], bb["height"])
     return None
+
+
+def _cf_click(pg):
+    """Клик по чекбоксу Turnstile: СНАЧАЛА прокрутить кадр в видимую область.
+
+    🪤 Виджет на форме лежит ниже первого экрана (y 721-841 при окне 900).
+    `pg.mouse.click` не прокручивает страницу: без scrollIntoView клик уходит
+    в пустоту, и снаружи это «виджет не нажимается» (канон GAZAI, замер
+    25.11). После прокрутки координаты кадра меняются — берём бокс заново.
+    """
+    for f in pg.frames:
+        if "challenges.cloudflare" not in (f.url or ""):
+            continue
+        try:
+            el = f.frame_element()
+            bb = el.bounding_box()
+            if not bb or bb.get("width", 0) < 20 or bb.get("height", 0) < 10:
+                continue
+            try:
+                el.scroll_into_view_if_needed(timeout=2000)
+                time.sleep(0.2)
+                bb = el.bounding_box()
+            except Exception:
+                pass
+            if not bb:
+                continue
+            cx, cy = bb["x"] + 30.0, bb["y"] + bb["height"] / 2.0
+            pg.mouse.move(cx - 220, cy - 120, steps=15)
+            time.sleep(0.3)
+            pg.mouse.move(cx, cy, steps=22)
+            time.sleep(0.45)
+            pg.mouse.click(cx, cy)
+            return True
+        except Exception:
+            continue
+    return False
 
 
 def _cf_slot(pg):
@@ -299,22 +618,29 @@ def wait_tok(pg, tag="", quiet=40):
 
     ctx = pg.context
     clicked = 0
-    deadline = time.time() + max(quiet, 45)
+    # 🪤 Потолок ожидания — CF_SECONDS (25 с), а не max(quiet, 45): на мёртвом
+    # по CF прокси лишние 20 с ничего не решают, а аккаунт и ящик уже ждут.
+    deadline = time.time() + max(10, quiet)
+    dead_since = None
     while time.time() < deadline:
-        geo = _cf_frame_geo(pg)
-        if geo:
-            cx, cy = geo[0], geo[1]
-            try:
-                # Человекоподобный подвод: телепорт курсора Turnstile ловит.
-                pg.mouse.move(cx - 220, cy - 120, steps=15)
-                time.sleep(0.3)
-                pg.mouse.move(cx, cy, steps=22)
-                time.sleep(0.45)
-                pg.mouse.click(cx, cy)
-                clicked += 1
-                log(tag, f"cf: клик #{clicked} ({cx:.0f},{cy:.0f})")
-            except Exception as e:
-                log(tag, "cf: клик не удался:", str(e)[:60])
+        # 🪤 Прокси, который «висит» с пустым документом, не пройдёт CF никогда:
+        # 15 с пустого body - ранний выход вместо полных 45 с (замер 07.12:
+        # один такой адрес стоил 81 с ожидания).
+        try:
+            body_len = pg.evaluate("() => document.body ? document.body.innerText.length : -1")
+        except Exception:
+            body_len = -1
+        if body_len <= 0:
+            if dead_since is None:
+                dead_since = time.time()
+            elif time.time() - dead_since > 15:
+                log(tag, "cf: пустой документ >15 с — прокси не тянет страницу")
+                return ""
+        else:
+            dead_since = None
+        if _cf_click(pg):
+            clicked += 1
+            log(tag, f"cf: клик #{clicked}")
         # Опрос частый: проверка проходит за 1-2с после клика, ждать 10с впустую
         # незачем. Это assess-поллинг getResponse, а не перерисовка страницы.
         for _ in range(12):
@@ -326,7 +652,7 @@ def wait_tok(pg, tag="", quiet=40):
             if has_form():
                 log(tag, f"cf: форма открыта (после {clicked} клик(ов))")
                 return "FORM_OPEN"
-        if _cf_clearance(ctx) and not geo:
+        if _cf_clearance(ctx) and _cf_frame_geo(pg) is None:
             # Кука уже есть, кадра больше нет — проверка пройдена, но форма ещё
             # не отрисовалась. Даём странице доехать, не кликая повторно.
             for _ in range(20):
@@ -358,7 +684,7 @@ def _cap_signup(resp, events, bodies):
                 or "api/auth/verify-email" in u):
             ev = {"u": u, "s": resp.status, "t": ""}
             try:
-                ev["t"] = (resp.text() or "")[:300]
+                ev["t"] = (resp.text() or "")[:2000]
             except Exception:
                 pass
             events.append(ev)
@@ -369,7 +695,7 @@ def _cap_signup(resp, events, bodies):
         pass
 
 
-def farm_one(p, idx, proxy, mailbox):
+def farm_one(p, idx, proxy, mailbox, warm_browser=None):
     """Возвращает rec или None. Один аккаунт полный цикл.
 
     🪤 Движок — ТОЛЬКО Camoufox. Chromium/Chrome на этом челлендже бесполезен по
@@ -381,38 +707,70 @@ def farm_one(p, idx, proxy, mailbox):
     """
     prof = os.path.join(PROF, f"f{idx}_{int(time.time())}")
     tag = f"[{idx}]"
+    t_acc = time.time()
+    # 🎯 Ящик может создаваться В ФОНЕ (воркер передаёт holder с event/mb):
+    # открытие страницы и CF-заставка идут параллельно с созданием ящика.
+    # Ждём его только там, где он реально нужен - перед заполнением формы.
+    def _mb_peek():
+        try:
+            if isinstance(mailbox, dict) and "event" in mailbox:
+                return (mailbox.get("mb") or {}).get("addr", "")
+            return (mailbox or {}).get("addr", "")
+        except Exception:
+            return ""
+
+    def _mb_resolve():
+        nonlocal mailbox
+        if isinstance(mailbox, dict) and "event" in mailbox:
+            mailbox["event"].wait(timeout=200)
+            mailbox = mailbox.get("mb") or {}
+        return mailbox
     # 🪤 geoip требует extra `camoufox[geoip]` (maxminddb). Без него Camoufox
     # падает на КАЖДОМ аккаунте: «Please install the geoip extra to use this
     # feature». Аккаунт не создаётся вовсе, а выглядит это как отказ площадки.
     # Проверяем наличие и откатываемся на geoip=False — без геолокации ферма
     # работает, с падающим импортом не работает никогда.
-    _geoip = True
-    try:
-        from camoufox.geolocation import geoip_allowed
-        geoip_allowed()
-    except Exception as e:
-        log(tag, "geoip выключен:", str(e)[:90])
-        _geoip = False
-    kw = dict(headless=False, humanize=10.0, os="windows", geoip=_geoip,
-              persistent_context=True, user_data_dir=prof,
-              disable_coop=True, main_world_eval=True, i_know_what_im_doing=True,
-              window=(1280, 900))
-    if proxy:
-        kw["proxy"] = {"server": proxy}
-    fox = Camoufox(**kw)
-    # 🪤 InvalidIP («Failed to get IP address» от ipecho.net) вылетает ИЗ
-    # __enter__, когда прокси умер между проверкой и запуском. Раньше это
-    # роняло попытку целиком снаружи try — теперь ловим и откатываемся на
-    # geoip=False: без геолокации аккаунт создаётся, без браузера — нет.
-    try:
-        ctx = fox.__enter__()
-    except Exception as e:
-        if "IP address" not in str(e) or not _geoip:
-            raise
-        log(tag, "geoip: прокси не отдал IP — повтор без геолокации:", str(e)[:90])
-        kw["geoip"] = False
+    fox = None
+    if warm_browser is not None:
+        # 🎯 Тёплый браузер воркера: новый контекст на аккаунт вместо холодного
+        # старта Camoufox (~15 с). Только прямой канал: прокси на контексте
+        # разошёлся бы с geoip браузера.
+        try:
+            opts = context_options(proxy)
+            ctx = warm_browser.new_context(**opts)
+            log(tag, "тёплый контекст:", opts.get("timezone_id") or "без гео",
+                mask_proxy(proxy))
+        except Exception as e:
+            log(tag, "тёплый контекст не поднялся:", str(e)[:80])
+            return None
+    else:
+        _geoip = True
+        try:
+            from camoufox.geolocation import geoip_allowed
+            geoip_allowed()
+        except Exception as e:
+            log(tag, "geoip выключен:", str(e)[:90])
+            _geoip = False
+        kw = dict(headless=False, humanize=10.0, os="windows", geoip=_geoip,
+                  persistent_context=True, user_data_dir=prof,
+                  disable_coop=True, main_world_eval=True, i_know_what_im_doing=True,
+                  window=(1280, 900))
+        if proxy:
+            kw["proxy"] = playwright_proxy(proxy)
         fox = Camoufox(**kw)
-        ctx = fox.__enter__()
+        # 🪤 InvalidIP («Failed to get IP address» от ipecho.net) вылетает ИЗ
+        # __enter__, когда прокси умер между проверкой и запуском. Раньше это
+        # роняло попытку целиком снаружи try — теперь ловим и откатываемся на
+        # geoip=False: без геолокации аккаунт создаётся, без браузера — нет.
+        try:
+            ctx = fox.__enter__()
+        except Exception as e:
+            if "IP address" not in str(e) or not _geoip:
+                raise
+            log(tag, "geoip: прокси не отдал IP — повтор без геолокации:", str(e)[:90])
+            kw["geoip"] = False
+            fox = Camoufox(**kw)
+            ctx = fox.__enter__()
     rec = None
     try:
         pg = ctx.pages[0] if ctx.pages else ctx.new_page()
@@ -426,10 +784,14 @@ def farm_one(p, idx, proxy, mailbox):
                 pg.goto(SITE + "/signup", wait_until="commit", timeout=45000)
             except Exception:
                 log(tag, "FAIL goto"); save({"idx": idx, "acc": "", "secret": "", "proxy": proxy,
-                                             "email": mailbox["addr"], "stage": "goto_fail",
-                                             "ts": time.strftime("%Y-%m-%dT%H:%M:%S")}); return None
+                                             "email": _mb_peek(), "stage": "goto_fail",
+                                             "ts": time.strftime("%Y-%m-%dT%H:%M:%S")})
+                # early=True: ящик уже создан — воркер попробует другой прокси
+                # с тем же ящиком, а не сожжёт его вместе с попыткой.
+                return {"stage": "goto_fail", "early": True}
         time.sleep(2)
-        tok = wait_tok(pg, tag=tag, quiet=45)
+        tok = wait_tok(pg, tag=tag, quiet=CF_SECONDS)
+        log(tag, "страница+CF: %.1f с, токен=%s" % (time.time() - t_acc, bool(tok) and tok != "FORM_OPEN"))
         if tok == "FORM_OPEN":
             # Cloudflare пропущен (interstitial), но на САМОЙ ФОРМЕ свой второй
             # Turnstile. Прежний код ждал токен 40с — снаружи это выглядело как
@@ -441,22 +803,14 @@ def farm_one(p, idx, proxy, mailbox):
             # объявляет «форма без токена» уже после того, как CF принял.
             # Честный признак успеха — ответ сервера на POST /sign-up/access-key:
             # если он 200 и вернул key, проверка пройдена, чем бы ни выглядел input.
-            log(tag, "форма открыта")
+            log(tag, "форма открыта (%.1f с)" % (time.time() - t_acc))
             for att in range(1, 4):
                 geo = _cf_frame_geo(pg)
                 if not geo:
                     log(tag, f"форма: CF-кадра нет (попытка {att}) — проверка уже пройдена")
                     break
-                cx, cy = geo[0], geo[1]
-                try:
-                    pg.mouse.move(cx - 220, cy - 120, steps=15)
-                    time.sleep(0.3)
-                    pg.mouse.move(cx, cy, steps=22)
-                    time.sleep(0.45)
-                    pg.mouse.click(cx, cy)
-                    log(tag, f"форма: клик #{att} ({cx:.0f},{cy:.0f})")
-                except Exception as e:
-                    log(tag, "форма: клик не удался:", str(e)[:60])
+                if _cf_click(pg):
+                    log(tag, f"форма: клик #{att}")
                 time.sleep(3)
                 tok = pg.evaluate(_TOK_JS) or ""
                 if tok:
@@ -469,9 +823,13 @@ def farm_one(p, idx, proxy, mailbox):
             if not tok:
                 log(tag, "форма: токена нет, но пробую POST — признак успеха даст сервер")
         elif not tok:
-            log(tag, "no signup token"); save({"idx": idx, "acc": "", "secret": "", "proxy": proxy,
-                                               "email": mailbox["addr"], "stage": "no_signup_token",
-                                               "ts": time.strftime("%Y-%m-%dT%H:%M:%S")}); return None
+            diag = _page_diag(pg)
+            log(tag, "no signup token (%.1f с), страница: %s" % (time.time() - t_acc, json.dumps(diag, ensure_ascii=False)[:500]))
+            save({"idx": idx, "acc": "", "secret": "", "proxy": proxy,
+                  "email": _mb_peek(), "stage": "no_signup_token",
+                  "diag": diag, "ts": time.strftime("%Y-%m-%dT%H:%M:%S")})
+            # early=True: тот же ящик пойдёт в следующую попытку с другим прокси.
+            return {"stage": "no_signup_token", "early": True}
         # ── signup: РАБОЧИЙ ПУТЬ через штатную форму (как в full_flow.py) ──
         # 🪤 Прежний путь — голый `fetch /api/auth/sign-up/access-key` с
         # ручным `X-Turnstile-Token` — не работает: токен из
@@ -501,11 +859,19 @@ def farm_one(p, idx, proxy, mailbox):
         if not ready_fields:
             log(tag, "форма не отрисовалась (нет полей)")
             save({"idx": idx, "acc": "", "secret": "", "proxy": proxy,
-                  "email": mailbox["addr"], "stage": "no_fields",
+                  "email": _mb_peek(), "stage": "no_fields",
+                  "ts": time.strftime("%Y-%m-%dT%H:%M:%S")})
+            return {"stage": "no_fields", "early": True}
+
+        # 2. Ящик нужен прямо сейчас: ждём фоновое создание (обычно уже готов).
+        mailbox = _mb_resolve()
+        if not (mailbox or {}).get("addr"):
+            log(tag, "ящик не создан — регистрацию не начать")
+            save({"idx": idx, "acc": "", "secret": "", "proxy": proxy,
+                  "email": "", "stage": "mailbox_fail",
                   "ts": time.strftime("%Y-%m-%dT%H:%M:%S")})
             return None
-
-        # 2. заполняем email/password и сверяем фактическое содержимое
+        # заполняем email/password и сверяем фактическое содержимое
         pw = "Ul" + str(idx) + "!x" + "".join(random.choices(string.ascii_letters, k=4))
         try:
             eb = pg.locator("input[type=email],input[name=email]").first
@@ -527,7 +893,7 @@ def farm_one(p, idx, proxy, mailbox):
             save({"idx": idx, "acc": "", "secret": "", "proxy": proxy,
                   "email": mailbox["addr"], "stage": "empty_fields",
                   "ts": time.strftime("%Y-%m-%dT%H:%M:%S")})
-            return None
+            return {"stage": "empty_fields", "early": True}
 
         # 3. чекбокс согласия (без него кнопка серая)
         try:
@@ -538,21 +904,14 @@ def farm_one(p, idx, proxy, mailbox):
             pass
 
         # 4. виджет на форме: прокрутить и прожать до исчезновения кадра
-        for att in range(1, 6):
-            geo = _cf_frame_geo(pg)
-            if not geo:
+        # 🪤 Прежние 5 попыток по 4 с — чистая потеря: кадр виджета остаётся
+        # даже после прохождения, признак успеха даёт сервер, не исчезновение.
+        for att in range(1, 3):
+            if not _cf_frame_geo(pg):
                 break
-            cx, cy = geo[0], geo[1]
-            try:
-                pg.mouse.move(cx - 220, cy - 120, steps=15)
-                time.sleep(0.3)
-                pg.mouse.move(cx, cy, steps=22)
-                time.sleep(0.45)
-                pg.mouse.click(cx, cy)
-                log(tag, f"форма: клик #{att} ({cx:.0f},{cy:.0f})")
-            except Exception:
-                pass
-            time.sleep(4)
+            if _cf_click(pg):
+                log(tag, f"форма: клик #{att}")
+            time.sleep(3)
             if not _cf_frame_geo(pg):
                 break
 
@@ -568,22 +927,17 @@ def farm_one(p, idx, proxy, mailbox):
                         break
                 except Exception:
                     continue
-            for _ in range(12):
-                time.sleep(2)
-                if any("sign-up/email" in e["u"] for e in events):
-                    break
-            if any("sign-up/email" in e["u"] for e in events):
-                log(tag, "регистрация отправлена (попытка %d)" % attempt)
-                time.sleep(4)
+            sent = wait_until(lambda: any("sign-up/email" in e["u"] for e in events), 12, 1)
+            if sent:
+                log(tag, "регистрация отправлена (попытка %d, %.1f с)" % (attempt, time.time() - t_acc))
+                # Тело может доехать на 1-2 с позже статуса; ждём его коротко, а
+                # если не пришло — ниже сработает fallback по `events` (статус).
+                wait_until(lambda: bodies.get("/api/auth/sign-up/email"), 4, 0.5)
                 r = bodies.get("/api/auth/sign-up/email", "")
                 break
             # не ушло — могли не прожать виджет, пробуем ещё
             if _cf_frame_geo(pg):
-                geo = _cf_frame_geo(pg)
-                try:
-                    pg.mouse.click(geo[0], geo[1])
-                except Exception:
-                    pass
+                _cf_click(pg)
                 time.sleep(4)
 
         if not r:
@@ -600,7 +954,26 @@ def farm_one(p, idx, proxy, mailbox):
             save({"idx": idx, "acc": "", "secret": "", "proxy": proxy,
                   "email": mailbox["addr"], "stage": stage,
                   "err": str(r)[:120], "ts": time.strftime("%Y-%m-%dT%H:%M:%S")})
-            return None
+            # 🪤 Аккаунт НЕ создан (POST не ушёл или сервер отказал) - ящик цел,
+            # пробуем другой прокси. Раньше отказ без POST молча терял попытку.
+            # Но IP-лимит площадки другой прокси не лечит, а на прямом канале
+            # прокси один - повторять бессмысленно (замер 08:28: 429 5/24ч).
+            limited = "ip_limit" in str(r) or "reached the limit" in str(r)
+            if not proxy or limited:
+                return None
+            return {"stage": stage, "early": True}
+
+        # 🔴 Аккаунт зарегистрирован — сразу пишем в банк почту, ПАРОЛЬ и user id.
+        # Если прогон упадёт на verify/login/ключе, аккаунт не потерян: в UC он
+        # существует, и по этим трём полям его можно добить вручную. Прежняя
+        # версия сохраняла пароль только в конце и теряла его при любом сбое.
+        m_uid = re.search(r'"id"\s*:\s*"([0-9a-f-]{36})"', str(r))
+        uid_early = m_uid.group(1) if m_uid else ""
+        save({"idx": idx, "acc": mailbox["addr"], "email": mailbox["addr"],
+              "password": pw, "uid": uid_early, "proxy": proxy,
+              "box": mailbox.get("triple"),
+              "stage": "registered", "ts": time.strftime("%Y-%m-%dT%H:%M:%S")})
+        log(tag, "registered: uid=%s, пароль сохранён в банк" % (uid_early or "?"))
 
         # verify-email: подтверждение почты ПО ССЫЛКЕ из письма.
         # 🪤 Кредит $0.10 начисляется сам при подтверждении почты — но без
@@ -612,9 +985,10 @@ def farm_one(p, idx, proxy, mailbox):
             log(tag, "verify link:", link[:80])
             try:
                 pg.goto(link, wait_until="commit", timeout=45000)
-                time.sleep(5)
-                # CF-заставка на странице верификации: пробить циклом
-                for att in range(1, 7):
+                time.sleep(2)
+                # CF-заставка на странице верификации: ждём факт частым опросом,
+                # а не шагом 3 с (18 с слепых пауз в прежней версии).
+                for att in range(1, 15):
                     try:
                         body = str(pg.evaluate(
                             "() => (document.body?document.body.innerText:'').slice(0,300)"))
@@ -625,21 +999,18 @@ def farm_one(p, idx, proxy, mailbox):
                                      or "just a moment" in low):
                         log(tag, "verify: контент появился (CF попыток: %d)" % (att - 1))
                         break
-                    geo = _cf_frame_geo(pg)
-                    if geo:
-                        try:
-                            pg.mouse.move(geo[0] - 220, geo[1] - 120, steps=15)
-                            time.sleep(0.3)
-                            pg.mouse.move(geo[0], geo[1], steps=22)
-                            time.sleep(0.45)
-                            pg.mouse.click(geo[0], geo[1])
-                        except Exception:
-                            pass
-                    time.sleep(3)
+                    if _cf_frame_geo(pg):
+                        _cf_click(pg)
+                    time.sleep(1)
             except Exception as e:
                 log(tag, "goto verify:", str(e)[:70])
         else:
             log(tag, "verify письма нет — кредит не начислился")
+        # Замер: дала ли верификация сессию. Если когда-нибудь даст - логин
+        # можно будет пропустить целиком (сейчас канон говорит, что нет).
+        # Без try: глушилка скрыла строку в прогоне 08:02, теперь любой сбой
+        # увиден в общем ERR.
+        log(tag, "сессия после verify:", bool(session_of(pg)))
 
         
 # login: РАБОЧИЙ ПУТЬ — email+пароль через штатную кнопку.
@@ -648,12 +1019,12 @@ def farm_one(p, idx, proxy, mailbox):
         # Turnstile-токен, которого нет — тот же 403, что и на signup.
         acc = mailbox["addr"]  # для email-аккаунтов входной идентификатор
         pg.goto(SITE + "/login", wait_until="commit", timeout=45000)
-        time.sleep(2)
         login_events = []
         login_bodies = {}
         pg.on("response", lambda r: _cap_signup(r, login_events, login_bodies))
         ready = False
-        for att in range(1, 10):
+        # Ждать поле email, а не 2+27 с слепых шагов: опрос 0.75 с, потолок 15 с.
+        for att in range(1, 21):
             try:
                 ready = bool(pg.evaluate(
                     "() => Boolean(document.querySelector('input[type=email],input[name=email]'))"))
@@ -661,17 +1032,9 @@ def farm_one(p, idx, proxy, mailbox):
                 ready = False
             if ready:
                 break
-            geo = _cf_frame_geo(pg)
-            if geo:
-                try:
-                    pg.mouse.move(geo[0] - 220, geo[1] - 120, steps=15)
-                    time.sleep(0.3)
-                    pg.mouse.move(geo[0], geo[1], steps=22)
-                    time.sleep(0.45)
-                    pg.mouse.click(geo[0], geo[1])
-                except Exception:
-                    pass
-            time.sleep(3)
+            if _cf_frame_geo(pg):
+                _cf_click(pg)
+            time.sleep(0.75)
         if not ready:
             log(tag, "форма входа не открылась")
             save({"idx": idx, "acc": acc, "secret": "", "proxy": proxy,
@@ -689,19 +1052,13 @@ def farm_one(p, idx, proxy, mailbox):
         except Exception as e:
             log(tag, "fill login FAIL:", str(e)[:80])
         # виджет на форме входа
-        for att in range(1, 5):
-            geo = _cf_frame_geo(pg)
-            if not geo:
+        # 🪤 Как и на signup: кадр виджета остаётся и после прохождения, признак
+        # успеха — ответ sign-in. Двух кликов по 3 с достаточно.
+        for att in range(1, 3):
+            if not _cf_frame_geo(pg):
                 break
-            try:
-                pg.mouse.move(geo[0] - 220, geo[1] - 120, steps=15)
-                time.sleep(0.3)
-                pg.mouse.move(geo[0], geo[1], steps=22)
-                time.sleep(0.45)
-                pg.mouse.click(geo[0], geo[1])
-            except Exception:
-                pass
-            time.sleep(5)
+            _cf_click(pg)
+            time.sleep(3)
         for sel in ("button:has-text('Sign in')", "button:has-text('Log in')",
                     "form button[type=submit]", "button[type=submit]"):
             try:
@@ -712,21 +1069,28 @@ def farm_one(p, idx, proxy, mailbox):
                     break
             except Exception:
                 continue
-        time.sleep(8)
+        # 🪤 Ждём ОТВЕТ на sign-in и сессию, а не 8 секунд подряд: на быстром
+        # прокси ответ приходит за 1-2 с, и прежняя пауза была чистой потерей.
+        wait_until(lambda: next((v for k, v in login_bodies.items() if "sign-in" in k), ""), 15, 0.5)
         r = next((v for k, v in login_bodies.items() if "sign-in" in k), "")
-        me = pg.evaluate(
-            "async()=>{const r=await fetch('/api/account/me',{credentials:'include'});"
-            "return r.status+' '+(await r.text()).slice(0,300);}")
-        log(tag, "сессия:", str(me)[:90])
+        def _me():
+            s = pg.evaluate(
+                "async()=>{const r=await fetch('/api/account/me',{credentials:'include'});"
+                "return r.status+' '+(await r.text()).slice(0,300);}")
+            return s if '"user"' in str(s) else ""
+        me = wait_until(_me, 8, 0.5) or str(_me())
+        log(tag, "сессия:", str(me)[:90], "(%.1f с)" % (time.time() - t_acc))
         if '"user"' not in str(me):
             save({"idx": idx, "acc": acc, "secret": "", "proxy": proxy,
-                  "email": mailbox["addr"], "stage": "login_fail",
+                  "email": mailbox["addr"], "password": pw, "uid": uid_early,
+                  "link": link, "stage": "login_fail",
                   "err": str(me)[:100], "ts": time.strftime("%Y-%m-%dT%H:%M:%S")})
             return None
 
-        # key
-        pg.goto(SITE + "/dashboard/keys", wait_until="commit", timeout=45000)
-        time.sleep(9)
+        # key: БЕЗ перехода на /dashboard/keys. Ключ создаёт
+        # POST /api/account/keys с X-Account-ID и X-Client-Instance, а обе
+        # величины доступны с ЛЮБОЙ страницы сайта - сессия уже стоит после
+        # login. Прежний goto + до 20 с ожидания страницы были чистой потерей.
         secret = ""
         for attempt in range(3):
             me = pg.evaluate("async()=>{const r=await fetch('/api/account/me',{credentials:'include'});return r.status+' '+(await r.text());}")
@@ -749,8 +1113,12 @@ def farm_one(p, idx, proxy, mailbox):
             else:
                 time.sleep(3)
         if not secret:
-            log(tag, "NO KEY"); save({"idx": idx, "acc": acc, "secret": "", "proxy": proxy, "stage": "no_key"}); return None
-        log(tag, "KEY ok", secret[:14] + "...")
+            log(tag, "NO KEY"); save({"idx": idx, "acc": acc, "secret": "", "proxy": proxy,
+                                      "email": mailbox["addr"], "password": pw, "uid": uid,
+                                      "link": link, "stage": "no_key"}); return None
+        log(tag, "KEY ok", secret[:14] + "...", "(%.1f с)" % (time.time() - t_acc))
+        bal = key_available_usd(secret)
+        log(tag, "баланс ключа:", bal, "USD")
 
         # verify-email + claim (сессия уже загружена на /dashboard/keys — годится)
         ve = pg.evaluate("""async (h) => {
@@ -761,10 +1129,15 @@ def farm_one(p, idx, proxy, mailbox):
         log(tag, "verify-email:", ve[:100])
         claimed = False
         if ve.startswith("200"):
-            # trial-токен читаем из письма smailpro (cmd=code), не из mail.tm
-            cr = _mail_ask(mailbox, cmd="code", deadline=180, timeout=240)
-            ctok = cr.get("code") or ""
-            log(tag, "claim token:", bool(ctok))
+            # 🪤 Письмо триала содержит ССЫЛКУ /verify-trial#token=..., а не
+            # 6-значный код: wait_code искал код, не находил, и ключ оставался
+            # с $0 (прогон 09:35). Сначала ссылка, код - фолбэк для старых писем.
+            tlink = read_verify_link(mailbox, deadline_s=180, contains="verify-trial")
+            ctok = tlink.split("#token=")[-1].split("&")[0] if "#token=" in tlink else ""
+            if not ctok:
+                cr = _mail_ask(mailbox, cmd="code", deadline=120, timeout=180)
+                ctok = cr.get("code") or ""
+            log(tag, "claim token:", bool(ctok), "из ссылки" if "#token=" in tlink else "")
             if ctok:
                 c = pg.evaluate("""async (h) => {
                     const r = await fetch('/api/account/trial/claim', {method:'POST', credentials:'include',
@@ -774,19 +1147,32 @@ def farm_one(p, idx, proxy, mailbox):
                 log(tag, "claim:", c[:100])
                 claimed = c.startswith("200")
 
+        # 🪤 Баланс читался ДО trial-шага: кредит, начисленный при подтверждении
+        # почты/claim, в запись и пул не попадал - аккаунт выглядел как $0 при
+        # живой копейке. Перечитываем ключом после claim.
+        bal2 = key_available_usd(secret)
+        if bal2 is not None:
+            bal = bal2
+        if bal:
+            log(tag, "баланс после claim:", bal, "USD")
+
         rec = {"idx": idx, "acc": acc, "secret": secret, "email": mailbox["addr"],
-               "claimed": claimed, "proxy": proxy.split("@")[-1],
+               "password": pw, "uid": uid, "link": link,
+               "claimed": claimed, "balance": bal, "proxy": proxy.split("@")[-1],
                "ts": time.strftime("%Y-%m-%dT%H:%M:%S")}
         save(rec)
         # В пул хаба пишем ДО лога DONE: аккаунт уже рабочий (ключ есть), и
         # ротация должна видеть его, даже если claim не удался.
         save_pool(rec)
-        log(tag, "DONE claimed:", claimed)
+        log(tag, "DONE claimed:", claimed, "(%.1f с)" % (time.time() - t_acc))
         return rec
     except Exception as e:
         log(tag, "ERR", str(e)[:140])
         try:
             save({"idx": idx, "acc": locals().get("acc", ""), "secret": locals().get("secret", ""),
+                  "email": mailbox["addr"], "password": locals().get("pw", ""),
+                  "uid": locals().get("uid", locals().get("uid_early", "")),
+                  "link": locals().get("link", ""),
                   "proxy": proxy, "stage": "exc", "err": str(e)[:120]})
         except Exception:
             pass
@@ -795,11 +1181,15 @@ def farm_one(p, idx, proxy, mailbox):
         # Закрываем именно fox, а не ctx: Camoufox держит внутри playwright-цикл,
         # и простой ctx.close() оставлял висящую задачу («Task was destroyed but it
         # is pending», TargetClosedError после прогона).
-        try: fox.__exit__(None, None, None)
-        except Exception: pass
-        # ящик smailpro живёт своим процессом — гасим, иначе остаётся висеть
-        try: _mail_stop(mailbox)
-        except Exception: pass
+        if fox is not None:
+            try: fox.__exit__(None, None, None)
+            except Exception: pass
+        elif ctx is not None:
+            try: ctx.close()
+            except Exception: pass
+        # 🪤 Ящик здесь НЕ гасим: им владеет воркер. При раннем отказе
+        # (goto/CF) тот же живой процесс-ящик идёт в следующую попытку с
+        # другим прокси; остановка — один раз в finally воркера.
 
 
 def scrape_proxies(want=12, timeout=600):
@@ -817,6 +1207,17 @@ def scrape_proxies(want=12, timeout=600):
     # теперь ещё и маскировался — скрипт молча уходил на старый список.
     validator = os.path.abspath(os.path.join(HERE, "..", "..", "tools", "proxy-validator"))
     out = os.path.join(HERE, "socks-fresh.txt")
+    # 🎯 Свежий список моложе UC_SCRAPE_TTL (10 мин) не перескрапываем: прокси
+    # всё равно живут минуты, а скрап всех источников стоит 1-3 мин. Форс -
+    # UC_FORCE_SCRAPE=1.
+    try:
+        age = time.time() - os.path.getmtime(out)
+        cached = [x.strip() for x in open(out, encoding="utf-8") if x.strip()]
+        if cached and age < float(os.environ.get("UC_SCRAPE_TTL", "600"))                 and os.environ.get("UC_FORCE_SCRAPE") != "1":
+            log(f"список {int(age)} с назад, {len(cached)} адресов — скрап пропущен")
+            return cached
+    except Exception:
+        pass
     log(f"скрап свежих прокси (want={want})…")
     log(f"скрапер: {validator}")
     try:
@@ -846,68 +1247,248 @@ def main():
     ap.add_argument("--per-ip", type=int, default=2, help="аккаунтов на прокси за прогон")
     ap.add_argument("--proxies", default=os.path.join(HERE, "socks-alive.txt"))
     ap.add_argument("--rounds", type=int, default=1, help="сколько прогонов по списку прокси")
-    ap.add_argument("--want", type=int, default=12, help="сколько свежих прокси скрапить на волну")
-    ap.add_argument("--parallel", type=int, default=1,
+    ap.add_argument("--want", type=int, default=0,
+                    help="сколько прокси нужно (0 = свои прокси, иначе 12 со скрапом)")
+    ap.add_argument("--parallel", type=int, default=3,
                     help="сколько аккаунтов гонять ОДНОВРЕМЕННО (каждому свой прокси)")
+    ap.add_argument("--accounts", type=int, default=0,
+                    help="ограничить число аккаунтов за прогон (0 = все прокси × per_ip)")
     ap.add_argument("--no-scrape", action="store_true",
                     help="не скрапить, взять готовый --proxies (отладка)")
     args = ap.parse_args()
     parallel = max(1, min(8, args.parallel))
 
     proxies = []
-    if not args.no_scrape:
-        proxies = scrape_proxies(want=max(args.want, parallel))
-    if not proxies:
+    # 🎯 Диагностический/аварийный режим: без прокси, с домашнего IP. Нужен, когда
+    # свободные прокси не живут и надо проверить сам тракт signup→key→claim.
+    # Лимит площадки 5/IP/24ч действует - это один-два аккаунта, не ферма.
+    if os.environ.get('UC_DIRECT') == '1':
+        proxies = ['']
+        log('режим без прокси (UC_DIRECT=1): прямой канал, домашний IP')
+    else:
+        # Свои прокси (ноды флота) идут ПЕРВЫМИ: они стабильны и отвечают CF за
+        # <1 с. Скрап добирает только недостачу до --want.
+        # Флотские ноды (routing/own-proxies.txt) по умолчанию НЕ используем -
+        # их всего 4, и они нужны другим задачам (решение владельца 07.12).
+        # Включить для разовой диагностики: UC_OWN=1.
+        own = read_own_proxies() if os.environ.get('UC_OWN') == '1' else []
+        if own:
+            log(f"свои прокси: {len(own)} (приоритет над скрапом)")
+        proxies = own[:]
+        # 🎯 По умолчанию работаем на СВОИХ прокси и не тратим минуты на свободные:
+        # скрап включается только если явно просят больше адресов, чем есть в пуле.
+        want = args.want or (len(own) if own else 12)
+        need = max(0, want - len(proxies))
+        if not args.no_scrape and need:
+            scraped = scrape_proxies(want=need)
+            proxies += [p for p in scraped if p not in proxies]
+    if not proxies and os.environ.get('UC_DIRECT') != '1':
         proxies = [x.strip() for x in open(args.proxies, encoding="utf-8") if x.strip()]
         log(f"свежих нет — беру готовый список: {len(proxies)}")
     if not proxies:
         log("нет живых прокси"); return 2
     log(f"пул: {len(proxies)} прокси × {args.per_ip} акк × {args.rounds} раунд(ов) · параллельно {parallel}")
 
-    # ── очередь задач: (proxy, idx) — прокси раздаётся по одному за раз ─────
-    # 🪤 Лимит 5/IP/24ч: параллельные воркеры должны брать РАЗНЫЕ прокси, поэтому
-    # очередь одну и ту же прокси не отдаёт, пока предыдущий воркер её не вернёт.
-    # per_ip>1 не совмещается с параллелью (все n одного прокси идут подряд в
-    # одном воркере — очередь и так это обеспечит).
+    # ── очередь задач: один АККАУНТ = один ящик; прокси берётся из общего пула ──
+    # 🪤 Раньше задача была парой (прокси, аккаунт): если прокси мёртв или CF не
+    # пройден, ящик сжигался вместе с попыткой. Ящик дороже прокси — smailpro-
+    # аккаунт создаётся один раз. Теперь при раннем отказе тот же ящик идёт в
+    # следующую попытку с ДРУГИМ адресом (EARLY_TRIES), а бюджет 5/24ч на адрес
+    # считается явно: per_ip × rounds регистраций, не больше.
+    # 🪤 Лимит площадки — 5 signup на IP за 24 часа (`signup_ip_limit`), а не
+    # «5 на раунд»: per_ip × rounds мог дать 10 регистраций с одного адреса, и
+    # лишние падали бы по IP-лимиту. Бюджет адреса режем пятёркой.
+    budget_per_proxy = min(5, args.per_ip * args.rounds)
+    total_tasks = len(proxies) * budget_per_proxy
+    if args.accounts > 0:
+        total_tasks = min(total_tasks, args.accounts)
+    log(f"бюджет адреса: {budget_per_proxy} (лимит площадки 5/IP/24ч)")
+    # 🪤 Последовательная предпроверка по 20 с на мёртвый адрес складывалась в
+    # минуты ещё до первого ящика. Проверяем весь список ПАРАЛЛЕЛЬНО, один раз:
+    # результат кешируется, мёртвые сразу получают бюджет 0.
+    t_pc = time.time()
+    from concurrent.futures import ThreadPoolExecutor as _TPE
+    with _TPE(max_workers=min(8, len(proxies))) as _pre:
+        precheck = dict(zip(proxies, _pre.map(proxy_http_ok, proxies)))
+    log(f"предпроверка /signup: живых {sum(1 for v in precheck.values() if v)} из "
+        f"{len(proxies)} за {time.time() - t_pc:.1f} с")
     task_q = queue.Queue()
     done_q = queue.Queue()
     idx_base = int(time.time()) % 100000
-    total_tasks = 0
-    for rnd in range(args.rounds):
-        for px in proxies:
-            for n in range(args.per_ip):
-                total_tasks += 1
-                task_q.put((px, idx_base + total_tasks, rnd))
+    for i in range(total_tasks):
+        task_q.put(idx_base + i + 1)
+
+    proxy_budget = {px: (budget_per_proxy if precheck.get(px, True) else 0) for px in proxies}
+    proxy_used = {px: 0 for px in proxies}
+    proxy_checked = dict(precheck)
+    proxy_lock = threading.Lock()
+    proxy_cursor = {'i': 0}
+    stats = {'cf_blocked': 0}
+
+    def reserve_proxy():
+        """Следующий живой прокси с остатком бюджета; каждый проверяется один раз."""
+        n = len(proxies)
+        for _ in range(n):
+            with proxy_lock:
+                start = proxy_cursor['i']
+                px = None
+                for k in range(n):
+                    cand = proxies[(start + k) % n]
+                    if proxy_used[cand] < proxy_budget[cand]:
+                        px = cand
+                        proxy_cursor['i'] = (start + k + 1) % n
+                        break
+                if px is None:
+                    return None
+                proxy_used[px] += 1
+                known = proxy_checked.get(px)
+            if known is None:
+                known = proxy_http_ok(px)
+                with proxy_lock:
+                    proxy_checked[px] = known
+            if known:
+                return px
+            # Мёртвый адрес не берём вовсе: возвращаем попытку и обнуляем бюджет.
+            log(f"прокси {mask_proxy(px)}: нет ответа на /signup за "
+                f"{int(PROXY_CHECK_TIMEOUT)} с — пропуск")
+            with proxy_lock:
+                proxy_used[px] = max(0, proxy_used[px] - 1)
+                proxy_budget[px] = 0
+        return None
+
+    def refund_proxy(px, stage):
+        """Ранний отказ не дошёл до signup-POST — IP-бюджет не потрачен.
+
+        🪤 Но CF-отказ (`no_signup_token`) — это вердикт адресу, а не разовый
+        сбой: другой аккаунт через него сгорит так же. Такой прокси выводим из
+        пула целиком, чтобы не жечь ящики и время на заведомо заблокированный IP.
+        """
+        with proxy_lock:
+            proxy_used[px] = max(0, proxy_used[px] - 1)
+            # 🪤 «Умер при использовании» и CF-отказ - вердикт адресу в этом
+            # прогоне: возвращать его в пул значит перебирать по кругу те же
+            # трупы (прогон 08:28: два адреса гонялись до лимита переключений).
+            if stage in ("no_signup_token", "dead_at_use"):
+                if stage == "no_signup_token" and proxy_budget[px] > 0:
+                    stats['cf_blocked'] += 1
+                proxy_budget[px] = 0
 
     made = claimed = 0
+    money = 0
     counter_lock = threading.Lock()
 
     def worker():
-        nonlocal made, claimed
+        nonlocal made, claimed, money
+        # 🎯 Тёплый браузер на воркер (только прямой канал): экономит ~15 с
+        # холодного старта Camoufox на каждом аккаунте. Контекст новый на аккаунт,
+        # куки/локальное хранилище не переезжают.
+        warm = None
+        warm_browser = None
         while True:
             try:
-                px, idx, rnd = task_q.get_nowait()
+                idx = task_q.get_nowait()
             except queue.Empty:
                 return
-            mb = None
+            holder = None
             try:
-                mb = make_mailbox(None)
-                if not mb:
-                    log(f"[{idx}] mailbox FAIL — пропуск")
+                # Тёплый браузер: прямой канал всегда, прокси-прогоны - по
+                # умолчанию (UC_WARM_PROXY=0 отключает), прокси и гео на контексте.
+                if (os.environ.get('UC_DIRECT') == '1'
+                        or os.environ.get('UC_WARM_PROXY', '1') != '0') and warm_browser is None:
+                    try:
+                        warm = Camoufox(headless=False, humanize=10.0, os="windows",
+                                        disable_coop=True, main_world_eval=True,
+                                        i_know_what_im_doing=True, window=(1280, 900))
+                        warm_browser = warm.__enter__()
+                        log('[warm] браузер воркера поднят')
+                    except Exception as e:
+                        log('[warm] браузер не поднялся:', str(e)[:80])
+                        warm_browser = None
+                px = reserve_proxy()
+                if px is None:
+                    log(f"[{idx}] живых прокси с бюджетом не осталось — пропуск")
                     continue
-                log(f"[{idx}] mailbox:", mb["addr"], f"(раунд {rnd+1})")
-                rec = farm_one(None, idx, px, mb)
-                if rec:
+                rec = None
+                # 🪤 Счётчики РАЗДЕЛЬНЫЕ: неудача перепроверки прокси не тратит
+                # попытку браузера. Иначе три мёртвых адреса подряд съедают все
+                # попытки, и до самой регистрации дело не доходит (прогон 07.12).
+                browser_tries = EARLY_TRIES
+                switches = 0
+                while browser_tries > 0:
+                    if not proxy_http_ok(px):
+                        log(f"[{idx}] прокси {mask_proxy(px)} сейчас не проходит /signup — другой")
+                        refund_proxy(px, "dead_at_use")
+                        switches += 1
+                        if switches > 6:
+                            break
+                        nxt = reserve_proxy()
+                        if nxt is None:
+                            break
+                        px = nxt
+                        continue
+                    # 🎯 Браузерная предпроверка: curl пропустил, но форма может
+                    # не открыться (невидимый челлендж). Проверяем ДО создания
+                    # ящика, чтобы не тратить его на такой адрес.
+                    if not preflight_proxy(warm_browser, px):
+                        log(f"[{idx}] предпроверка браузером: форма не открылась "
+                            f"({mask_proxy(px)}) — другой прокси")
+                        refund_proxy(px, "dead_at_use")
+                        switches += 1
+                        if switches > 6:
+                            break
+                        nxt = reserve_proxy()
+                        if nxt is None:
+                            break
+                        px = nxt
+                        continue
+                    # Прокси годен - только теперь ящик в фоне, пока идёт реальная
+                    # CF-заставка (создание smailpro ~8-15 с прячется за ней).
+                    if holder is None:
+                        holder = {"event": threading.Event(), "mb": None}
+
+                        def _mk_mail(_h=holder, _idx=idx):
+                            for _mtry in range(1, 3):
+                                m = make_mailbox(None)
+                                if m:
+                                    _h["mb"] = m
+                                    break
+                                log(f"[{_idx}] mailbox FAIL — повтор {_mtry}/2")
+                            _h["event"].set()
+
+                        threading.Thread(target=_mk_mail, daemon=True).start()
+                        log(f"[{idx}] ящик в фоне, прокси:", mask_proxy(px))
+                    browser_tries -= 1
+                    rec = farm_one(None, idx, px, holder, warm_browser)
+                    if rec and rec.get("early"):
+                        refund_proxy(px, rec.get("stage"))
+                        nxt = reserve_proxy()
+                        if nxt is None:
+                            break
+                        log(f"[{idx}] ранний отказ ({rec.get('stage')}) — тот же ящик, "
+                            f"другой прокси, попыток браузера осталось {browser_tries}")
+                        px = nxt
+                        continue
+                    break
+                if rec and rec.get("secret"):
                     with counter_lock:
                         made += 1
                         if rec.get("claimed"): claimed += 1
+                        if isinstance(rec.get("balance"), (int, float)) and rec["balance"] > 0:
+                            money += 1
                 else:
                     log(f"[{idx}] попытка без результата")
             except Exception as e:
                 log(f"[{idx}] farm ERR", str(e)[:120])
             finally:
-                if mb:
-                    _mail_stop(mb)
+                if holder is not None:
+                    # дождаться фоновый ящик, чтобы не оставить процесс висеть
+                    try:
+                        holder["event"].wait(timeout=200)
+                    except Exception:
+                        pass
+                    mb = holder.get("mb")
+                    if mb:
+                        _mail_stop(mb)
                 done_q.put(idx)
 
     # 🪤 ThreadPoolExecutor вместо ручных Thread: исключение воркера не убивает
@@ -923,7 +1504,8 @@ def main():
         for _ in range(total_tasks):
             done_q.get()
 
-    log(f"ИТОГО: {made} аккаунтов, {claimed} с $0.10, банк: {BANK}")
+    log(f"ИТОГО: {made} аккаунтов, {money} с балансом ({claimed} claim200), "
+        f"CF-адресов заблокировано: {stats['cf_blocked']}, банк: {BANK}")
     return 0 if made else 1
 
 

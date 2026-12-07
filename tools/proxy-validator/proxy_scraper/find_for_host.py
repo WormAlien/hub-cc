@@ -95,7 +95,7 @@ def _safe_uri(record: ProxyRecord) -> str:
         return f"{(record.protocol or '?').strip().lower()}://{record.address}"
 
 
-def _target_for(host: str, path: str) -> DomainTarget:
+def _target_for(host: str, path: str, response: str = "json_any") -> DomainTarget:
     return DomainTarget(
         name="host",
         url=f"https://{host}{path}",
@@ -104,10 +104,49 @@ def _target_for(host: str, path: str) -> DomainTarget:
         port=443,
         use_tls=True,
         enabled=True,
-        # У Odyssey ответ ручки ALTCHA - `{"parameters":…}`, а не форма New API: критерий
-        # `newapi_status` требовал `data` словарём и браковал живые прокси (замер 17.09).
-        response="json_any",
+        # Критерий ответа задаёт вызывающий: `json_any` - для API-ручек,
+        # `cf_challenge` - для HTML-страниц за Cloudflare (/signup автореги).
+        response=response,
     )
+
+
+def _thordata_scores() -> dict:
+    """Оценка адресов по метаданным Thordata (ip_type, tier, streak).
+
+    🪤 Бесплатные списки почти целиком datacenter, и CF их не пускает. В JSON
+    Thordata у части адресов есть `ip_type` (residential/unknown), `tier` и
+    `streak`; такие ставим в начало проверки. Замер 07.12: 201 запись, из них
+    48 residential и 20 fast. Отсутствие JSON - не ошибка, порядок прежний.
+    """
+    import json as _json
+    import urllib.request as _ur
+    url = ("https://raw.githubusercontent.com/Thordata/awesome-free-proxy-list/"
+           "main/proxies/json/all.json")
+    try:
+        with _ur.urlopen(url, timeout=10) as r:
+            data = _json.load(r)
+    except Exception:
+        return {}
+    out = {}
+    for x in data if isinstance(data, list) else []:
+        ip, port = x.get("ip"), x.get("port")
+        if not ip or not port:
+            continue
+        score = {"residential": 3, "unknown": 1}.get(x.get("ip_type"), 0)
+        score += {"fast": 2, "medium": 1}.get(x.get("tier"), 0)
+        score += min(3, int((x.get("streak") or 0) // 7))
+        out[f"{ip}:{port}"] = score
+    return out
+
+
+def _apply_thordata_priority(ordered: List[ProxyRecord], log=print) -> List[ProxyRecord]:
+    pref = _thordata_scores()
+    if not pref:
+        return ordered
+    # stable sort: внутри одинаковой оценки сохраняется socks-first порядок
+    ordered.sort(key=lambda rec: -pref.get(rec.address, 0))
+    log(f"приоритет Thordata: {sum(1 for r in ordered if r.address in pref)} адресов с метаданными")
+    return ordered
 
 
 def _socks_first(records: Sequence[ProxyRecord]) -> List[ProxyRecord]:
@@ -130,6 +169,7 @@ def find(
     want: int,
     *,
     path: str = "/api/status",
+    response: str = "json_any",
     sources_file: Path = DEFAULT_SOURCES,
     max_candidates: int = 0,
     workers: int = 60,
@@ -164,10 +204,18 @@ def find(
     log(f"похожи на прокси (порт): {len(candidates)}")
 
     ordered = _socks_first(candidates)
+    ordered = _apply_thordata_priority(ordered, log)
     if max_candidates > 0:
         ordered = ordered[:max_candidates]
 
-    target = _target_for(host, path)
+    # 🎯 Режим заставки Cloudflare меряет ТЕМ ЖЕ клиентом, что и прод: curl через
+    # прокси, тело страницы. Сырой сокет чекера получает от CF пустой блок и
+    # бракует пригодные адреса (замер 07.12: 0 живых из 860), а curl видит
+    # challenge-page. Поэтому для этого режима свой измеритель.
+    if (response or "").lower() == "cf_challenge":
+        return _find_cf_challenge(ordered, host, path, want, workers, timeout, log)
+
+    target = _target_for(host, path, response)
 
     found: List[ProxyRecord] = []
     started = time.perf_counter()
@@ -224,6 +272,71 @@ def find(
 
     log(f"живых найдено {len(found)} из {len(ordered)} за {time.perf_counter() - started:.0f} с")
     return found
+
+
+def _curl_cf_challenge(proxy_uri: str, target_url: str, timeout: int) -> bool:
+    """Отвечает ли /signup заставкой Cloudflare (а не блоком и не трупом)."""
+    import subprocess
+    try:
+        r = subprocess.run(
+            ["curl", "-s", "--connect-timeout", "6", "-m", str(int(timeout)),
+             "-x", proxy_uri, target_url],
+            capture_output=True, timeout=timeout + 4,
+        )
+    except Exception:
+        return False
+    # 🪤 text=True декодирует локальной кодировкой Windows (cp1251) и роняет
+    # чтение UTF-8-страницы исключением — прокси с заставкой считался мёртвым.
+    body = (r.stdout or b"").decode("utf-8", "ignore").lower()
+    if not body:
+        return False
+    if any(m in body for m in ("you have been blocked", "attention required", "cf-error-details")):
+        return False
+    return any(m in body for m in ("challenge-platform", "just a moment", "turnstile", "cf-chl"))
+
+
+def _find_cf_challenge(ordered, host, path, want, workers, timeout, log):
+    """Параллельная curl-проверка заставки CF вместо сокет-чекера."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    target_url = f"https://{host}{path}"
+    found = []
+    done = 0
+    blocked = 0
+    total = len(ordered)
+    t0 = time.perf_counter()
+    last_log = {"at": 0.0}
+
+    def check(rec):
+        try:
+            uri = format_proxy_uri(replace(rec, protocol=_pool_protocol(rec)))
+        except ValueError:
+            return rec, None, 0.0
+        t = time.perf_counter()
+        ok = _curl_cf_challenge(uri, target_url, timeout)
+        return rec, ok, (time.perf_counter() - t) * 1000
+
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as ex:
+        futures = [ex.submit(check, r) for r in ordered]
+        for fut in as_completed(futures):
+            done += 1
+            rec, ok, ms = fut.result()
+            if ok is True:
+                rec.working = True
+                rec.latency_ms = ms
+                found.append(rec)
+                log(f"  ✓ {_safe_uri(rec)}  {ms:.0f} мс  ({len(found)}/{want})")
+                if len(found) >= want:
+                    for f in futures:
+                        f.cancel()
+                    break
+            elif ok is False:
+                blocked += 1
+            if time.monotonic() - last_log["at"] >= PROGRESS_SECONDS or done % PROGRESS_EVERY == 0:
+                last_log["at"] = time.monotonic()
+                log(f"  … проверено {done}/{total}, живых {len(found)}, блок/труп {blocked}")
+    log(f"CF-заставка: найдено {len(found)} из {done} за {time.perf_counter() - t0:.0f} с")
+    return found[:want]
 
 
 def write_pool(records: Sequence[ProxyRecord], out_file: Path, *, log=print) -> Path:
@@ -294,6 +407,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p.add_argument("--host", required=True, help="Target host, e.g. www.aikeysapi.com")
     p.add_argument("--want", type=int, default=3, help="How many live proxies are enough")
     p.add_argument("--path", default="/api/status", help="HTTPS path used as the probe")
+    p.add_argument("--response", default="json_any",
+                   choices=("json_any", "html", "newapi_status", "cf_challenge"),
+                   help="How the probe response is validated: API JSON, HTML, New API or Cloudflare challenge")
     p.add_argument("--sources-file", default=str(DEFAULT_SOURCES))
     p.add_argument("--max-candidates", type=int, default=0, help="Cap candidates checked (0 = all)")
     p.add_argument("--workers", type=int, default=60)
@@ -311,7 +427,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         found = find(
             args.host, max(1, args.want),
-            path=args.path, sources_file=Path(args.sources_file),
+            path=args.path, response=args.response, sources_file=Path(args.sources_file),
             max_candidates=args.max_candidates, workers=args.workers, timeout=args.timeout,
             log=progress,
         )

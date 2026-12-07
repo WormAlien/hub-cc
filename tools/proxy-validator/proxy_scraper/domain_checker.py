@@ -107,6 +107,25 @@ class DomainProxyChecker(StrictProxyChecker):
 
     def is_success_response(self, status: int, body: str, response_kind: str = "html") -> bool:
         kind = (response_kind or "html").strip().lower()
+        if kind == "cf_challenge":
+            # 🪤 Проверка на /v1/models пропускала прокси, живой для API, но
+            # заблокированный на /signup: ферма жгла ящик и время на адрес,
+            # который Cloudflare не пустит. Критерий здесь — страница ЗАСТАВКИ
+            # CF (браузер её проходит) и НЕ жёсткий блок.
+            if not self._is_success_status(status):
+                return False
+            text = (body or "").strip().lower()
+            if not text:
+                return False
+            block = ("you have been blocked", "attention required", "error 1020",
+                     "the owner of this website has banned", "cf-error-details")
+            if any(marker in text for marker in block):
+                return False
+            if status == 200 and "challenge-platform" not in text:
+                return True
+            markers = ("just a moment", "challenge-platform", "cf-chl", "turnstile",
+                       "challenges.cloudflare.com", "enables javascript and cookies")
+            return any(marker in text for marker in markers)
         if kind == "json_any":
             # 🔴 «200 и это JSON» - для площадок, у которых форма ответа НЕ как у New API.
             # Замер 17.09: скрапер дважды подряд нашёл 0 живых прокси для odysseyapi.tech

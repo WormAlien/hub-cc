@@ -212,6 +212,19 @@ function spreadKey(tried) {
     return k;
 }
 
+// Группа аккаунта по его ключу — из пула (`group` пишет дашборд из /api/user/self).
+// Нужна, чтобы ДО запроса понять, видит ли ключ модель: Gemini у группы `default`
+// отсутствует вовсе (замер 05.12.2026). Нет записи или поля — пустая строка, то есть
+// «неизвестно»: такой ключ фильтры не отбрасывают.
+function poolGroupOf(key) {
+    if (!SESSIONS_FILE || !key) return '';
+    try {
+        const rows = activeKeyLib.poolAccounts(SESSIONS_FILE);
+        const row = rows.find(x => x && String(x.api_key || '').trim() === key);
+        return row && row.group ? String(row.group) : '';
+    } catch { return ''; }
+}
+
 function activeKeyNow() {
     const r = activeKeyLib.resolveKey({ keyFile: AR_ACTIVE_KEY_FILE, sessionsFile: SESSIONS_FILE });
     if (r.source === 'pool' && poolKeyLogged !== r.key) {
@@ -4207,8 +4220,15 @@ const server = http.createServer((req, res) => {
         stats.catalogMissing = (stats.catalogMissing || 0) + 1;
         log(`${req.method} ${reqPath} модели «${wire}» нет в каталоге ${upstream.host} - отвечаю 404 без запроса к шлюзу`);
         refreshCatalog(true);   // следующий заход увидит свежий список, если модель вернули
+        // Для gemini отсутствие в каталоге чаще значит «у группы аккаунта нет канала»,
+        // а не «вендор снял модель» (замер 05.12.2026). Текст называет группу, чтобы
+        // это не читалось как снятая модель; списка моделей в теле по-прежнему нет.
+        const missGroup = isGeminiModel(wire) ? poolGroupOf(activeKeyNow()) : '';
+        const missMsg = isGeminiModel(wire)
+          ? `model ${wire} is not available on the current account${missGroup ? ` (group ${missGroup})` : ''} - switch to an account whose group has this model`
+          : `model ${wire} is not available - the provider removed it from its catalog`;
         const errBody = JSON.stringify({ type: 'error', error: { type: 'not_found_error',
-          message: `model ${wire} is not available - the provider removed it from its catalog` } });
+          message: missMsg } });
         res.writeHead(404, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(errBody) });
         res.end(errBody);
         return;
@@ -4256,6 +4276,24 @@ const server = http.createServer((req, res) => {
         && cfg.jsonHoldMs > 0 && jsonTimer === null
         && req.method === 'POST' && /^\/v1\/messages(\?|$)/.test(reqPath) && !isCountTokens(req.method, reqPath)) {
       jsonTimer = setTimeout(commitJson, cfg.jsonHoldMs);
+    }
+    // Gemini живёт только на аккаунтах вне группы `default` (замер 05.12.2026: у `default`
+    // модели нет даже в каталоге). Активный ключ мог быть выбран на такой аккаунт — тогда
+    // КАЖДЫЙ gemini-запрос сначала получал 503/404 и только потом прыгал на ключ пула.
+    // Смотрим группу активного ключа ДО запроса и сразу берём подходящий ключ на этот
+    // раз: активный файл не трогаем, ровно как в ветке 429 у субагента.
+    if (isGeminiModel(clientModel) && !keyOverride) {
+      const activeNow = activeKeyNow();
+      const activeGroup = poolGroupOf(activeNow);
+      if (activeGroup === 'default') {
+        const alt = spareKeyFor(activeNow, triedKeys, { notGroup: 'default' });
+        if (alt) {
+          keyOverride = alt;
+          triedKeys.add(alt);
+          stats.keyFallbacks += 1;
+          log(`${req.method} ${reqPath} gemini: активный ключ группы default — сразу беру ключ пула вне default (ключи ***${String(activeNow).slice(-6)} → ***${String(alt).slice(-6)})`);
+        }
+      }
     }
     makeUpstream();
     scheduleHedge();

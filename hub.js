@@ -1495,11 +1495,11 @@ async function doHttpUpdate({ interactive }) {
 
 // На Linux и при обновлении из архива зависимости ставим напрямую через npm.
 async function doNpmPostUpdate({ interactive }) {
+    const win = process.platform === 'win32';
     line();
     line(bold('  Доставляю зависимости (npm install, без git-bash)'));
-    const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-    const r = spawnSync(npmCmd, ['install', '--no-audit', '--no-fund'], {
-        cwd: L.ROOT, stdio: 'inherit', shell: process.platform === 'win32',
+    const r = spawnSync(win ? 'npm.cmd' : 'npm', ['install', '--no-audit', '--no-fund'], {
+        cwd: L.ROOT, stdio: 'inherit', shell: win,
     });
     if (r.error || r.status !== 0) {
         line();
@@ -1509,6 +1509,25 @@ async function doNpmPostUpdate({ interactive }) {
     }
     line();
     line(`  ${OK()} зависимости на месте`);
+
+    // Браузеры Playwright привязаны к версии в node_modules: уехал `playwright-core` —
+    // старые бинарники стали «Executable doesn't exist», и кнопки 🌐 отвечают ошибкой.
+    // install.sh и install-mac.sh лечат это своим шагом 5, а npm-путь (Linux и обновление
+    // из архива) раньше только ставил пакеты, поэтому браузеры отставали от кода.
+    // Шаг необязательный: сорвавшаяся закачка не отменяет уже доставленный код.
+    const npx = win ? 'npx.cmd' : 'npx';
+    const installBrowsers = args => spawnSync(npx, args, { cwd: L.ROOT, stdio: 'inherit', shell: win });
+    line();
+    line(`  ${dim('проверяю браузеры playwright (chromium + headless-shell)…')}`);
+    let pw = installBrowsers(['playwright', 'install', 'chromium', 'chromium-headless-shell']);
+    if (pw.error || pw.status !== 0) {
+        // Старые версии playwright не знают chromium-headless-shell (он нужен извлечению
+        // ключей) — добираем хотя бы chromium, ровно как install.sh.
+        pw = installBrowsers(['playwright', 'install', 'chromium']);
+    }
+    line(pw.error || pw.status !== 0
+        ? `  ${yellow('браузеры playwright не обновились — кнопки 🌐 могут ругаться на отсутствующий chromium')}`
+        : `  ${OK()} браузеры playwright на месте`);
     return doRestart({ open: interactive });
 }
 

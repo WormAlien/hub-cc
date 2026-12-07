@@ -419,7 +419,12 @@ test('Linux identifies Node by its executable when comm is node-MainThread', { s
     }), false);
 });
 
-test('restart recognizes the GAZAI Python listener by its exact entrypoint', async () => {
+// Ожидаемый путь шима считается тем же `path`, что подменяет фикстура (posix), а
+// `__dirname` остаётся родным: на Windows сравнение абсолютных путей не сойдётся
+// ни при каком argv, поэтому проверка Linux-ветки — только на Linux. Родную для
+// Windows границу (python там НЕ наш) держит соседний тест ниже.
+test('restart recognizes the GAZAI Python listener by its exact entrypoint',
+    { skip: process.platform !== 'linux' }, async () => {
     const linux = platformLifecycle('linux', () => ({ status: 1, stdout: '' }));
     const svc = linux.killPlan('restart').find(item => item.port === 20196).service;
     const shim = path.join(ROOT, 'routing', 'gazai', 'gazai_shim.py');

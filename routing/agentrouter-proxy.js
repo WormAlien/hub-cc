@@ -99,7 +99,7 @@ function resolveKey(req) {
     return '';
 }
 
-function upstreamHeaders(apiKey, body) {
+function upstreamHeaders(apiKey, body, clientOverride = '') {
     const h = {
         ...CC_HEADERS,
         'Content-Type': 'application/json',
@@ -107,10 +107,20 @@ function upstreamHeaders(apiKey, body) {
         'x-api-key': apiKey,
     };
     if (body) h['Content-Length'] = Buffer.byteLength(body);
+    // Канал Gemini у части аккаунтов — Antigravity, и он режет ЗАПРОСЫ CLAUDE CODE
+    // (клиентская личность в заголовках + крупное CC-тело). Минимальные запросы проходят,
+    // поэтому подмена видна только на реальной сессии. Если AR_GEMINI_CLIENT_UA задан,
+    // для gemini представляемся другим поддерживаемым клиентом и снимаем `x-app`.
+    // По умолчанию выключено: это маскировка клиента, решает владелец.
+    if (clientOverride) {
+        h['user-agent'] = clientOverride;
+        delete h['x-app'];
+        delete h['anthropic-beta'];
+    }
     return h;
 }
 
-function upstreamRequest(pathSuffix, apiKey, body, onResponse, onError) {
+function upstreamRequest(pathSuffix, apiKey, body, onResponse, onError, clientOverride = '') {
     // body может быть объектом (OpenAI-конвертер) или raw-строкой (pass-through):
     // строку не ре-сериализуем, иначе JSON закавычится и апстрим сломается.
     const bodyStr = typeof body === 'string' ? body : (body ? JSON.stringify(body) : null);
@@ -120,7 +130,7 @@ function upstreamRequest(pathSuffix, apiKey, body, onResponse, onError) {
         port: upstream.port || (upstream.protocol === 'https:' ? 443 : 80),
         path: upstream.pathname.replace(/\/$/, '') + pathSuffix,
         method: body ? 'POST' : 'GET',
-        headers: upstreamHeaders(apiKey, bodyStr),
+        headers: upstreamHeaders(apiKey, bodyStr, clientOverride),
         timeout: REQUEST_TIMEOUT_MS,
     }, onResponse);
     req.on('error', onError);
@@ -1667,7 +1677,9 @@ function handleModels(req, res) {
             res.writeHead(upRes.statusCode, { 'Content-Type': 'application/json' });
             res.end(b);
         });
-    }, (err) => claudeError(res, 502, 'upstream: ' + err.message));
+    }, (err) => claudeError(res, 502, 'upstream: ' + err.message),
+        // Маскировка клиента только для gemini и только если владелец включил её env-ом.
+        isGeminiModel(claudeReq.model) ? String(process.env.AR_GEMINI_CLIENT_UA || '').trim() : '');
 }
 
 // ══════════════════════ HELPERS / SERVER ══════════════════════

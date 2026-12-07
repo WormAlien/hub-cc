@@ -22,6 +22,7 @@ const http = require('http');
 const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
 const bifrostSidecar = require('./lib/bifrost-sidecar');
+const { pythonCmd } = require('./lib/python-cmd');
 const {
     buildCustomProcessDescriptors,
     cleanupCustomProcess,
@@ -173,8 +174,10 @@ function children() {
         // хотя пул аккаунтов цел. `respawn: false` означал «поднимут вручную»,
         // но вручную его держал только тот, кто поставил — и с завершением той
         // сессии шим исчезал вместе с портом.
-        { port: 20196, name: 'GAZAI шим', respawn: true, ...(process.platform === 'linux'
-            ? { script: path.join('gazai', 'gazai_shim.py'), runtime: 'python' } : {}) },
+        // Шим — Python, а не node: без script/runtime он получал дефолт
+        // `keepalive-proxy.js` (childServiceDescriptors) и никогда не опознавался
+        // своим, поэтому рестарт оставлял шим на старом коде до ручного убийства порта.
+        { port: 20196, name: 'GAZAI шим', respawn: true, script: path.join('gazai', 'gazai_shim.py'), runtime: 'python' },
         { port: 20186, name: 'Xingchi keepalive', respawn: false },
         { port: 20187, name: 'Xingchi конвертер', respawn: false },
         { port: 20184, name: 'FreeGG keepalive', respawn: false },
@@ -497,10 +500,13 @@ function serviceScriptPath(svc) {
 }
 
 function isOursForService(svc, image, executablePath = '', argumentsValue = '') {
-    const actual = path.basename(String(image || '')).toLowerCase();
+    // `-MainThread` — имя потока Node 26 в comm на Linux; `nodejs` — имя бинарника в
+    // Debian/Ubuntu (там `node` занят пакетом-ровесником). Оба варианта — наш node,
+    // и посторонний процесс так не назовётся: сверка идёт ещё и по точному скрипту.
+    const actual = path.basename(String(image || '')).toLowerCase().replace(/-mainthread$/, '');
     if (!svc.executable) {
-        const runtime = process.platform === 'linux' && svc.runtime === 'python'
-            ? /^python(?:3(?:\.\d+t?)?)?$/i : /^node(\.exe)?$/i;
+        const runtime = svc.runtime === 'python'
+            ? /^python(?:3(?:\.\d+t?m?)?)?(?:\.exe)?$/i : /^node(?:js)?(?:\.exe)?$/i;
         if (!runtime.test(actual)) return false;
         const expectedScript = serviceScriptPath(svc);
         if (!expectedScript) return false;
@@ -551,9 +557,18 @@ async function verifyProcessOwnership(svc, pid, {
 } = {}) {
     if (!svc || !svc.executable) {
         const executable = executableOf(pid);
-        if (process.platform === 'darwin' && !/^node$/i.test(path.basename(executable))) return false;
-        // На Linux comm может вернуть имя потока Node (node-MainThread).
-        const image = process.platform === 'linux' ? linuxImage(executable) : imageOf(pid);
+        // На маке сверяем имя бинарника отдельно (ps там не даёт путь безопасно);
+        // python — только для тех сервисов, которые сами объявили этот runtime.
+        if (process.platform === 'darwin') {
+            const name = path.basename(executable);
+            const allowed = svc && svc.runtime === 'python' ? /^python3?$/i : /^node$/i;
+            if (!allowed.test(name)) return false;
+        }
+        // На Linux comm может вернуть имя потока Node (node-MainThread), а путь из
+        // /proc/PID/exe при hidepid=2 не читается вовсе — тогда опознаём по comm.
+        // С подменой имени не проскочить: скрипт всё равно сверяется точно.
+        const image = process.platform === 'linux'
+            ? (linuxImage(executable) || imageOf(pid)) : imageOf(pid);
         return isOursForService(svc || {}, image, executable, argumentsOf(pid));
     }
     const runningPath = executableOf(pid);
@@ -628,8 +643,13 @@ async function verifyServiceIdentity(svc, pid, adapters = {}) {
 
 // /proc/PID/exe добавляет суффикс, если бинарник заменили при обновлении.
 const linuxImage = executable => path.basename(executable).replace(/ \(deleted\)$/, '');
-const isOurs = pid => /^node(\.exe)?$/i.test(process.platform === 'linux'
-    ? linuxImage(pidExecutable(pid)) : pidImage(pid));
+// Имя процесса на Linux: путь из /proc/PID/exe, а если он не читается (hidepid=2,
+// чужой пользователь) — comm. Иначе СВОЙ процесс выглядел чужим и рестарт отказывал.
+const linuxProcessImage = pid => linuxImage(pidExecutable(pid)) || pidImage(pid);
+// `nodejs` — имя бинарника в Debian/Ubuntu, `node-MainThread` — имя потока Node 26.
+const isNodeName = image => /^node(?:js)?(?:\.exe)?$/i.test(
+    String(image || '').replace(/-MainThread$/i, ''));
+const isOurs = pid => isNodeName(process.platform === 'linux' ? linuxProcessImage(pid) : pidImage(pid));
 
 // Убить один PID. Возвращает 'ok' | 'denied' | 'gone'.
 //
@@ -957,7 +977,11 @@ function startService(svc, {
     spawnSync: spawnProcessSync = spawnSync,
     rotateLog: prepareLog = rotateLog,
 } = {}) {
-    const executable = svc.executable ? path.resolve(svc.executable) : process.execPath;
+    // Python-сервис (GAZAI шим) нельзя поднимать через process.execPath: получился бы
+    // `node gazai_shim.py`. Интерпретатор берём тем же резолвером, что и сам шим.
+    const isPython = !svc.executable && svc.runtime === 'python';
+    const executable = svc.executable ? path.resolve(svc.executable)
+        : isPython ? pythonCmd() : process.execPath;
     const args = svc.executable
         ? (Array.isArray(svc.args) ? svc.args.map(String) : [])
         : [path.resolve(ROUTING, svc.script), ...(Array.isArray(svc.args) ? svc.args.map(String) : [])];

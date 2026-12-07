@@ -29,6 +29,9 @@ const BANK_FILE = process.env.GAZAI_BANK || path.join(FOLDER, 'sessions', 'bank.
 const SESSIONS_FILE = process.env.GAZAI_SESSIONS_FILE || path.join(ROUTING, 'gazai-sessions.json');
 const SHIM_PORT = Number(process.env.GAZAI_PORT || 20196);
 const SHIM_SCRIPT = path.join(FOLDER, 'gazai_shim.py');
+// На Linux интерпретатор зовут `python3`: `spawn('python')` там ENOENT. Резолвер —
+// lib/python-cmd.js, он же используется валидатором прокси ниже.
+const { pythonCmd } = require('./python-cmd');
 // 🪤 Быстрая копия фермы. Замер 03.12: 17–23 с на аккаунт против 110 с у эталона —
 // один браузер на пачку вместо одного на аккаунт. Переключается переменной окружения,
 // чтобы можно было вернуться на эталон без правки кода:
@@ -196,7 +199,7 @@ function spawnShim(opts = {}) {
         const logFile = path.join(FOLDER, 'sessions', 'shim.log');
         fs.mkdirSync(path.dirname(logFile), { recursive: true });
         const out = fs.openSync(logFile, 'a');
-        const child = spawn(process.env.PYTHON || 'python', [SHIM_SCRIPT], {
+        const child = spawn(pythonCmd(), [SHIM_SCRIPT], {
             cwd: FOLDER,
             env: { ...process.env, GAZAI_PORT: String(SHIM_PORT), GAZAI_BANK: BANK_FILE },
             detached: true,
@@ -327,7 +330,7 @@ function findProxyLaunch(want) {
     // а старые живые адреса из него исчезают на каждом тике. Поэтому сначала — во
     // временный файл, потом долив к текущему списку (свежие впереди, дубли убраны).
     const TMP_OUT = `${PROXY_FILE}.new`;
-    const proc = spawn(process.env.PYTHON || 'python', [
+    const proc = spawn(pythonCmd(), [
         '-u', '-m', 'proxy_scraper.find_for_host',
         '--host', 'gazai.ai', '--want', String(w), '--json', '--out', TMP_OUT,
         // 🔴 Путь пробы ОБЯЗАТЕЛЕН и не дефолтный. У `find_for_host` по умолчанию
@@ -455,6 +458,7 @@ function autoregPublic() {
 }
 
 function farmPython() {
+    const fallback = pythonCmd();
     const cands = [
         process.env.GAZAI_FARM_PYTHON,
         path.join(FOLDER, '.venv', 'Scripts', 'python.exe'),
@@ -462,12 +466,12 @@ function farmPython() {
         path.join(ROUTING, '..', 'uncensoredlabs', 'farm', '.venv', 'Scripts', 'python.exe'),
         path.join(ROUTING, '..', 'uncensoredlabs', 'farm', '.venv', 'bin', 'python'),
         process.env.PYTHON,
-        'python',
+        fallback,
     ].filter(Boolean);
     for (const c of cands) {
-        if (c === 'python' || fs.existsSync(c)) return c;
+        if (c === fallback || fs.existsSync(c)) return c;
     }
-    return 'python';
+    return fallback;
 }
 
 function mailDonorSync() {

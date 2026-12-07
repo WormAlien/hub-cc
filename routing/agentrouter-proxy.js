@@ -179,7 +179,15 @@ function sanitizeSchemaForGemini(node, depth = 0) {
     const out = {};
     for (const [key, value] of Object.entries(node)) {
         if (GEMINI_SCHEMA_DROP.has(key)) continue;
-        if (key === 'const') { out.enum = [value]; continue; }
+        // `const` у Gemini нет. Строковое значение переводим в enum (та же семантика,
+        // поддерживаемая форма); нестроковое (boolean/number) просто вырезаем: enum
+        // у FunctionDeclaration строковый, и `enum: [true]` валится `400 Invalid
+        // value at tools[...]`. Живой случай 08.12.2026: MCP-тул Figma с
+        // `createLayer: {const: false}` ронял всю сессию Claude Code на Gemini.
+        if (key === 'const') {
+            if (typeof value === 'string' && !Array.isArray(out.enum)) out.enum = [value];
+            continue;
+        }
         out[key] = sanitizeSchemaForGemini(value, depth + 1);
     }
     return out;
@@ -2001,6 +2009,11 @@ if (process.argv[2] === 'selftest') {
     assert.strictEqual(cleaned.properties.m.additionalProperties, undefined, 'вложенный additionalProperties вырезан');
     assert.deepStrictEqual(cleaned.properties.c.enum, ['only'], 'const -> enum');
     assert.strictEqual(cleaned.properties.c.const, undefined, 'const убран');
+    // boolean-const: enum строковый, `enum: [false]` валится 400 (MCP Figma, 08.12.2026)
+    const binConst = sanitizeSchemaForGemini({ type: 'object', properties: { f: { type: 'boolean', const: false } } });
+    assert.strictEqual(binConst.properties.f.const, undefined, 'boolean const вырезан');
+    assert.strictEqual(binConst.properties.f.enum, undefined, 'boolean const не становится enum');
+    assert.strictEqual(binConst.properties.f.type, 'boolean', 'тип свойства сохранён');
     assert.deepStrictEqual(cleaned.required, ['m'], 'required не тронут');
     const gptConv = convertClaudeToOpenAI({ model: 'gpt-6.2-sol', messages: [{ role: 'user', content: 'x' }], tools: [{ name: 't', input_schema: dirtySchema }] });
     assert.strictEqual(gptConv.tools[0].function.parameters.additionalProperties, false, 'gpt-схема уходит как есть');

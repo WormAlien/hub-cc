@@ -2585,6 +2585,11 @@ const server = http.createServer((req, res) => {
   // Субагентский запрос: при 429 пробуем ДРУГОЙ ключ пула, не меняя активный файл.
   let keyOverride = '';
   let keyFallbacks = 0;
+  // Отказы Antigravity-канала Gemini плавающие: тот же клиент и та же модель за минуту
+  // до и после проходят (замер 07.12.2026 на хабе друга). Повтор того же запроса с
+  // задержкой реально вытягивает вызов, поэтому это не ошибка формата, а транзиент.
+  let antigravityRetries = 0;
+  const ANTIGRAVITY_BLOCK_RE = /unsupported client for Antigravity channel|requests are rejected upstream by Google|switch to an official API channel/i;
   const triedKeys = new Set();
   const triedRateBalanceGroups = new Set();
   // Ownership belongs to an upstream attempt, not to the client request: retries
@@ -3781,6 +3786,21 @@ const server = http.createServer((req, res) => {
               return;
             }
             log(`${req.method} ${reqPath} gemini: канала нет, а свободного ключа вне группы default в пуле не нашлось — отдаю 503`);
+          }
+          // Gemini у части аккаунтов живёт на Antigravity-канале, и Google периодически
+          // отклоняет такие запросы («unsupported client for Antigravity channel»), хотя
+          // соседний вызов проходит. Это транзиент канала, а не ошибка тела: повторяем
+          // 1-2 раза, по возможности другим ключом пула (канал привязан к аккаунту).
+          if (status === 400 && isGeminiModel(clientModel) && antigravityRetries < 2
+              && ANTIGRAVITY_BLOCK_RE.test(buf.toString('utf8'))) {
+            antigravityRetries += 1;
+            const alt = spareKeyFor(sentKey, triedKeys, { notGroup: 'default' });
+            if (alt) { keyOverride = alt; triedKeys.add(alt); }
+            bonusAttempts += 1;
+            activeSet.delete(upReq);
+            log(`${req.method} ${reqPath} gemini: Antigravity-канал отклонил клиента — повтор #${antigravityRetries}${alt ? ' другим ключом пула' : ' тем же ключом'}`);
+            setTimeout(() => { if (!finished && !aborted) makeUpstream('antigravity retry'); }, 700 * antigravityRetries);
+            return;
           }
           if (reason) {
             // Ротация уже идёт (её начал параллельный мульти-дубль) — эта попытка

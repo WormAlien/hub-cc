@@ -1654,7 +1654,9 @@ function handleMessages(req, res, body) {
     }, (err) => {
         logLine(`upstream error: ${err.message}`);
         claudeError(res, 502, 'upstream: ' + err.message);
-    });
+    },
+        // Маскировка клиента для gemini, если владелец включил её env-ом (по умолчанию нет).
+        isGeminiModel(claudeReq.model) ? String(process.env.AR_GEMINI_CLIENT_UA || '').trim() : '');
 
     res.on('close', () => { if (!res.writableEnded) upReq.destroy(); });
 }
@@ -1685,9 +1687,7 @@ function handleModels(req, res) {
             res.writeHead(upRes.statusCode, { 'Content-Type': 'application/json' });
             res.end(b);
         });
-    }, (err) => claudeError(res, 502, 'upstream: ' + err.message),
-        // Маскировка клиента только для gemini и только если владелец включил её env-ом.
-        isGeminiModel(claudeReq.model) ? String(process.env.AR_GEMINI_CLIENT_UA || '').trim() : '');
+    }, (err) => claudeError(res, 502, 'upstream: ' + err.message));
 }
 
 // ══════════════════════ HELPERS / SERVER ══════════════════════

@@ -1253,6 +1253,13 @@ function forwardDelegatedJson(upstreamResponse, req, res, handle, publicModel, {
                     fail(403, 'content_filtered', reason);
                     return;
                 }
+                // Antigravity-канал AgentRouter отклонил клиента (Google режет
+                // неофициальные клиенты, замер 07.12.2026). Обезличенное «Invalid
+                // request.» тут вредно: пользователь повторяет тот же запрос.
+                if (/unsupported client for Antigravity channel|requests are rejected upstream by Google/i.test(text)) {
+                    fail(400, 'provider_channel_blocked', 'AgentRouter отклонил запрос на канале Antigravity (Google блокирует неофициальный клиент). Смените модель или аккаунт AgentRouter.');
+                    return;
+                }
                 fail(mapped.status, mapped.code);
             });
             return;

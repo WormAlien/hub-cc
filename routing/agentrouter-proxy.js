@@ -148,6 +148,33 @@ function usesOpenAiChat(model) {
     return isGptModel(model) || isGeminiModel(model);
 }
 
+// ── Схемы инструментов для Gemini ─────────────────────────────────────────────
+// Gemini (FunctionDeclaration) принимает только урезанное подмножество JSON Schema:
+// любой незнакомый ключ = `400 Invalid JSON payload received. Unknown name
+// "propertyNames" at 'tools[0]...'`: он не игнорируется, а валится. Claude Code
+// генерит схемы с `propertyNames`/`additionalProperties`/`$schema`, поэтому через
+// agentrouter gemini падал на КАЖДОМ запросе с тулами (живой отказ 07.12.2026).
+// Вычищаем незнакомые ключи рекурсивно; `const` превращаем в `enum` из одного
+// значения (семантика та же, форма поддерживаемая). Для gpt ничего не меняем.
+const GEMINI_SCHEMA_DROP = new Set([
+    '$schema', '$id', '$comment', '$defs', 'definitions',
+    'propertyNames', 'patternProperties', 'additionalProperties',
+    'dependencies', 'dependentRequired', 'dependentSchemas',
+    'unevaluatedProperties', 'unevaluatedItems',
+    'if', 'then', 'else', 'not', 'examples',
+]);
+function sanitizeSchemaForGemini(node, depth = 0) {
+    if (depth > 20 || node === null || typeof node !== 'object') return node;
+    if (Array.isArray(node)) return node.map(x => sanitizeSchemaForGemini(x, depth + 1));
+    const out = {};
+    for (const [key, value] of Object.entries(node)) {
+        if (GEMINI_SCHEMA_DROP.has(key)) continue;
+        if (key === 'const') { out.enum = [value]; continue; }
+        out[key] = sanitizeSchemaForGemini(value, depth + 1);
+    }
+    return out;
+}
+
 // Pass-through: claude-модели и всё не-GPT — шлём тело как есть в /v1/messages.
 // У не-claude моделей дополнительно вырезаем фейковую подпись thinking-блоков —
 // почему именно, написано у фильтра в теле функции.
@@ -502,6 +529,7 @@ function convertClaudeToOpenAI(claudeReq) {
     if (claudeReq.stop_sequences && claudeReq.stop_sequences.length) openaiReq.stop = claudeReq.stop_sequences;
 
     if (claudeReq.tools && claudeReq.tools.length) {
+        const forGemini = isGeminiModel(claudeReq.model);
         openaiReq.tools = claudeReq.tools
             .filter(t => t && t.name)
             .map(t => ({
@@ -509,7 +537,9 @@ function convertClaudeToOpenAI(claudeReq) {
                 function: {
                     name: t.name,
                     description: cyrEncode(t.description || ''),
-                    parameters: t.input_schema || { type: 'object', properties: {} },
+                    parameters: forGemini
+                        ? sanitizeSchemaForGemini(t.input_schema || { type: 'object', properties: {} })
+                        : (t.input_schema || { type: 'object', properties: {} }),
                 },
             }));
     }
@@ -1945,6 +1975,25 @@ if (process.argv[2] === 'selftest') {
     assert.strictEqual(usesOpenAiChat('gemini-4-neon[1m]'), true, 'gemini с меткой окна = chat-путь');
     assert.strictEqual(usesOpenAiChat('claude-opus-5'), false, 'claude по-прежнему passthrough');
     assert.strictEqual(usesOpenAiChat('deepseek-v4.1-flash'), false, 'deepseek - не chat-конвертер');
+
+    // Gemini валит неизвестные ключи схемы, а Claude Code их шлёт (живой 400 07.12.2026).
+    const dirtySchema = { type: 'object', '$schema': 'http://json-schema.org/draft-07/schema#', additionalProperties: false,
+        properties: {
+            m: { type: 'object', propertyNames: { pattern: '^x' }, additionalProperties: { type: 'string' } },
+            c: { const: 'only' },
+        }, required: ['m'] };
+    const cleaned = sanitizeSchemaForGemini(dirtySchema);
+    assert.strictEqual(cleaned.additionalProperties, undefined, 'additionalProperties вырезан');
+    assert.strictEqual(cleaned['$schema'], undefined, '$schema вырезан');
+    assert.strictEqual(cleaned.properties.m.propertyNames, undefined, 'propertyNames вырезан');
+    assert.strictEqual(cleaned.properties.m.additionalProperties, undefined, 'вложенный additionalProperties вырезан');
+    assert.deepStrictEqual(cleaned.properties.c.enum, ['only'], 'const -> enum');
+    assert.strictEqual(cleaned.properties.c.const, undefined, 'const убран');
+    assert.deepStrictEqual(cleaned.required, ['m'], 'required не тронут');
+    const gptConv = convertClaudeToOpenAI({ model: 'gpt-6.2-sol', messages: [{ role: 'user', content: 'x' }], tools: [{ name: 't', input_schema: dirtySchema }] });
+    assert.strictEqual(gptConv.tools[0].function.parameters.additionalProperties, false, 'gpt-схема уходит как есть');
+    const gemConv = convertClaudeToOpenAI({ model: 'gemini-4-carbon', messages: [{ role: 'user', content: 'x' }], tools: [{ name: 't', input_schema: dirtySchema }] });
+    assert.strictEqual(gemConv.tools[0].function.parameters.additionalProperties, undefined, 'gemini-схема вычищена в конвертере');
 
     // Мультимодальная ветка: текст РЯДОМ С КАРТИНКОЙ уходит в parts сырым, минуя
     // cyrEncode — именно она обошла бы санитайзер, если бы он стоял на call-site'ах.

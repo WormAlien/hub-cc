@@ -173,7 +173,8 @@ function children() {
         // хотя пул аккаунтов цел. `respawn: false` означал «поднимут вручную»,
         // но вручную его держал только тот, кто поставил — и с завершением той
         // сессии шим исчезал вместе с портом.
-        { port: 20196, name: 'GAZAI шим', respawn: true },
+        { port: 20196, name: 'GAZAI шим', respawn: true, ...(process.platform === 'linux'
+            ? { script: path.join('gazai', 'gazai_shim.py'), runtime: 'python' } : {}) },
         { port: 20186, name: 'Xingchi keepalive', respawn: false },
         { port: 20187, name: 'Xingchi конвертер', respawn: false },
         { port: 20184, name: 'FreeGG keepalive', respawn: false },
@@ -498,7 +499,9 @@ function serviceScriptPath(svc) {
 function isOursForService(svc, image, executablePath = '', argumentsValue = '') {
     const actual = path.basename(String(image || '')).toLowerCase();
     if (!svc.executable) {
-        if (!/^node(\.exe)?$/i.test(actual)) return false;
+        const runtime = process.platform === 'linux' && svc.runtime === 'python'
+            ? /^python(?:3(?:\.\d+t?)?)?$/i : /^node(\.exe)?$/i;
+        if (!runtime.test(actual)) return false;
         const expectedScript = serviceScriptPath(svc);
         if (!expectedScript) return false;
         const entryScript = nodeEntryScript(argumentsValue);
@@ -549,7 +552,9 @@ async function verifyProcessOwnership(svc, pid, {
     if (!svc || !svc.executable) {
         const executable = executableOf(pid);
         if (process.platform === 'darwin' && !/^node$/i.test(path.basename(executable))) return false;
-        return isOursForService(svc || {}, imageOf(pid), executable, argumentsOf(pid));
+        // На Linux comm может вернуть имя потока Node (node-MainThread).
+        const image = process.platform === 'linux' ? linuxImage(executable) : imageOf(pid);
+        return isOursForService(svc || {}, image, executable, argumentsOf(pid));
     }
     const runningPath = executableOf(pid);
     if (!isOursForService(svc, imageOf(pid), runningPath)) return false;
@@ -621,7 +626,10 @@ async function verifyServiceIdentity(svc, pid, adapters = {}) {
     return !!(probe && probe.ok && probe.marker === svc.identity.marker);
 }
 
-const isOurs = pid => /^node(\.exe)?$/i.test(pidImage(pid));
+// /proc/PID/exe добавляет суффикс, если бинарник заменили при обновлении.
+const linuxImage = executable => path.basename(executable).replace(/ \(deleted\)$/, '');
+const isOurs = pid => /^node(\.exe)?$/i.test(process.platform === 'linux'
+    ? linuxImage(pidExecutable(pid)) : pidImage(pid));
 
 // Убить один PID. Возвращает 'ok' | 'denied' | 'gone'.
 //

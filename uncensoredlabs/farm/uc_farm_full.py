@@ -1243,6 +1243,16 @@ def scrape_proxies(want=12, timeout=600):
 
 
 def main():
+    # 🪤 Первый запуск на чужой машине: python-пакет camoufox стоит, а браузер
+    # не скачан (`version.json` отсутствует) - падение на launch выглядит как
+    # «ящик не создан»/EOF без причины. Говорим прямо и выходим.
+    try:
+        from camoufox.pkgman import camoufox_path
+        camoufox_path()
+    except Exception as e:
+        log("Camoufox не установлен или не скачан:", str(e)[:200])
+        log('Выполните в этом же интерпретаторе: "%s" -m camoufox fetch' % sys.executable)
+        return 2
     ap = argparse.ArgumentParser()
     ap.add_argument("--per-ip", type=int, default=2, help="аккаунтов на прокси за прогон")
     ap.add_argument("--proxies", default=os.path.join(HERE, "socks-alive.txt"))

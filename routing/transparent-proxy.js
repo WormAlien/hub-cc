@@ -27483,6 +27483,18 @@ async function handleUcAutoregStart(req, res) {
             || (fs.existsSync(ucVenvWin) ? ucVenvWin
                 : (fs.existsSync(ucVenvNix) ? ucVenvNix
                     : (process.env.PYTHON || 'python')));
+        // 🪤 Camoufox без скачанного браузера: python-пакет есть, `version.json`
+        // нет - прогон падает «ящик не создан»/EOF на первом же аккаунте.
+        // Проверяем ДО запуска и говорим, что сделать (случай машины друга 08.12).
+        try {
+            await execFileAsync(py, ['-c', 'from camoufox.pkgman import camoufox_path; camoufox_path()'],
+                { timeout: 20000, windowsHide: true });
+        } catch (e) {
+            return jsonRes(res, 409, {
+                error: 'Camoufox не скачан для этого Python. Выполните: "' + py + '" -m camoufox fetch',
+                note: String((e && e.message) || e).slice(0, 200),
+            });
+        }
         // 🪤 Прокси-файл кнопки устаревает: 25.11 в нём лежали 16 адресов от
         // 23 ноября, все мёртвые. Перед запуском поднимаем свежие и кладём в
         // тот же файл — иначе прогон упирается в signup_ip_limit или падает

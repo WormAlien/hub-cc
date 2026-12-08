@@ -7527,7 +7527,11 @@ window.finNavCount = async () => {
             <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
             <div class="flex items-center gap-2"><code id="tq-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model talos[1m]</code><button onclick='copyToClipboard("/model talos[1m]", "команда /model talos[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadTqModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
           </div>
-          <div id="tq-models-list" class="flex flex-wrap gap-1.5">
+          <!-- Каталог сворачивается: у площадки 249 id, из которых рабочих claude — 16.
+               Свёрнутый хвост не мусор, а честный факт каталога: он доступен по клику и не
+               теряется. Активная модель всегда показывается наверху отдельной строкой. -->
+          <div id="tq-active-model" class="mb-2"></div>
+          <div id="tq-models-list" class="flex flex-col gap-2">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
         </div>
@@ -21131,6 +21135,29 @@ async function loadTqModels(force) {
   $('tq-models-list').innerHTML = `<span class="text-[10px] text-faint">${esc(lastNote)} · все ключи не вернули моделей</span>`;
 }
 
+// 🪤 У TalosAPI 249 моделей в каталоге, и почти весь хвост — `:free`-мелочь
+// (картинки, эмбеддинги, 2–7B). Стенкой чипов это нечитаемо: 249 чипов в 8 строк
+// мелкого текста, где рабочие claude теряются. Поэтому каталог делится на семейства,
+// а свёрнуто всё, кроме того, чем реально ходят. Свёрнутое НЕ выброшено: клик по
+// семейству разворачивает его на месте, id и 📋 остаются рабочими.
+// Активная модель показывается отдельной строкой сверху — не важно, в каком семействе.
+const TQ_FAMILIES = [
+  { id: 'claude',  label: 'Claude',        match: /^claude/i,                 open: true  },
+  { id: 'openai',  label: 'OpenAI',        match: /^(gpt|chatgpt|o[1-4])/i,    open: false },
+  { id: 'gemini',  label: 'Gemini',        match: /^gemini/i,                 open: false },
+  { id: 'grok',    label: 'Grok',          match: /^grok/i,                   open: false },
+  { id: 'deepseek',label: 'DeepSeek',      match: /^deepseek/i,               open: false },
+  { id: 'qwen',    label: 'Qwen',          match: /^qwen/i,                   open: false },
+  { id: 'kimi',    label: 'Kimi',          match: /^kimi/i,                   open: false },
+  { id: 'glm',     label: 'GLM',           match: /^glm/i,                    open: false },
+  { id: 'other',   label: 'Прочее',        match: /./,                         open: false },
+];
+function tqFamilyOf(id) {
+  const s = String(id || '');
+  if (/embed/i.test(s)) return 'other';
+  return (TQ_FAMILIES.find(f => f.match.test(s)) || TQ_FAMILIES[TQ_FAMILIES.length - 1]).id;
+}
+
 async function renderTqModels(models) {
   if (models) state.tqCatalog = { models, complete: true };
   if (models) state.tqModels = models;
@@ -21143,14 +21170,9 @@ async function renderTqModels(models) {
   } catch {}
   const publication = window.MODEL_PUBLICATION || null;
   if (!publication?.renderModelList) return;
-  publication.renderModelList({
-    provider: "talos",
-    container: 'tq-models-list',
-    models: list,
-    catalog: models ? { models, complete: true } : state.tqCatalog,
-    active,
-    chipOf: (id, row, ctx) => { const isActive = ctx.active;
-    const m = row?.source || row || { id };
+
+  const chipMarkup = (id, row, ctx) => {
+    const isActive = ctx.active;
     // 🪤 Акцент вкладки — fuchsia, а fuchsia же во всём дашборде значит «активно».
     // Красить неактивные чипы в акцент, как это делают go/jw/sk, здесь нельзя: активная
     // модель перестала бы отличаться от остальных. Неактивные — нейтральные.
@@ -21161,8 +21183,51 @@ async function renderTqModels(models) {
       <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "talos")' title="Копировать /model id[1m]"
         class="text-faint hover:text-ink px-1">📋</button>
     </span>`);
-    },
-  });
+  };
+
+  // Группировка: [{ family, rows: [{id, row}] }]
+  const groups = new Map(TQ_FAMILIES.map(f => [f.id, []]));
+  for (const row of list) {
+    const id = typeof row === 'string' ? row : row?.id;
+    if (!id) continue;
+    groups.get(tqFamilyOf(id))?.push({ id, row });
+  }
+
+  const chipsHtml = (items, ids) => {
+    const hostId = 'tq-ml-' + ids;
+    // renderModelList принимает уже отфильтрованный список — он же даёт
+    // decorateChip/available-логику, поэтому не дублируем её здесь.
+    setTimeout(() => {
+      publication.renderModelList({
+        provider: "talos",
+        container: hostId,
+        models: items.map(x => x.row),
+        catalog: { models: items.map(x => x.row), complete: true },
+        active,
+        chipOf: chipMarkup,
+      });
+    }, 0);
+    return `<div id="${hostId}" class="flex flex-wrap gap-1.5"></div>`;
+  };
+
+  const activeRow = active && list.some(r => (typeof r === 'string' ? r : r?.id) === active)
+    ? `<div class="flex items-center gap-2 text-[11px] text-faint"><span>активная:</span>${chipsHtml(
+        [{ id: active, row: list.find(r => (typeof r === 'string' ? r : r?.id) === active) }], 'active')}</div>`
+    : '';
+  $('tq-active-model').innerHTML = activeRow;
+
+  $('tq-models-list').innerHTML = TQ_FAMILIES.map(f => {
+    const items = groups.get(f.id) || [];
+    if (!items.length) return '';
+    const tokenFamily = `${f.id}-${Math.random().toString(36).slice(2, 8)}`;
+    return `<details class="rounded-lg border border-line-soft bg-elevated/20" ${f.open ? 'open' : ''}>
+      <summary class="cursor-pointer select-none px-2.5 py-1.5 text-[11px] font-semibold flex items-center gap-2 hover:bg-elevated/50 rounded-lg">
+        <span>${esc(f.label)}</span>
+        <span class="text-faint font-normal">${items.length}</span>
+      </summary>
+      <div class="px-2.5 pb-2.5 pt-1">${chipsHtml(items, tokenFamily)}</div>
+    </details>`;
+  }).join('') || '<span class="text-[10px] text-faint">каталог пуст</span>';
 
   // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
   // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.

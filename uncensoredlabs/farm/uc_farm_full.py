@@ -1318,16 +1318,100 @@ def main():
     # результат кешируется, мёртвые сразу получают бюджет 0.
     t_pc = time.time()
     from concurrent.futures import ThreadPoolExecutor as _TPE
+
+    # ── Фаза 1: curl. Дешёвый отсев недоступных и жёстко заблокированных.
     with _TPE(max_workers=min(8, len(proxies))) as _pre:
         precheck = dict(zip(proxies, _pre.map(proxy_http_ok, proxies)))
-    log(f"предпроверка /signup: живых {sum(1 for v in precheck.values() if v)} из "
-        f"{len(proxies)} за {time.time() - t_pc:.1f} с")
+    curl_ok = [px for px in proxies if precheck.get(px)]
+    log(f"curl-проверка /signup: живых {len(curl_ok)} из {len(proxies)} за {time.time() - t_pc:.1f} с")
+
+    # ── Фаза 2: ПРОГРЕВ ПУЛА. Главный отсев - браузером, ДО рега-цикла.
+    # 🪤 Раньше браузерная проверка шла внутри воркера: три воркера перебирали
+    # по одному адресу, и прогон кончался «0 аккаунтов» при 8 curl-живых.
+    # Теперь каждый кандидат проверяется параллельно (столько колёс, сколько
+    # браузеров подняли), а в очередь задач попадают ТОЛЬКО прошедшие.
+    # Стоимость: один тёплый Camoufox на слот + по ~5-20 с на кандидата.
+    if os.environ.get('UC_PREFLIGHT', '1') != '0' and curl_ok:
+        # 🪤 ДВА sync-Camoufox в одном процессе невозможны (Playwright Sync API
+        # падает «inside the asyncio loop», та же грабля, что у почты). Поэтому
+        # прогрев - ОДИН браузер и несколько КОНТЕКСТОВ, опрашиваемых в общем
+        # цикле: один прокси-адрес на контекст, все ждут форму одновременно.
+        slots = max(1, min(int(os.environ.get('UC_PREFLIGHT_SLOTS', parallel + 2)),
+                           len(curl_ok)))
+        good, bad = [], []
+        warmer = None
+        try:
+            warmer = Camoufox(headless=False, humanize=10.0, os="windows",
+                              disable_coop=True, main_world_eval=True,
+                              i_know_what_im_doing=True, window=(1280, 900))
+            wb = warmer.__enter__()
+        except Exception as e:
+            log('прогрев: браузер не поднялся — проверю по ходу:', str(e)[:90])
+            wb = None
+        if wb is not None:
+            t_bp = time.time()
+            queue_px = list(curl_ok)
+            active = []          # [{ctx, pg, px, until}]
+            while queue_px or active:
+                while queue_px and len(active) < slots:
+                    px = queue_px.pop(0)
+                    try:
+                        c = wb.new_context(**context_options(px))
+                        pg = c.new_page()
+                        pg.set_default_timeout(15000)
+                        try:
+                            pg.goto(SITE + "/signup", wait_until="commit", timeout=30000)
+                        except Exception:
+                            bad.append(px)
+                            try: c.close()
+                            except Exception: pass
+                            continue
+                        active.append({"ctx": c, "pg": pg, "px": px,
+                                       "until": time.time() + 20})
+                    except Exception:
+                        bad.append(px)
+                still = []
+                for a in active:
+                    try:
+                        if a["pg"].evaluate(
+                                "() => !!(document.querySelector('input[type=email],input[name=email]'))"):
+                            good.append(a["px"])
+                            try: a["ctx"].close()
+                            except Exception: pass
+                            continue
+                    except Exception:
+                        pass
+                    if time.time() < a["until"]:
+                        if _cf_frame_geo(a["pg"]):
+                            _cf_click(a["pg"])
+                        still.append(a)
+                    else:
+                        bad.append(a["px"])
+                        try: a["ctx"].close()
+                        except Exception: pass
+                active = still
+                if not active and not queue_px:
+                    break
+                time.sleep(0.6)
+            log(f"прогрев пула: форма открылась у {len(good)} из {len(curl_ok)} "
+                f"за {time.time() - t_bp:.1f} с (контекстов {slots})")
+            try: warmer.__exit__(None, None, None)
+            except Exception: pass
+            precheck = {px: (px in good) for px in proxies}
+            if good:
+                proxies = good + [px for px in proxies if px not in good]
+                precheck = {px: True for px in good}
+        else:
+            log('прогрев пула пропущен — проверка по ходу воркера')
+
     task_q = queue.Queue()
     done_q = queue.Queue()
     idx_base = int(time.time()) % 100000
     for i in range(total_tasks):
         task_q.put(idx_base + i + 1)
 
+    # 🎯 Не прошедшие прогрев адреса получают бюджет 0 - они больше не
+    # всплывают в воркере, где раньше съедали переключения.
     proxy_budget = {px: (budget_per_proxy if precheck.get(px, True) else 0) for px in proxies}
     proxy_used = {px: 0 for px in proxies}
     proxy_checked = dict(precheck)

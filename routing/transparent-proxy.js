@@ -14,6 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+const zlib = require('zlib');
 const { execFileSync } = require('child_process');
 // 🔴 Асинхронный близнец execFileSync — ОБЯЗАТЕЛЕН на любом пути, который дёргается
 // сам, без человека. Дашборд это ОДИН процесс на всё: панель, front-door, проксирование
@@ -11818,6 +11819,12 @@ function leagueReq(cfg, pathname, method, bodyStr, opt) {
     for (const [k, v] of Object.entries(o.headers || {})) {
         if (v !== undefined && v !== null && !/^x-league-key$/i.test(k)) headers[k] = v;
     }
+    // Сжатие здесь не для экономии трафика, а ради проходимости. Замер 08.12.2026 на
+    // машине участника из РФ: несжатый `/peers` (118 КБ) обрывается на пути до Cloudflare
+    // ровно на 24 399 Б и дальше не идёт ни байта, а gzip-ответ в 18 КБ доезжает целиком.
+    // Ветку вложений (`o.raw`) не сжимаем никогда: там бинарник, и распаковка по
+    // content-encoding сломает его содержимое.
+    if (!o.raw && headers['Accept-Encoding'] === undefined) headers['Accept-Encoding'] = 'gzip';
     if (bodyStr) {
         headers['Content-Type'] = 'application/json';
         headers['Content-Length'] = Buffer.byteLength(bodyStr);
@@ -11853,9 +11860,22 @@ function leagueReq(cfg, pathname, method, bodyStr, opt) {
                     type: String(res.headers['content-type'] || ''), headers: res.headers }));
                 return;
             }
-            let data = '';
-            res.on('data', c => { data += c; });
-            res.on('end', () => resolve({ status: res.statusCode, body: data }));
+            // Копим буферы, а не строку: ответ может прийти сжатым, и склейка в строку
+            // испортила бы байты до распаковки.
+            const chunks = [];
+            res.on('data', c => chunks.push(c));
+            res.on('end', () => {
+                let buf = Buffer.concat(chunks);
+                const enc = String(res.headers['content-encoding'] || '').toLowerCase();
+                try {
+                    if (enc === 'gzip') buf = zlib.gunzipSync(buf);
+                    else if (enc === 'deflate') buf = zlib.inflateSync(buf);
+                    else if (enc === 'br') buf = zlib.brotliDecompressSync(buf);
+                } catch (e) {
+                    return reject(new Error(`не распаковал ответ приёмника (${enc || 'без сжатия'}): ${e.message}`));
+                }
+                resolve({ status: res.statusCode, body: buf.toString('utf8') });
+            });
         });
         // Отпечаток сверяем ДО отправки тела: иначе срез уедет неизвестно кому.
         if (tls && cfg.pin) {

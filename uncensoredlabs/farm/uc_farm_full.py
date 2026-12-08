@@ -1309,10 +1309,9 @@ def main():
     # «5 на раунд»: per_ip × rounds мог дать 10 регистраций с одного адреса, и
     # лишние падали бы по IP-лимиту. Бюджет адреса режем пятёркой.
     budget_per_proxy = min(5, args.per_ip * args.rounds)
-    total_tasks = len(proxies) * budget_per_proxy
-    if args.accounts > 0:
-        total_tasks = min(total_tasks, args.accounts)
-    log(f"бюджет адреса: {budget_per_proxy} (лимит площадки 5/IP/24ч)")
+    # 🛠 Число задач решается ПОСЛЕ прогрева пула (ниже): считать по всему
+    # списку значит нарезать работу на мёртвые адреса, а считать до прогрева -
+    # получить ноль, потому что карты годности ещё нет.
     # 🪤 Последовательная предпроверка по 20 с на мёртвый адрес складывалась в
     # минуты ещё до первого ящика. Проверяем весь список ПАРАЛЛЕЛЬНО, один раз:
     # результат кешируется, мёртвые сразу получают бюджет 0.
@@ -1331,6 +1330,7 @@ def main():
     # Теперь каждый кандидат проверяется параллельно (столько колёс, сколько
     # браузеров подняли), а в очередь задач попадают ТОЛЬКО прошедшие.
     # Стоимость: один тёплый Camoufox на слот + по ~5-20 с на кандидата.
+    warmed_good = set()
     if os.environ.get('UC_PREFLIGHT', '1') != '0' and curl_ok:
         # 🪤 ДВА sync-Camoufox в одном процессе невозможны (Playwright Sync API
         # падает «inside the asyncio loop», та же грабля, что у почты). Поэтому
@@ -1393,17 +1393,29 @@ def main():
                 if not active and not queue_px:
                     break
                 time.sleep(0.6)
+            warmed_good = set(good)
             log(f"прогрев пула: форма открылась у {len(good)} из {len(curl_ok)} "
                 f"за {time.time() - t_bp:.1f} с (контекстов {slots})")
             try: warmer.__exit__(None, None, None)
             except Exception: pass
-            precheck = {px: (px in good) for px in proxies}
+            good_set = set(good)
+            precheck = {px: (px in good_set) for px in proxies}
             if good:
-                proxies = good + [px for px in proxies if px not in good]
-                precheck = {px: True for px in good}
+                proxies = good + [px for px in proxies if px not in good_set]
+            else:
+                log('прогрев: ни один адрес не открыл форму — прогон без прокси-задач')
         else:
             log('прогрев пула пропущен — проверка по ходу воркера')
 
+    ready_count = sum(1 for px in proxies if precheck.get(px, True))
+    total_tasks = max(0, ready_count) * budget_per_proxy
+    if args.accounts > 0:
+        total_tasks = min(total_tasks, args.accounts)
+    log(f"план: готовых прокси {ready_count} × бюджет {budget_per_proxy} "
+        f"-> аккаунтов {total_tasks} (лимит площадки 5/IP/24ч)")
+    if total_tasks == 0:
+        log("прогрев не дал ни одного пригодного прокси — регистрация не начинается")
+        return 1
     task_q = queue.Queue()
     done_q = queue.Queue()
     idx_base = int(time.time()) % 100000
@@ -1509,7 +1521,11 @@ def main():
                 browser_tries = EARLY_TRIES
                 switches = 0
                 while browser_tries > 0:
-                    if not proxy_http_ok(px):
+                    # 🪤 Для адресов, только что прошедших БРАУЗЕРНЫЙ прогрев,
+                    # curl-перепроверка вредна: curl строже браузера (замер
+                    # 08.12 - прогретый адрес через 40 с не прошёл curl, хотя
+                    # в браузере форма открывалась). Падение поймает farm_one.
+                    if px not in warmed_good and not proxy_http_ok(px):
                         log(f"[{idx}] прокси {mask_proxy(px)} сейчас не проходит /signup — другой")
                         refund_proxy(px, "dead_at_use")
                         switches += 1
@@ -1523,7 +1539,9 @@ def main():
                     # 🎯 Браузерная предпроверка: curl пропустил, но форма может
                     # не открыться (невидимый челлендж). Проверяем ДО создания
                     # ящика, чтобы не тратить его на такой адрес.
-                    if not preflight_proxy(warm_browser, px):
+                    # адрес уже подтверждён прогревом - браузерную проверку
+                    # повторять не нужно (экономит 5-20 с на аккаунт)
+                    if px not in warmed_good and not preflight_proxy(warm_browser, px):
                         log(f"[{idx}] предпроверка браузером: форма не открылась "
                             f"({mask_proxy(px)}) — другой прокси")
                         refund_proxy(px, "dead_at_use")

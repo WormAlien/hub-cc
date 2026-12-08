@@ -376,8 +376,13 @@ class SmailproBox:
                 }""")
                 if not ok:
                     log("  ui: строку письма открыть не удалось")
+            # 🪤 08.12 в модалке письма появился СВОЙ Turnstile: до него показан
+            # «Verify you are human» + «Loading message content…». Без клика по
+            # этому чекбоксу тело не отрисуется никогда, а снаружи это выглядит
+            # как «письмо есть, ссылки нет». Жмём кадр, как на signup.
             src = ""
-            for _ in range(40):
+            clicked_cf = 0
+            for _ in range(80):
                 try:
                     src = self.pg.evaluate("""() => {
                         const f = [...document.querySelectorAll('iframe[srcdoc]')]
@@ -390,7 +395,28 @@ class SmailproBox:
                     src = ""
                 if src:
                     break
+                # капча модалки: кадр CF внутри неё
+                if clicked_cf < 8:
+                    try:
+                        bb = frame_geo(self.pg)
+                    except Exception:
+                        bb = None
+                    if bb:
+                        try:
+                            x = bb["x"] + 30
+                            y = bb["y"] + bb["height"] / 2
+                            self.pg.mouse.move(x - 120, y - 60, steps=3)
+                            time.sleep(0.2)
+                            self.pg.mouse.move(x, y, steps=3)
+                            time.sleep(0.15)
+                            self.pg.mouse.click(x, y)
+                            clicked_cf += 1
+                            log(f"  ui: клик по капче модалки #{clicked_cf}")
+                        except Exception:
+                            pass
                 time.sleep(0.5)
+            if not src:
+                log("  ui: тело не отрисовалось (капча модалки: %d клик(ов))" % clicked_cf)
             try:
                 self.pg.keyboard.press("Escape")
             except Exception:

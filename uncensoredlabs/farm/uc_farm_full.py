@@ -87,6 +87,8 @@ CF_SECONDS = int(os.environ.get("UC_CF_SECONDS", "45"))
 # Сколько разных прокси пробовать на ОДИН ящик при раннем отказе (goto/CF).
 # Ящик дороже прокси: smailpro-аккаунт создаётся один раз и переиспользуется.
 EARLY_TRIES = int(os.environ.get("UC_EARLY_TRIES", "3"))
+# Сколько секунд ждать открытия формы на одном кандидате в прогреве (после goto).
+WARM_SECONDS = int(os.environ.get("UC_WARM_SECONDS", "45"))
 
 
 def read_own_proxies():
@@ -1366,8 +1368,11 @@ def main():
                             try: c.close()
                             except Exception: pass
                             continue
+                        # 🪤 Дедлайн СТАВИТСЯ ПОСЛЕ goto: при 5 контекстах
+                        # загрузка идёт дольше 20 с, и окно истекало ещё до
+                        # первого опроса - прогрев давал 0 при живых адресах.
                         active.append({"ctx": c, "pg": pg, "px": px,
-                                       "until": time.time() + 20})
+                                       "until": time.time() + WARM_SECONDS})
                     except Exception:
                         bad.append(px)
                 still = []
@@ -1403,7 +1408,13 @@ def main():
             if good:
                 proxies = good + [px for px in proxies if px not in good_set]
             else:
-                log('прогрев: ни один адрес не открыл форму — прогон без прокси-задач')
+                # 🪤 Ноль в прогреве не значит «нет прокси»: окно могло быть
+                # коротким, а воркер сам проверит браузером. Возвращаем
+                # curl-живых, иначе один неудачный прогрев обнуляет весь прогон
+                # (замер 08.12: три раза по 0 при 9 curl-живых).
+                log('прогрев: 0 годных — отдаю curl-живых воркерам на их проверку')
+                proxies = curl_ok + [px for px in proxies if px not in curl_ok]
+                precheck = {px: True for px in curl_ok}
         else:
             log('прогрев пула пропущен — проверка по ходу воркера')
 

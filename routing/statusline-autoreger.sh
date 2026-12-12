@@ -514,6 +514,9 @@ pool_balance_total=""
 active_account_label=""
 have_gauge=0
 cool_str=""     # непустая = аккаунт на перезарядке, тут остаток времени
+quota_mode=0    # 1 = в баре не доллары, а дневная квота токенов (Malibu)
+quota_rem=0
+quota_lim=0
 
 parse_dollars_sum() {  # print sum of "$X.XX" values in file
     grep -oE '"available"[[:space:]]*:[[:space:]]*"\$[0-9]+\.[0-9]+"' "$1" 2>/dev/null \
@@ -606,6 +609,18 @@ gauge_from_balance_cache() {
     # Знаменатель обязан быть тем же, из которого посчитан balance, иначе шкала
     # уезжает за 100% и перестаёт двигаться.
     granted=0;  [[ "$block" =~ \"granted\"[[:space:]]*:[[:space:]]*([0-9]+(\.[0-9]+)?) ]] && granted="${BASH_REMATCH[1]}"
+    # Дневная квота токенов (Malibu). У donation-аккаунта `balance` = 0, и бар
+    # показывал «$0.00» при 867k доступных токенов - то есть врал «пусто».
+    # Квота лежит вложенным объектом `quota` той же записи пула; её поля - целые.
+    quota_mode=0; quota_rem=0; quota_lim=0
+    if [[ "$block" =~ \"unit\"[[:space:]]*:[[:space:]]*\"tokens\" ]]; then
+        local qr=0 ql=0
+        [[ "$block" =~ \"remaining\"[[:space:]]*:[[:space:]]*([0-9]+) ]] && qr="${BASH_REMATCH[1]}"
+        [[ "$block" =~ \"limit\"[[:space:]]*:[[:space:]]*([0-9]+) ]] && ql="${BASH_REMATCH[1]}"
+        if [ "${ql:-0}" -gt 0 ] 2>/dev/null; then
+            quota_mode=1; quota_rem="$qr"; quota_lim="$ql"
+        fi
+    fi
     anchor=0;   [[ "$block" =~ \"balanceAnchor\"[[:space:]]*:[[:space:]]*([0-9]+(\.[0-9]+)?) ]] && anchor="${BASH_REMATCH[1]}"
     grant=0;    [[ "$block" =~ \"grant\"[[:space:]]*:[[:space:]]*([0-9]+(\.[0-9]+)?) ]] && grant="${BASH_REMATCH[1]}"
     bonus=0;    [[ "$block" =~ \"bonus\"[[:space:]]*:[[:space:]]*([0-9]+(\.[0-9]+)?) ]] && bonus="${BASH_REMATCH[1]}"
@@ -626,7 +641,9 @@ gauge_from_balance_cache() {
     else
         grant_i=$(( ${grant%.*} + ${bonus%.*} + ${referral%.*} ))
     fi
-    if [ "${grant_i:-0}" -gt 0 ] 2>/dev/null; then pct=$(( bal_i * 100 / grant_i )); else pct=0; fi
+    if [ "$quota_mode" = "1" ]; then
+        pct=$(( quota_rem * 100 / quota_lim ))
+    elif [ "${grant_i:-0}" -gt 0 ] 2>/dev/null; then pct=$(( bal_i * 100 / grant_i )); else pct=0; fi
 
     # свежесть по balanceCheckedAt (ISO). balance_age_s наружу — рендер строки
     # показывает возраст цифры, чтобы было видно, обновляется квота или залипла.
@@ -821,6 +838,8 @@ elif [ "$provider" = "truesota" ] && [ -f "$ROUTING/truesota-sessions.json" ]; t
     gauge_from_balance_cache "$ROUTING/truesota-sessions.json" "$PROF/.claude/truesota-active-key.txt" "ts/balance" 90
 elif [ "$provider" = "kktoken" ] && [ -f "$ROUTING/kktoken-sessions.json" ]; then
     gauge_from_balance_cache "$ROUTING/kktoken-sessions.json" "$PROF/.claude/kktoken-active-key.txt" "kk/balance" 90
+elif [ "$provider" = "malibu" ] && [ -f "$ROUTING/malibu-sessions.json" ]; then
+    gauge_from_balance_cache "$ROUTING/malibu-sessions.json" "$PROF/.claude/malibu-active-key.txt" "mb/balance" 90
 elif [ "$provider" = "talos" ] && [ -f "$ROUTING/talos-sessions.json" ]; then
     gauge_from_balance_cache "$ROUTING/talos-sessions.json" "$PROF/.claude/talos-active-key.txt" "tq/balance" 90
 elif [ "$provider" = "uncensoredlabs" ] && [ -f "$ROUTING/uncensoredlabs-sessions.json" ]; then
@@ -943,14 +962,46 @@ if [ "$have_gauge" = "1" ]; then
         money_col="$MONEY"
     fi
 
-    if [ "$provider" = "aikeysapi" ] && [ -n "$pool_balance_total" ]; then
+    if [ "$quota_mode" = "1" ]; then
+        # Дневная квота токенов вместо долларов (Malibu): «867.8k/1M tok».
+        # Форматирование через printf -v: команда-подстановка была бы форком на
+        # каждый промпт, а бар рендерится постоянно.
+        if [ "$quota_rem" -ge 1000000 ]; then
+            if [ $(( quota_rem % 1000000 / 100000 )) -eq 0 ]; then
+                printf -v rem_s '%sM' $(( quota_rem / 1000000 ))
+            else
+                printf -v rem_s '%s.%sM' $(( quota_rem / 1000000 )) $(( quota_rem % 1000000 / 100000 ))
+            fi
+        elif [ "$quota_rem" -ge 10000 ]; then
+            printf -v rem_s '%s.%sk' $(( quota_rem / 1000 )) $(( quota_rem % 1000 / 100 ))
+        else
+            rem_s="$quota_rem"
+        fi
+        if [ "$quota_lim" -ge 1000000 ]; then
+            if [ $(( quota_lim % 1000000 / 100000 )) -eq 0 ]; then
+                printf -v lim_s '%sM' $(( quota_lim / 1000000 ))
+            else
+                printf -v lim_s '%s.%sM' $(( quota_lim / 1000000 )) $(( quota_lim % 1000000 / 100000 ))
+            fi
+        elif [ "$quota_lim" -ge 10000 ]; then
+            printf -v lim_s '%s.%sk' $(( quota_lim / 1000 )) $(( quota_lim % 1000 / 100 ))
+        else
+            lim_s="$quota_lim"
+        fi
+        printf ' %s│%s %s%s/%s tok%s%s' \
+            "$SEP" "$RESET" \
+            "$money_col" "$rem_s" "$lim_s" "$age_mark" "$RESET"
+    elif [ "$provider" = "aikeysapi" ] && [ -n "$pool_balance_total" ]; then
         avail_display="$(awk -v v="$avail_sum" 'BEGIN { printf "%.2f", v }')/\$$pool_balance_total"
+        printf ' %s│%s %s$%s%s%s' \
+            "$SEP" "$RESET" \
+            "$money_col" "$avail_display" "$age_mark" "$RESET"
     else
         avail_display="$avail_sum"
+        printf ' %s│%s %s$%s%s%s' \
+            "$SEP" "$RESET" \
+            "$money_col" "$avail_display" "$age_mark" "$RESET"
     fi
-    printf ' %s│%s %s$%s%s%s' \
-        "$SEP" "$RESET" \
-        "$money_col" "$avail_display" "$age_mark" "$RESET"
 
     # ⏳ перезарядка: окно выжрано, аккаунт живой и ждёт налива
     if [ -n "$cool_str" ]; then

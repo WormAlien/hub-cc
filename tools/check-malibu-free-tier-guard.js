@@ -191,5 +191,14 @@ t('дашборд показывает остаток токенов вмест�
     return true;
 });
 
+const STATUSLINE = path.join(ROOT, 'routing', 'statusline-autoreger.sh');
+t('статусбар Claude Code показывает квоту токенов, а не $0', () => {
+    const src = fs.existsSync(STATUSLINE) ? fs.readFileSync(STATUSLINE, 'utf8') : '';
+    if (!src) return 'нет routing/statusline-autoreger.sh';
+    if (!/quota_mode=1; quota_rem/.test(src)) return 'gauge не переключается на квоту';
+    if (!/ tok%s/.test(src)) return 'в выводе бара нет подписи tok';
+    return true;
+});
+
 console.log(`\ncheck-malibu-free-tier-guard: ${pass} passed, ${fails.length} failed`);
 if (fails.length) process.exitCode = 1;

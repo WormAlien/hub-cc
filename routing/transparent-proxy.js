@@ -21884,6 +21884,77 @@ async function handlePmBalance(req, res) {
         jsonRes(res, 200, await recalc(true));
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+// ── Проба моделей Premier живым ответом (кнопка 🩺 «ответ») ─────────────────
+// Каталог отвечает на вопрос «модель числится», а не «модель отвечает»: 12.12.2026
+// gpt-6.2-astra висел в каталоге, принимал запрос (200-заголовки) и не отдавал тело
+// 120 с. Проба шлёт 8 токенов и потому тратит по сообщению дневной квоты на модель -
+// значит только по кнопке и только по каталогу, не автоматически.
+const PM_PROBE_FILE = path.join(__dirname, 'premier-model-probe.json');
+const PM_PROBE_TIMEOUT_MS = 25000;
+const pmAnswerProbe = { ts: 0, results: {} };
+try {
+    const saved = JSON.parse(fs.readFileSync(PM_PROBE_FILE, 'utf8'));
+    if (saved && typeof saved === 'object') {
+        pmAnswerProbe.ts = Number(saved.ts) || 0;
+        pmAnswerProbe.results = saved.results && typeof saved.results === 'object' ? saved.results : {};
+    }
+} catch { /* файла ещё нет - первая проба создаст */ }
+
+async function handlePmProbe(req, res) {
+    try {
+        if (req.method === 'GET') {
+            return jsonRes(res, 200, {
+                ok: true,
+                checkedAt: pmAnswerProbe.ts ? new Date(pmAnswerProbe.ts).toISOString() : null,
+                results: pmAnswerProbe.results,
+            });
+        }
+        if (!a6Routes.canWrite(req)) return jsonRes(res, 403, { ok: false, error: 'только через localhost' });
+        const key = pmReadActiveKey();
+        if (!isRealKey(key)) return jsonRes(res, 200, { ok: false, error: 'нет активного ключа' });
+        const ids = (PM_MODEL_CATALOG.snapshot().models || []).map(m => m && m.id).filter(Boolean);
+        if (!ids.length) return jsonRes(res, 200, { ok: false, error: 'каталог пуст', results: {} });
+        const results = {};
+        const queue = ids.slice();
+        const worker = async () => {
+            while (queue.length) {
+                const id = queue.shift();
+                const t0 = Date.now();
+                try {
+                    const r = await fetch(`${PM_BASE_URL}/messages`, {
+                        method: 'POST',
+                        headers: { ...PM_CC_HEADERS, 'authorization': `Bearer ${key}`, 'content-type': 'application/json' },
+                        body: JSON.stringify({ model: id, max_tokens: 8, messages: [{ role: 'user', content: 'hi' }] }),
+                        signal: AbortSignal.timeout(PM_PROBE_TIMEOUT_MS),
+                    });
+                    let text = '';
+                    try { text = await r.text(); } catch { /* тело не доехало - это и есть висяк */ }
+                    const answered = r.status === 200 && text.trim().length > 0;
+                    let error = null;
+                    if (!answered) {
+                        const brief = text.trim().slice(0, 120).replace(/\s+/g, ' ');
+                        error = r.status !== 200
+                            ? `HTTP ${r.status}${brief ? ': ' + brief : ''}`
+                            : `200 без тела за ${Math.round((Date.now() - t0) / 1000)} с`;
+                    }
+                    results[id] = { ok: answered, http: r.status, ms: Date.now() - t0, error };
+                } catch (e) {
+                    const timedOut = e.name === 'TimeoutError' || e.name === 'AbortError';
+                    results[id] = {
+                        ok: false, http: 0, ms: Date.now() - t0,
+                        error: timedOut ? `нет ответа за ${Math.round(PM_PROBE_TIMEOUT_MS / 1000)} с` : e.message,
+                    };
+                }
+            }
+        };
+        // Три воркера: 7 моделей по 25 с последовательно дали бы почти три минуты.
+        await Promise.all([worker(), worker(), worker()]);
+        pmAnswerProbe.ts = Date.now();
+        pmAnswerProbe.results = results;
+        try { durableWriteJson(PM_PROBE_FILE, { ts: pmAnswerProbe.ts, results }); } catch { /* рантайм-файл */ }
+        jsonRes(res, 200, { ok: true, checkedAt: new Date(pmAnswerProbe.ts).toISOString(), results });
+    } catch (e) { jsonRes(res, 500, { ok: false, error: e.message }); }
+}
 async function handleVnBalance(req, res) {
     try {
         const q = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
@@ -42312,6 +42383,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kv/models'))   return handleKvModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/tr/models'))   return handleTrModels(req, res);
     if (req.method === 'GET'  && req.url.split('?')[0] === '/__switch/api/pm/models') return handlePmModels(req, res);
+    if ((req.method === 'GET' || req.method === 'POST') && req.url.split('?')[0] === '/__switch/api/pm/probe') return handlePmProbe(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/vn/models'))   return handleVnModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/dc/models'))   return handleDcModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/cp/models'))   return handleCpModels(req, res);

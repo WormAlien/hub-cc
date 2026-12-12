@@ -1076,12 +1076,6 @@ function randomThemeId() {
       <button id="log-toggle-btn" onclick="toggleLogPanel()" class="w-full text-left px-2.5 py-2 rounded-lg bg-bg border border-line-soft hover:border-emerald/60 hover:text-emerald transition text-xs flex items-center gap-2" title="Логи">
         <span>📜</span> Логи
       </button>
-      <label id="autoref-toggle" class="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg bg-bg border border-line-soft hover:border-cyan/60 transition text-xs cursor-pointer select-none" title="Автообновление активной вкладки и TG-пула">
-        <input type="checkbox" id="autoref-checkbox" class="accent-cyan size-3.5 cursor-pointer">
-        <span class="text-cyan">⟳</span>
-        <span class="flex-1">Автообновление</span>
-        <span id="autoref-state" class="text-[10px] font-mono text-faint">off</span>
-      </label>
       <button onclick="openTabsManager()" class="w-full text-left px-2.5 py-2 rounded-lg bg-bg border border-line-soft hover:border-violet/60 hover:text-violet transition text-xs flex items-center gap-2" title="Настроить порядок и видимость вкладок">
         <span class="text-violet">⋮</span> Настроить вкладки
       </button>
@@ -8911,7 +8905,7 @@ window.finNavCount = async () => {
         <div id="pm-models" class="rounded-xl bg-surface border border-line-soft p-4">
           <div class="mp-model-header flex flex-wrap gap-2 items-center justify-between mb-3">
             <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
-            <div class="flex items-center gap-2"><code id="pm-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model premier[1m]</code><button onclick='copyToClipboard("/model premier[1m]", "команда /model premier[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button data-pm-catalog-refresh onclick="loadPmModels(true)" title="Обновить каталог Premier" aria-label="Обновить каталог Premier" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
+            <div class="flex items-center gap-2"><code id="pm-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model premier[1m]</code><button onclick='copyToClipboard("/model premier[1m]", "команда /model premier[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button data-pm-catalog-refresh onclick="loadPmModels(true)" title="Обновить каталог Premier" aria-label="Обновить каталог Premier" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button><button id="pm-probe-btn" onclick="pmProbeModels()" title="Проверить, отвечают ли модели на самом деле (8 токенов, 1 сообщение квоты на модель; висящие помечаются)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">🩺 ответ</button></div>
           </div>
           <p data-pm-catalog-status role="status" class="text-xs text-muted mb-2"></p>
           <div data-auto-add-slot></div>
@@ -12158,6 +12152,12 @@ window.finNavCount = async () => {
               <option value="dc">🌐 DC</option>
             </select>
             <button onclick="loadTgPool()" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">↻ Обновить</button>
+            <label id="autoref-toggle" class="flex items-center gap-2 px-3 py-2 rounded-lg bg-surface border border-line-soft hover:border-cyan/60 transition text-xs cursor-pointer select-none" title="Автообновление активной вкладки и TG-пула">
+              <input type="checkbox" id="autoref-checkbox" class="accent-cyan size-3.5 cursor-pointer">
+              <span class="text-cyan">⟳</span>
+              <span>Автообновление</span>
+              <span id="autoref-state" class="text-[10px] font-mono text-faint">off</span>
+            </label>
             <div class="flex items-center gap-1 ml-2 pl-2 border-l border-line-soft">
               <button id="tgm-check-unchecked" onclick="tgmHealthRun('unchecked')"
                       class="text-xs px-3 py-2 bg-azure/10 border border-azure/50 text-azure rounded-lg hover:bg-azure/20 font-medium"
@@ -26133,12 +26133,45 @@ async function loadPmModels(force = false) {
     renderPmModels();
     pmCatalogFeedback(modelCatalogResult(data, fresh));
     if (changed) renderPmModelMap(true);
+    if (!state.pmProbe) loadPmProbe();
     await window.MODEL_PUBLICATION?.refresh(true);
   })();
   state.pmCatalogRequest = request;
   try { await request; } finally { state.pmCatalogRequest = null; }
 }
 
+// Проба ответа: каталог Premier перечисляет модель, но не гарантирует, что она
+// отвечает (12.12: gpt-6.2-astra принимал запрос и 120 с молчал). Кнопка тратит по
+// сообщению квоты на модель, поэтому только вручную - автоматически не гоняем.
+async function pmProbeModels() {
+  const btn = $('pm-probe-btn');
+  if (btn) { btn.disabled = true; btn.textContent = '🩺 проверяю…'; }
+  try {
+    const res = await fetch('/__switch/api/pm/probe', { method: 'POST', signal: AbortSignal.timeout(240000) });
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || '?');
+    state.pmProbe = { ts: data.checkedAt, results: data.results || {} };
+    renderPmModels();
+    const all = Object.entries(data.results || {});
+    const bad = all.filter(([, r]) => !r.ok);
+    if (!all.length) toast('🩺 проверять нечего: каталог пуст', 'error', 5000);
+    else if (bad.length) toast(`🩺 не отвечают: ${bad.map(([id]) => id).join(', ')}`, 'error', 9000);
+    else toast(`🩺 все ${all.length} моделей ответили`, 'success', 5000);
+  } catch (e) {
+    toast('проба: ' + e.message, 'error', 6000);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '🩺 ответ'; }
+  }
+}
+async function loadPmProbe() {
+  try {
+    const res = await fetch('/__switch/api/pm/probe', { signal: AbortSignal.timeout(5000) });
+    const data = await res.json();
+    if (!data.ok) return;
+    state.pmProbe = { ts: data.checkedAt, results: data.results || {} };
+    renderPmModels();
+  } catch { /* проба не критична для каталога */ }
+}
 function renderPmModels() {
   const host = $('pm-models-list');
   const fresh = Date.now() < (state.pmCatalogExpires || 0);
@@ -26155,7 +26188,7 @@ function renderPmModels() {
     // back into an unverified row that clutters the catalog.
     rows.push({ id: model.model, availability: model.availability === 'missing' ? 'missing' : 'unknown', model });
   }
-  const signature = JSON.stringify([rows.map(({ id, availability, model }) => [id, availability, model?.contextTokens]), state.pmActiveModel, fresh, state.pmCatalogComplete]);
+  const signature = JSON.stringify([rows.map(({ id, availability, model }) => [id, availability, model?.contextTokens]), state.pmActiveModel, fresh, state.pmCatalogComplete, state.pmProbe?.ts || null]);
   if (host.dataset.pmModels === signature) return;
   host.dataset.pmModels = signature;
   const jsArg = id => esc(JSON.stringify(id)).replace(/'/g, '&#39;');
@@ -26164,6 +26197,7 @@ function renderPmModels() {
     const listed = availability === 'listed';
     const status = publication?.catalogStatus?.(availability);
     const active = id === state.pmActiveModel;
+    const probe = state.pmProbe?.results?.[id] || null;
     const command = model ? '/model ' + model.id + (model.contextTokens >= 1000000 && !model.id.includes('[') ? '[1m]' : '') : '';
     const chip = modelPublicationChip('premier', id, `<span class="pm-model-choice inline-flex flex-wrap items-center gap-1 text-[11px] font-mono">
       <button type="button" class="pm-model-apply ${active && listed ? 'text-amber' : 'text-muted'}" ${listed ? `onclick='pmSelectModel(${jsArg(id)})'` : 'disabled'}
@@ -26171,6 +26205,7 @@ function renderPmModels() {
       <button type="button" class="text-faint hover:text-ink px-1" title="Копировать команду /model" aria-label="Копировать команду /model"
         onclick='${model ? `copyToClipboard(${jsArg(command)}, ${jsArg('команда /model скопирована')})` : `copyModelCmd(${jsArg(id)}, "premier")`}'>📋</button>
       ${status ? `<span class="mp-catalog-badge" data-availability="${availability}" title="${status.detail}">${status.label}</span>` : ''}
+      ${probe ? `<span class="mp-probe-badge ${probe.ok ? 'text-teal' : 'text-crimson'}" title="${esc(probe.ok ? `ответила за ${probe.ms} мс (${new Date(state.pmProbe.ts).toLocaleString('ru-RU')})` : (probe.error || 'нет ответа'))}">${probe.ok ? `✓ ${probe.ms}мс` : '✗ нет ответа'}</span>` : ''}
     </span>`);
     entries.push({ availability, html: chip });
   }

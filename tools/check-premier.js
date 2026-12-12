@@ -447,6 +447,49 @@ testAsync('bulk refresh also preserves concurrently added accounts', async () =>
     assert.equal(store.length, 2);
     assert.equal(store[0].quota.remaining, 12);
 });
+test('проба ответа: endpoint, кнопка и бейдж на месте', () => {
+    const proxy = source('routing/transparent-proxy.js');
+    assert.match(proxy, /\/__switch\/api\/pm\/probe/, 'маршрут пробы зарегистрирован');
+    assert.match(proxy, /PM_PROBE_TIMEOUT_MS/, 'у пробы есть таймаут');
+    assert.match(proxy, /max_tokens: 8/, 'проба тратит минимум токенов');
+    const html = source('routing/proxy-dashboard.html');
+    assert.match(html, /id="pm-probe-btn"/, 'кнопка пробы в панели Models');
+    assert.match(html, /function pmProbeModels\(\)/, 'обработчик кнопки');
+    assert.match(html, /mp-probe-badge/, 'бейдж результата на модели');
+});
+testAsync('проба помечает висящую модель и сохраняет результат', async () => {
+    const key = 'prm_' + 'a'.repeat(43);
+    let written = null;
+    const box = {
+        URL, Date, Math, AbortSignal,
+        jsonRes: (res, code, body) => { res.code = code; res.body = body; },
+        a6Routes: { canWrite: () => true },
+        pmReadActiveKey: () => key,
+        isRealKey: () => true,
+        PM_MODEL_CATALOG: { snapshot: () => ({ models: [{ id: 'ok-model' }, { id: 'hung-model' }] }) },
+        PM_BASE_URL: 'https://eide.test',
+        PM_CC_HEADERS: {},
+        PM_PROBE_TIMEOUT_MS: 50,
+        PM_PROBE_FILE: 'premier-model-probe.json',
+        pmAnswerProbe: { ts: 0, results: {} },
+        durableWriteJson: (file, obj) => { written = obj; },
+        fetch: async (url, opts) => {
+            const id = JSON.parse(opts.body).model;
+            if (id === 'ok-model') return { status: 200, text: async () => '{"content":[{"type":"text","text":"hi"}]}' };
+            const e = new Error('The operation was aborted due to timeout');
+            e.name = 'TimeoutError';
+            throw e;
+        },
+    };
+    vm.createContext(box); vm.runInContext(backendFunction('handlePmProbe'), box);
+    const res = {};
+    await box.handlePmProbe({ method: 'POST', headers: { host: 'localhost:8200' } }, res);
+    assert.equal(res.code, 200);
+    assert.equal(res.body.results['ok-model'].ok, true);
+    assert.equal(res.body.results['hung-model'].ok, false);
+    assert.match(res.body.results['hung-model'].error, /нет ответа/);
+    assert.ok(written && written.results['hung-model'].ok === false, 'результат сохранён для следующего открытия вкладки');
+});
 (async () => {
     for (const { name, fn } of asyncTests) {
         try { await fn(); console.log('OK ' + name); passed++; }

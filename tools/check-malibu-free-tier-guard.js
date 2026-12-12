@@ -1,0 +1,149 @@
+#!/usr/bin/env node
+'use strict';
+// check-malibu-free-tier-guard.js — регресс на «платную модель нельзя применить».
+//
+// Зачем. У Malibu нет ни поля цены, ни `free/`-префикса (в отличие от APINEX), а каталог
+// помечает `available:true` у всех подряд — включая платные и даже те, что прямо сейчас
+// отвечают `429 at capacity`. Клик по такой чипе молча записал бы в settings.json модель,
+// которая гарантированно отдаёт 403 `routed_model_billing_unsupported`, и человек искал бы
+// причину в агенте, а не в тарифе.
+//
+// Что проверяет:
+//   1. В исходнике объявлен явный список бесплатных (по ЖИВОМУ замеру, не по каталогу).
+//   2. `handleMbSetModel` отказывает платной модели 409 и называет бесплатные.
+//   3. Явный `allowPaid:true` обходит отказ (владелец с депозитом должен уметь).
+//   4. В дашборде платная чипа без `onclick` (нельзя применить кликом) и с бейджем PAID.
+//   5. Зонд `probe-malibu-free-tier.js` существует и умеет оба имени (короткий алиас и
+//      полный ID) — иначе он повторит ошибку «алиас есть, модели нет».
+//
+// Запуск: node tools/check-malibu-free-tier-guard.js
+
+const fs = require('node:fs');
+const path = require('node:path');
+
+const ROOT = path.join(__dirname, '..');
+const PROXY = path.join(ROOT, 'routing', 'transparent-proxy.js');
+const DASH = path.join(ROOT, 'routing', 'proxy-dashboard.html');
+const PROBE = path.join(ROOT, 'tools', 'probe-malibu-free-tier.js');
+
+let pass = 0;
+const fails = [];
+const ok = n => { pass += 1; console.log(`  \x1b[32m✓\x1b[0m ${n}`); };
+const bad = (n, why) => { fails.push(`${n}: ${why}`); console.log(`  \x1b[31m✗\x1b[0m ${n}\n      ${why}`); };
+const t = (n, fn) => { try { const r = fn(); if (r === true || r === undefined) ok(n); else bad(n, String(r)); } catch (e) { bad(n, e.message); } };
+
+const proxy = fs.readFileSync(PROXY, 'utf8');
+const dash = fs.readFileSync(DASH, 'utf8');
+
+function blockOf(src, startMarker, endMarker = '\n}') {
+    const i = src.indexOf(startMarker);
+    if (i < 0) return '';
+    const j = src.indexOf(endMarker, i);
+    return j < 0 ? '' : src.slice(i, j);
+}
+
+t('список бесплатных объявлен константой по замеру', () => {
+    const m = proxy.match(/const MB_FREE_MODELS = new Set\(\[([\s\S]*?)\]\);/);
+    if (!m) return 'нет MB_FREE_MODELS';
+    const ids = [...m[1].matchAll(/'([^']+)'/g)].map(x => x[1]);
+    if (!ids.length) return 'список пуст';
+    // Ровно те две, что дали 200 на бесплатной квоте (замер 12.12.2026).
+    for (const want of ['glm-5.3-flash-uncensored', 'llama-3.2-3b-instruct']) {
+        if (!ids.includes(want)) return `нет ${want} в списке (${ids.join(', ')})`;
+    }
+    // Платные в список попасть не должны.
+    for (const paid of ['claude-opus-5.5', 'glm-5.3-uncensored', 'deepseek-v4.1-flash']) {
+        if (ids.includes(paid)) return `платная ${paid} объявлена бесплатной`;
+    }
+    return true;
+});
+
+t('каталог отдаёт признак free из этого списка', () => {
+    if (!/free: MB_FREE_MODELS\.has\(m\.id\)/.test(proxy)) return 'нет поля free в handleMbModels';
+    return true;
+});
+
+const setModel = blockOf(proxy, 'async function handleMbSetModel(req, res) {');
+
+t('handleMbSetModel отказывает платной модели', () => {
+    if (!setModel) return 'нет handleMbSetModel';
+    if (!/MB_FREE_MODELS\.has\(m\)/.test(setModel)) return 'нет проверки на бесплатность';
+    if (!/jsonRes\(res, 409/.test(setModel)) return 'нет отказа 409';
+    if (!/paid: true/.test(setModel)) return 'отказ не помечен paid:true';
+    if (!/freeModels: \[\.\.\.MB_FREE_MODELS\]/.test(setModel)) return 'отказ не называет бесплатные';
+    return true;
+});
+
+t('явный allowPaid обходит отказ', () => {
+    if (!/body\.allowPaid !== true/.test(setModel)) return 'нет обхода allowPaid';
+    return true;
+});
+
+t('отказ стоит ДО записи settings.json', () => {
+    const iGuard = setModel.indexOf('MB_FREE_MODELS.has(m)');
+    const iWrite = setModel.indexOf('writeFileSync(MB_ACTIVE_MODEL_FILE');
+    if (iGuard < 0 || iWrite < 0) return 'не нашёл точку отказа или записи';
+    if (iGuard > iWrite) return 'отказ стоит ПОСЛЕ записи — модель уже применена';
+    return true;
+});
+
+const renderMb = blockOf(dash, 'async function renderMbModels(models) {');
+
+t('платная модель уходит в свёрнутую группу, а не в верхний список', () => {
+    if (!renderMb) return 'нет renderMbModels';
+    // Признак с бэкенда, посчитанный по живому замеру.
+    if (!/const isFree = m\.free === true;/.test(renderMb)) return 'нет проверки m.free';
+    // 🔴 Ключевая строка: платная получает 'missing', и именно это сворачивает `fold`.
+    // Первая редакция оставляла 'listed' (её ставил `modelRows`), и платные висели сверху
+    // при любом виде чипа — `fold` читает свойство строки, а не разметку.
+    if (!/const availability = isFree \? 'listed' : 'missing';/.test(renderMb)) {
+        return 'нет availability=missing для платной — fold её не свернёт';
+    }
+    if (!/publication\.fold\(host, entries, empty\)/.test(renderMb)) return 'нет вызова publication.fold';
+    // Комментарий внутри функции намеренно упоминает renderModelList (объясняет, почему НЕ он),
+    // поэтому слово в комментарии не считается - проверяем сам вызов.
+    const codeOnly = renderMb.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+    if (/publication\??\.renderModelList\(/.test(codeOnly)) return 'снова renderModelList — modelRows перетрёт availability на listed';
+    return true;
+});
+
+t('платную нельзя применить, но можно скопировать ID', () => {
+    const iPaid = renderMb.indexOf('const chip = !isFree');
+    if (iPaid < 0) return 'нет ветки платной';
+    const iEnd = renderMb.indexOf('</span>`)', iPaid);
+    const paidBranch = renderMb.slice(iPaid, iEnd);
+    if (/mbSelectModel/.test(paidBranch)) return 'в платной ветке есть mbSelectModel — клик применит';
+    if (!/cursor-not-allowed/.test(paidBranch)) return 'нет визуального признака «нельзя»';
+    if (!/PAID/.test(paidBranch)) return 'нет бейджа PAID';
+    if (!/copyModelCmd/.test(paidBranch)) return 'потеряно копирование ID (им и возвращают модель)';
+    return true;
+});
+
+t('бесплатная кликабельна и помечена FREE', () => {
+    const iFree = renderMb.indexOf(': modelPublicationChip("malibu", id,');
+    if (iFree < 0) return 'нет ветки бесплатной';
+    const freeBranch = renderMb.slice(iFree, renderMb.indexOf('return { availability', iFree));
+    if (!/mbSelectModel/.test(freeBranch)) return 'бесплатную нельзя применить';
+    if (!/FREE/.test(freeBranch)) return 'нет бейджа FREE';
+    return true;
+});
+
+t('зонд существует и пробует оба имени', () => {
+    if (!fs.existsSync(PROBE)) return 'нет tools/probe-malibu-free-tier.js';
+    const src = fs.readFileSync(PROBE, 'utf8');
+    if (!/routed_model_billing_unsupported/.test(src)) return 'зонд не знает класс 403';
+    if (!/no_provider_available/.test(src)) return 'зонд не знает класс 429/503';
+    if (!/model_not_found/.test(src)) return 'зонд не знает класс 404';
+    if (!/aliases/.test(src)) return 'зонд не берёт полные ID из aliases';
+    return true;
+});
+
+t('шапка вкладки не обещает бесплатность всем моделям', () => {
+    const m = dash.match(/<p class="text-sm text-muted mt-1">ключи <code class="font-mono text-teal text-xs">malibu\.tech<\/code>[\s\S]*?<\/p>/);
+    if (!m) return 'не нашёл подпись вкладки';
+    if (!/FREE/.test(m[0]) && !/бесплатн/i.test(m[0])) return 'подпись не объясняет, где FREE, а где PAID';
+    return true;
+});
+
+console.log(`\ncheck-malibu-free-tier-guard: ${pass} passed, ${fails.length} failed`);
+if (fails.length) process.exitCode = 1;

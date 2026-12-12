@@ -462,6 +462,46 @@ async function freePort() {
             assert.equal(contentFrom(events)[0].text, 'partial'); assert.equal(events.find(e => e.type === 'message_delta').delta.stop_reason, 'max_tokens');
             assert.equal(events.filter(e => e.type === 'message_stop').length, 1);
         });
+        await test('flaky freegg 401 «invalid subscription key» is retried until a live node answers', async () => {
+            const before = calls.length;
+            let n = 0;
+            respond = (_req, res) => {
+                n++;
+                if (n <= 2) {
+                    res.writeHead(401, { 'content-type': 'application/json' });
+                    res.end(JSON.stringify({ error: { message: 'Access denied due to invalid subscription key or wrong API endpoint.' } }));
+                    return;
+                }
+                res.writeHead(200, { 'content-type': 'application/json' });
+                res.end(JSON.stringify(normalBody()));
+            };
+            const result = await ask(requestBody({ stream: false }));
+            assert.equal(result.status, 200);
+            assert.equal(calls.length - before, 3, 'два плавающих 401 должны привести к третьей попытке');
+        });
+        await test('flaky 401 is retried on the streaming path too', async () => {
+            let n = 0;
+            respond = (req, res) => {
+                n++;
+                if (n <= 1) {
+                    res.writeHead(401, { 'content-type': 'application/json' });
+                    res.end(JSON.stringify({ error: { message: 'Access denied due to invalid subscription key or wrong API endpoint.' } }));
+                    return;
+                }
+                streamReply([textEvent('live-node'), terminal()])(req, res);
+            };
+            const result = await ask(requestBody({ stream: true }));
+            assert.equal(result.status, 200);
+            const events = eventsFrom(result.text);
+            assert.equal(contentFrom(events)[0].text, 'live-node');
+        });
+        await test('real authentication failure is not retried', async () => {
+            const before = calls.length;
+            respond = (_req, res) => { res.writeHead(401, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'invalid api key' } })); };
+            const result = await ask(requestBody({ stream: false }));
+            assert.equal(result.status, 401);
+            assert.equal(calls.length - before, 1, 'настоящий 401 не повторяется');
+        });
         await test('converter stays healthy after fixture errors with no uncaught warnings', async () => {
             const response = await fetch(base + '/health'); await response.text();
             assert.equal(response.status, 200);

@@ -642,9 +642,20 @@ function normalizedHttpError(parsed, statusCode) {
     };
 }
 
+// 401 «invalid subscription key» - плавающий отказ бэкендов freegg: тот же ключ и тот же
+// IP в одном окне получают 200 и 401 (замер 12.12.2026: 200, 200, таймаут, таймаут, 401).
+// Повтор дешёвый (отказ приходит за 2-4 с и квоту не тратит) и повышает шанс попасть на
+// живой узел, поэтому такие 401 повторяем - в отличие от настоящей ошибки ключа, которая
+// придёт без этой фразы и уйдёт клиенту сразу.
+const FLAKY_AUTH_RETRIES = 2;
+function isFlakyAuth(status, message) {
+    return Number(status) === 401 && /invalid subscription key|Access denied due to invalid/i.test(String(message || ''));
+}
+
 function handleResponsesStreaming(clientRes, claudeReq, makeRequest) {
     let activeRequest = null;
     let finished = false;
+    let attempt = 0;
 
     const run = () => {
         if (finished || clientRes.writableEnded || clientRes.destroyed) return;
@@ -661,6 +672,12 @@ function handleResponsesStreaming(clientRes, claudeReq, makeRequest) {
                         message = (parsed.error && (parsed.error.message || parsed.error.type)) || parsed.message || message;
                     } catch {}
                     logLine(`responses upstream ${upRes.statusCode}: ${String(message).slice(0, 200)}`);
+                    if (isFlakyAuth(upRes.statusCode, message) && attempt < FLAKY_AUTH_RETRIES) {
+                        attempt++;
+                        logLine(`responses: 401 подписки (плавающий отказ freegg) - повтор ${attempt}/${FLAKY_AUTH_RETRIES}`);
+                        setTimeout(() => { if (!finished) run(); }, 250 * attempt);
+                        return;
+                    }
                     finished = true;
                     const normalized = normalizedHttpError(parsed, upRes.statusCode);
                     claudeError(clientRes, upRes.statusCode, message,
@@ -731,54 +748,65 @@ function handleMessages(req, res, body) {
         return handleResponsesStreaming(res, claudeReq, makeRequest);
     }
 
-    const activeRequest = makeRequest((upRes) => {
-        upRes.setEncoding('utf8');
-        upRes.on('error', () => claudeError(res, 502, 'upstream response interrupted', 'api_error'));
-        if (upRes.statusCode !== 200) {
-            let errBody = '';
-            upRes.on('data', c => errBody += c);
-            upRes.on('end', () => {
-                let message = errBody.slice(0, 500), parsed = null;
-                let code = '';
-                try {
-                    parsed = JSON.parse(errBody);
-                    message = (parsed.error && (parsed.error.message || parsed.error.type)) || parsed.message || message;
-                    code = (parsed.error && (parsed.error.code || parsed.error.type)) || parsed.code || parsed.type || '';
-                } catch {}
-                logLine(`upstream ${upRes.statusCode}: ${String(message).slice(0, 200)}`);
-                const normalized = normalizedHttpError(parsed, upRes.statusCode);
-                const errType = normalized.type;
-                const retired = code === 'endpoint_gone' || /endpoint_retired|endpoint_gone/.test(message);
-                claudeError(res, upRes.statusCode,
-                    retired ? 'freegg отвечает 410 на этот путь: площадка обслуживает только /v1/responses' : message,
-                    errType, { code: normalized.code || code, retryAfterMs: parseRetryAfter(upRes.headers['retry-after']) ?? retryAfterFromBody(parsed) });
-            });
-            return;
-        }
-        let b = '';
-        upRes.on('data', c => b += c);
-        upRes.on('end', () => {
-            try {
-                const parsed = JSON.parse(b);
-                // Отказ может приехать телом с кодом 200 — та же семья, что ловится в стриме.
-                const failed = parsed.error || !['completed', 'incomplete'].includes(parsed.status);
-                if (failed) {
-                    const info = responsesErrorInfo(parsed) || { code: 'failed', message: 'upstream вернул отказ', transient: false };
-                    logLine(`responses (non-stream) отказ: ${info.code} — ${String(info.message).slice(0, 160)}`);
-                    return claudeError(res, info.transient ? 429 : 502, info.message,
-                        info.transient ? 'rate_limit_error' : 'api_error', info);
-                }
-                writeJSON(res, 200, convertResponsesToClaude(parsed, claudeReq));
-            } catch (e) {
-                logLine(`responses (non-stream) parse failed: ${e.message}`);
-                claudeError(res, 502, 'upstream ответ не разобрался: ' + e.message, 'api_error');
+    let activeRequest = null;
+    let attempt = 0;
+    const attemptRequest = () => {
+        activeRequest = makeRequest((upRes) => {
+            upRes.setEncoding('utf8');
+            upRes.on('error', () => claudeError(res, 502, 'upstream response interrupted', 'api_error'));
+            if (upRes.statusCode !== 200) {
+                let errBody = '';
+                upRes.on('data', c => errBody += c);
+                upRes.on('end', () => {
+                    let message = errBody.slice(0, 500), parsed = null;
+                    let code = '';
+                    try {
+                        parsed = JSON.parse(errBody);
+                        message = (parsed.error && (parsed.error.message || parsed.error.type)) || parsed.message || message;
+                        code = (parsed.error && (parsed.error.code || parsed.error.type)) || parsed.code || parsed.type || '';
+                    } catch {}
+                    logLine(`upstream ${upRes.statusCode}: ${String(message).slice(0, 200)}`);
+                    if (isFlakyAuth(upRes.statusCode, message) && attempt < FLAKY_AUTH_RETRIES) {
+                        attempt++;
+                        logLine(`responses: 401 подписки (плавающий отказ freegg) - повтор ${attempt}/${FLAKY_AUTH_RETRIES}`);
+                        setTimeout(() => { if (!res.writableEnded && !res.destroyed) attemptRequest(); }, 250 * attempt);
+                        return;
+                    }
+                    const normalized = normalizedHttpError(parsed, upRes.statusCode);
+                    const errType = normalized.type;
+                    const retired = code === 'endpoint_gone' || /endpoint_retired|endpoint_gone/.test(message);
+                    claudeError(res, upRes.statusCode,
+                        retired ? 'freegg отвечает 410 на этот путь: площадка обслуживает только /v1/responses' : message,
+                        errType, { code: normalized.code || code, retryAfterMs: parseRetryAfter(upRes.headers['retry-after']) ?? retryAfterFromBody(parsed) });
+                });
+                return;
             }
+            let b = '';
+            upRes.on('data', c => b += c);
+            upRes.on('end', () => {
+                try {
+                    const parsed = JSON.parse(b);
+                    // Отказ может приехать телом с кодом 200 — та же семья, что ловится в стриме.
+                    const failed = parsed.error || !['completed', 'incomplete'].includes(parsed.status);
+                    if (failed) {
+                        const info = responsesErrorInfo(parsed) || { code: 'failed', message: 'upstream вернул отказ', transient: false };
+                        logLine(`responses (non-stream) отказ: ${info.code} — ${String(info.message).slice(0, 160)}`);
+                        return claudeError(res, info.transient ? 429 : 502, info.message,
+                            info.transient ? 'rate_limit_error' : 'api_error', info);
+                    }
+                    writeJSON(res, 200, convertResponsesToClaude(parsed, claudeReq));
+                } catch (e) {
+                    logLine(`responses (non-stream) parse failed: ${e.message}`);
+                    claudeError(res, 502, 'upstream ответ не разобрался: ' + e.message, 'api_error');
+                }
+            });
+        }, (err) => {
+            logLine(`responses upstream error: ${err.message}`);
+            claudeError(res, 502, 'upstream: ' + err.message);
         });
-    }, (err) => {
-        logLine(`responses upstream error: ${err.message}`);
-        claudeError(res, 502, 'upstream: ' + err.message);
-    });
-    const cancelUpstream = () => activeRequest.destroy();
+    };
+    attemptRequest();
+    const cancelUpstream = () => { if (activeRequest && !activeRequest.destroyed) activeRequest.destroy(); };
     res.on('close', cancelUpstream);
     res.on('error', cancelUpstream);
 }

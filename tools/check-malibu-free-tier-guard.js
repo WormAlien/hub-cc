@@ -145,5 +145,51 @@ t('шапка вкладки не обещает бесплатность все
     return true;
 });
 
+// ── Дневная квота: показ как баланс и участие в авторотации ─────────────────
+const KEEPALIVE = path.join(ROOT, 'routing', 'keepalive-proxy.js');
+const keepalive = fs.existsSync(KEEPALIVE) ? fs.readFileSync(KEEPALIVE, 'utf8') : '';
+
+t('дневная квота читается из /usage и возвращается вместе с балансом', () => {
+    const src = blockOf(proxy, 'async function mbBalance(target, opts = {}) {');
+    if (!src) return 'нет mbBalance';
+    if (!/MB_PANEL_URL\}\/usage/.test(src)) return 'mbBalance не ходит в /usage';
+    if (!/daily_tokens_limit/.test(src) || !/daily_tokens_remaining/.test(src)) return 'нет полей квоты';
+    if (!/unit: 'tokens'/.test(src)) return 'квота не помечена unit: tokens';
+    return true;
+});
+
+t('квота пишется в пул до newapiApplyBalance — кик на нуле видит свежую цифру', () => {
+    const src = blockOf(proxy, 'function mbApplyBalance(target, bal) {');
+    if (!src) return 'нет mbApplyBalance';
+    const iQuota = src.indexOf('target.quota =');
+    const iApply = src.indexOf('newapiApplyBalance(target, bal');
+    if (iQuota < 0) return 'mbApplyBalance не сохраняет quota';
+    if (iApply < 0) return 'mbApplyBalance не зовёт newapiApplyBalance';
+    if (iQuota > iApply) return 'квота пишется после apply — moneyKickOnZero не увидит ноль';
+    return true;
+});
+
+t('Malibu ротируется по токенам: quotaMode и ветка unit=tokens', () => {
+    if (!/mb: \{[^\n]*quotaMode: true/.test(proxy)) return 'у mb нет quotaMode';
+    const src = blockOf(proxy, 'function moneyLeft(s, p) {');
+    if (!src) return 'нет moneyLeft';
+    if (!/q\.unit === 'tokens'/.test(src)) return 'moneyLeft не знает unit=tokens';
+    return true;
+});
+
+t('keepalive узнаёт Malibu по хосту апстрима', () => {
+    if (!keepalive) return 'нет routing/keepalive-proxy.js';
+    if (!/'api\.malibu\.tech': 'mb'/.test(keepalive)) return "нет GW_BY_HOST['api.malibu.tech']";
+    return true;
+});
+
+t('дашборд показывает остаток токенов вместо денег', () => {
+    if (!/malibu:[^\n]*quotaUnit: true/.test(dash)) return 'у Malibu нет quotaUnit';
+    if (!/function mbBalanceCell\(s, kJ\) \{[\s\S]*?unit === 'tokens'[\s\S]*?fmtTok\(q\.remaining\)/.test(dash)) {
+        return 'mbBalanceCell не рисует остаток токенов';
+    }
+    return true;
+});
+
 console.log(`\ncheck-malibu-free-tier-guard: ${pass} passed, ${fails.length} failed`);
 if (fails.length) process.exitCode = 1;

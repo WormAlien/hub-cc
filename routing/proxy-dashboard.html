@@ -99,7 +99,7 @@
 <link rel="stylesheet" href="/vendor/models-tab.css">
 <link rel="stylesheet" href="/vendor/api-gateway-tab.css">
 <!-- Новые URL обходят уже сохранённые до исправления immutable-версии. -->
-<link rel="stylesheet" href="/vendor/model-publication.css?v=3">
+<link rel="stylesheet" href="/vendor/model-publication.css?v=6">
 <link rel="stylesheet" href="/vendor/a6api-tab.css">
 <link rel="stylesheet" href="/vendor/gazai-tab.css">
 <link rel="stylesheet" href="/vendor/media-tab.css">
@@ -772,6 +772,11 @@ function randomThemeId() {
         <span class="w-5 text-center text-[14px]">🪙</span>
         <span class="flex-1">KKtoken</span>
         <span class="text-[10px] font-mono text-faint" id="nav-count-kktoken">—</span>
+      </button>
+      <button class="nav-btn group w-full text-left px-3 py-2 rounded-md text-sm flex items-center gap-2.5 text-muted hover:text-ink hover:bg-elevated transition" data-tab="malibu" title="New API поверх Amazon Kiro. Каталог — РОВНО четыре модели, все Opus: claude-sonnet-5 и gpt-5 отдают 403, поэтому тир-карта opus-only во всех трёх тирах">
+        <span class="w-5 text-center text-[14px]">🏄</span>
+        <span class="flex-1">Malibu</span>
+        <span class="text-[10px] font-mono text-faint" id="nav-count-malibu">—</span>
       </button>
       <button class="nav-btn group w-full text-left px-3 py-2 rounded-md text-sm flex items-center gap-2.5 text-muted hover:text-ink hover:bg-elevated transition" data-tab="talos" title="Агрегатор на движке sub2api (не New API). Вход через GitHub, ключ sk-. Anthropic-формат /v1/messages работает нативно; китайские группы (kimi/glm) отвечают 403 dispatch">
         <span class="w-5 text-center text-[14px]">⚡</span>
@@ -5885,6 +5890,7 @@ window.finNavCount = async () => {
               <div class="flex items-center gap-2"><code id="cun-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model cun[1m]</code><button onclick='copyToClipboard("/model cun[1m]", "команда /model cun[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadCunModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
             </div>
           </div>
+          <div data-auto-add-slot></div>
           <div>
             <div class="flex items-center gap-2 mb-2">
               <span class="text-xs font-semibold text-amber">🔥 Hype</span>
@@ -6003,6 +6009,7 @@ window.finNavCount = async () => {
             <h2 class="text-sm font-semibold tracking-tight">Models (копировать /model для терминала)</h2>
             <div class="flex items-center gap-2"><code id="ot-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model ourtoken[1m]</code><button onclick='copyToClipboard("/model ourtoken[1m]", "команда /model ourtoken[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadOtModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
           </div>
+          <div data-auto-add-slot></div>
           <div id="ot-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -6304,6 +6311,7 @@ window.finNavCount = async () => {
               <div class="flex items-center gap-2"><code id="cdt-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model conduit[1m]</code><button onclick='copyToClipboard("/model conduit[1m]", "команда /model conduit[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadCdtModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
             </div>
           </div>
+          <div data-auto-add-slot></div>
           <div>
             <div class="flex items-center gap-2 mb-2">
               <span class="text-xs font-semibold text-amber">🔥 Hype</span>
@@ -6359,6 +6367,7 @@ window.finNavCount = async () => {
                     class="text-[10px] px-1.5 py-0.5 bg-elevated border border-line-soft rounded hover:border-line text-muted">↻</button>
             <span class="text-[10px] text-faint ml-auto">клик = 📋 id · выбор — <code class="text-azure">/model id</code> в Claude</span>
           </div>
+          <div data-auto-add-slot></div>
           <div id="sr-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -6450,6 +6459,7 @@ window.finNavCount = async () => {
                     class="text-[10px] px-1.5 py-0.5 bg-elevated border border-line-soft rounded hover:border-line text-muted">↻</button>
             <span class="text-[10px] text-faint ml-auto">клик = 📋 id · выбор — <code class="text-azure">/model id</code> в Claude</span>
           </div>
+          <div data-auto-add-slot></div>
           <div id="hc-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -6511,6 +6521,7 @@ window.finNavCount = async () => {
             <h2 class="text-sm font-semibold tracking-tight">Модели</h2>
             <button onclick="loadArModels(true)" title="Обновить каталог Sol" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
           </div>
+          <div data-auto-add-slot></div>
           <div id="ar-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -6735,6 +6746,7 @@ window.finNavCount = async () => {
             <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
             <div class="flex items-center gap-2"><code id="go-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model gorouter[1m]</code><button onclick='copyToClipboard("/model gorouter[1m]", "команда /model gorouter[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadGoModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
           </div>
+          <div data-auto-add-slot></div>
           <div id="go-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -6895,6 +6907,7 @@ window.finNavCount = async () => {
             <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
             <div class="flex items-center gap-2"><code id="jw-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model justwoker[1m]</code><button onclick='copyToClipboard("/model justwoker[1m]", "команда /model justwoker[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadJwModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
           </div>
+          <div data-auto-add-slot></div>
           <div id="jw-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -7050,6 +7063,7 @@ window.finNavCount = async () => {
             <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
             <div class="flex items-center gap-2"><code id="sk-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model seekai[1m]</code><button onclick='copyToClipboard("/model seekai[1m]", "команда /model seekai[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadSkModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
           </div>
+          <div data-auto-add-slot></div>
           <div id="sk-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -7204,6 +7218,7 @@ window.finNavCount = async () => {
             <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
             <div class="flex items-center gap-2"><code id="ts-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model truesota[1m]</code><button onclick='copyToClipboard("/model truesota[1m]", "команда /model truesota[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadTsModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
           </div>
+          <div data-auto-add-slot></div>
           <div id="ts-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -7365,6 +7380,7 @@ window.finNavCount = async () => {
             <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
             <div class="flex items-center gap-2"><code id="kk-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model kktoken[1m]</code><button onclick='copyToClipboard("/model kktoken[1m]", "команда /model kktoken[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadKkModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
           </div>
+          <div data-auto-add-slot></div>
           <div id="kk-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -7436,6 +7452,164 @@ window.finNavCount = async () => {
           <span>🪤 <code class="text-ink">tool_choice</code> шлюз молча выбрасывает, <code class="text-ink">max_tokens</code> игнорирует</span>
           <span class="mx-2 opacity-40">·</span>
           <a href="https://kktoken.cc/sign-up?aff=Sog2" data-ref-link="kktoken" target="_blank" class="text-emerald hover:underline">регистрация по рефке</a>
+        </div>
+      </div>
+    </div>
+    <div data-tab-content="malibu">
+      <div class="px-6 py-8 space-y-4">
+        <header class="flex items-end justify-between gap-4 flex-wrap">
+          <div>
+            <h1 class="text-2xl font-semibold tracking-tight flex items-center gap-2.5">
+              <span class="text-teal">🏄</span> <a href="https://malibu.tech/?ref=mb1e63bc9f" data-ref-link="malibu" target="_blank" rel="noopener" title="регистрация по реф-ссылке" class="text-ink underline underline-offset-4 hover:text-teal">Malibu</a>
+            </h1>
+            <p class="text-sm text-muted mt-1">ключи <code class="font-mono text-teal text-xs">malibu.tech</code> · клик по ключу = активный (через keepalive <code class="font-mono text-teal text-xs">:20195</code>) · вход GitHub-handoff в консоли · <b>бесплатная квота: 1M токенов/сутки</b> · <span class="text-emerald">FREE</span> = работает без депозита (<code class="font-mono text-xs">glm-5.3-flash-uncensored</code>, <code class="font-mono text-xs">llama-3.2-3b-instruct</code>), <span class="text-amber">PAID</span> = нужен депозит, <b>не выбирается</b> (403 routed_model_billing_unsupported) · инференс <code class="font-mono text-xs">api.malibu.tech/v1</code>: Chat Completions и нативный <code class="font-mono text-xs">/v1/messages</code></p>
+          </div>
+        </header>
+
+        <div id="mb-energy" class="rounded-xl bg-surface border border-line-soft p-4"></div>
+
+
+        <!-- Model map (настраиваемый, как в Custom). У malibu все три тира смотрят в Opus:
+             opus → claude-opus-5, sonnet и haiku → claude-opus-4-8. Ставить сюда sonnet/gpt
+             нельзя — таких моделей на шлюзе нет, запрос вернётся пустым 403. -->
+        <div id="mb-modelmap" class="rounded-xl bg-surface border border-line-soft p-4">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — сохранить = применится при следующей активации · каталог opus-only</h2>
+            <button onclick="loadMbModels(false)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
+          </div>
+          <div id="mb-modelmap-sel" class="flex gap-2 items-end flex-wrap">
+            <span class="text-[10px] text-faint">загрузка…</span>
+          </div>
+        </div>
+
+        <!-- Keepalive конфиг мульти-запроса (runtime, без рестарта :20195).
+             🪤 Ретраи здесь не роскошь: у malibu каждый ЧЕТВЁРТЫЙ POST /v1/messages
+             отдаёт пустой 403 от кромки Cloudflare (замер 31.08 — отказы на 4/8/12/16/20
+             из 20). Ставить «попыток на запрос» в 1 = каждый четвёртый запрос в лицо. -->
+        <div id="mb-keepalive" class="rounded-xl bg-surface border border-line-soft p-4">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold tracking-tight">⚡ Keepalive :20195 — мульти-запрос (второй запрос при тишине) · применяется БЕЗ рестарта</h2>
+            <button onclick="mbLoadKeepalive()" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
+          </div>
+          <div class="flex gap-2 items-end flex-wrap" id="mb-keepalive-sel">
+            <label class="flex flex-col gap-1 w-32">
+              <span class="text-[10px] text-faint leading-tight">мульти-запрос через (сек) · 0 = выкл</span>
+              <input id="mb-keepalive-hedge" type="number" min="0" step="1" placeholder="20" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-sky/60 font-mono">
+            </label>
+            <label class="flex flex-col gap-1 w-32">
+              <span class="text-[10px] text-faint leading-tight">дублей максимум · 0 = выкл</span>
+              <input id="mb-keepalive-maxhedges" type="number" min="0" max="5" step="1" placeholder="0" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-sky/60 font-mono">
+            </label>
+            <label class="flex flex-col gap-1 w-40">
+              <span class="text-[10px] text-faint leading-tight">попыток на запрос (ретраи + мульти-запрос)</span>
+              <input id="mb-keepalive-attempts" type="number" min="1" max="10" placeholder="3" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-sky/60 font-mono">
+            </label>
+            <label class="flex flex-col gap-1 w-32">
+              <span class="text-[10px] text-faint leading-tight">пре-коммит (сек) · 0 = выкл</span>
+              <input id="mb-keepalive-precommit" type="number" min="0" step="1" placeholder="10" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-sky/60 font-mono">
+            </label>
+            <div class="flex items-center gap-2">
+              <button onclick="mbApplyKeepalive()" class="text-xs px-4 py-2 bg-sky/10 border border-sky/50 text-sky rounded-lg hover:bg-sky/20 font-medium">Применить</button>
+              <button onclick="mbResetKeepalive()" title="Поставить обкатанные настройки, которые прокси поставляет из коробки" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">Рекомендованные</button>
+              <span id="mb-keepalive-status" class="text-xs text-faint font-mono">—</span>
+            </div>
+          </div>
+          <div class="mt-3 flex gap-3 items-start" id="mb-lat-box">
+            <div class="flex-1 min-w-0">
+              <div id="mb-lat-chart" class="w-full"></div>
+              <div id="mb-lat-legend" class="mt-1 text-[10px] text-faint font-mono">—</div>
+            </div>
+            <div class="flex flex-col gap-1 shrink-0" id="mb-lat-windows"></div>
+          </div>
+          <div id="mb-keepalive-stats" class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-mono text-faint border-t border-line-soft pt-2.5">
+            <span>запросов: <b id="mb-stat-requests" class="text-ink">—</b></span>
+            <span>ремапов: <b id="mb-stat-remaps" class="text-ink">—</b></span>
+            <span>keepalive: <b id="mb-stat-keepalives" class="text-ink">—</b></span>
+            <span>мульти-запросов: <b id="mb-stat-hedges" class="text-ink">—</b></span>
+            <span>ретраев: <b id="mb-stat-retries" class="text-ink">—</b></span>
+            <span>ошибок: <b id="mb-stat-errors" class="text-ink">—</b></span>
+            <span>ответ: <b id="mb-stat-last" class="text-ink">—</b></span>
+          </div>
+        </div>
+
+        <!-- Models list -->
+        <div id="mb-models" class="rounded-xl bg-surface border border-line-soft p-4">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
+            <div class="flex items-center gap-2"><code id="mb-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model malibu[1m]</code><button onclick='copyToClipboard("/model malibu[1m]", "команда /model malibu[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadMbModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
+          </div>
+          <div data-auto-add-slot></div>
+          <div id="mb-models-list" class="flex flex-wrap gap-1.5">
+            <span class="text-[10px] text-faint">загрузка…</span>
+          </div>
+        </div>
+
+        <!-- Тулбар вплотную над таблицей — см. пояснение на вкладке AgentRouter. -->
+        <div class="flex gap-2 items-center flex-wrap">
+          <button onclick="loadMbSessions(false)" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">↻ Обновить</button>
+          <button onclick="loadMbSessions(true)" class="text-xs px-3 py-2 bg-sky/10 border border-sky/50 text-sky rounded-lg hover:bg-sky/20 font-medium">📡 Пинг статусов</button>
+          <button onclick="mbCheckAllBalances()" class="text-xs px-3 py-2 bg-amber/10 border border-amber/50 text-amber rounded-lg hover:bg-amber/20 font-medium">💳 Балансы всех</button>
+          <button onclick="mbMapProfiles()" title="Связать записи с браузерными профилями — без этого точный баланс недоступен. Сверяет по ключу аккаунта." class="text-xs px-3 py-2 bg-sky/10 border border-sky/50 text-sky rounded-lg hover:bg-sky/20 font-medium">🔗 Профили</button>
+          <button onclick="mbShowAdd()" class="text-xs px-3 py-2 bg-teal/10 border border-teal/50 text-teal rounded-lg hover:bg-teal/20 font-medium">➕ Добавить</button>
+          <button onclick="mbShowImport()" class="text-xs px-3 py-2 bg-violet/10 border border-violet/50 text-violet rounded-lg hover:bg-violet/20 font-medium" title="Вставить share-код от друга">📥 Вставить аккаунт</button>
+          <!-- Фильтр и порядок — см. пояснение на вкладке AgentRouter. Пункта «🎁 подарок»
+               здесь нет: колонка чек-ина есть только у AgentRouter. -->
+          <input id="mb-filter" oninput="newapiFilterChange('mb')" placeholder="фильтр…" title="Матч по email, подписи и API-ключу" class="text-xs bg-surface border border-line-soft rounded-lg px-3 py-2 w-32 focus:outline-none focus:border-teal/60">
+          <select id="mb-sort" onchange="newapiSortChange('mb')" title="Порядок строк в таблице · запоминается между перезагрузками · аккаунты без API-ключа всегда сверху, в любом режиме" class="text-xs bg-surface border border-line-soft rounded-lg px-3 py-2 focus:outline-none focus:border-teal/60">
+            <option value="date-desc">📅 дата ↓ (новые)</option>
+            <option value="date-asc">📅 дата ↑ (старые)</option>
+            <option value="bal-desc">💰 баланс ↓ (где деньги)</option>
+            <option value="bal-asc">💰 баланс ↑ (кто на нуле)</option>
+            <option value="status">⚡ статус</option>
+            <option value="email">📧 email A→Z</option>
+          </select>
+        </div>
+
+        <!-- Add form (скрыта по умолчанию) -->
+        <div id="mb-add-form" class="hidden rounded-xl bg-surface border border-teal/40 p-4">
+          <div class="flex gap-2 items-end flex-wrap">
+            <label class="flex flex-col gap-1">
+              <span class="text-[10px] text-faint">email (логин)</span>
+              <input id="mb-add-email" oninput="newapiAddGhHint('mb')" placeholder="user@mail.com" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-56 focus:outline-none focus:border-teal/60">
+            </label>
+            <label class="flex flex-col gap-1 flex-1 max-w-[420px]">
+              <span class="text-[10px] text-faint">api_key — можно пустым</span>
+              <input id="mb-add-key" placeholder="пусто = зарегаюсь по рефке и получу ключ" class="text-xs font-mono bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-teal/60">
+            </label>
+            <button onclick="mbAdd()" class="text-xs px-4 py-2 bg-teal/10 border border-teal/50 text-teal rounded-lg hover:bg-teal/20 font-medium">Сохранить</button>
+            <button onclick="newapiAddPickGithub('mb')" title="клик по нику сразу заводит запись: с готовой сессией заселит профиль, без неё создаст и откроет регистрацию по рефке, а логин, пароль и живой 2FA покажет окном у строки" class="text-xs px-3 py-2 bg-teal/10 border border-teal/50 text-teal rounded-lg hover:bg-teal/20 font-medium">🐙 из менеджера</button>
+            <button onclick="mbShowAdd(false)" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">Отмена</button>
+          </div>
+          <div id="mb-add-gh-hint" class="text-[11px] text-dim mt-2 min-h-[16px]"></div>
+        </div>
+
+        <!-- Import form (скрыта по умолчанию) -->
+        <div id="mb-import-form" class="hidden rounded-xl bg-surface border border-violet/40 p-4">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-sm font-semibold">📥 Вставить аккаунт от друга</h3>
+            <button onclick="mbShowImport(false)" class="text-faint hover:text-crimson text-lg leading-none">&times;</button>
+          </div>
+          <p class="text-xs text-muted mb-2">Вставь сюда share-код (base64-строка, что дал друг кнопкой 🔗 «Поделиться») — аккаунт появится с email, API-ключом и его сессией (GitHub/malibu уже залогинены).</p>
+          <textarea id="mb-import-text" rows="3" placeholder="вставь base64-код здесь…" class="text-xs font-mono bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-violet/60"></textarea>
+          <div id="mb-import-preview" class="text-xs text-faint mt-1.5"></div>
+          <div class="flex gap-2 mt-3">
+            <button onclick="mbImport()" class="text-xs px-4 py-2 bg-violet/10 border border-violet/50 text-violet rounded-lg hover:bg-violet/20 font-medium">Импортировать</button>
+            <button onclick="mbShowImport(false)" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">Отмена</button>
+          </div>
+        </div>
+
+        <div id="mb-list" class="rounded-xl bg-surface border border-line-soft overflow-x-auto">
+          <div class="p-12 text-center text-faint text-xs">загрузка…</div>
+        </div>
+
+        <div class="text-xs text-faint">
+          <span>base → <code class="text-ink">http://localhost:20195</code> keepalive → <code class="text-ink">api.malibu.tech</code> (корень, БЕЗ <code class="text-ink">/v1</code> — keepalive сам добавляет <code class="text-ink">/v1/messages</code>)</span>
+          <span class="mx-2 opacity-40">·</span>
+          <span>ключи <code class="text-ink">mp-…</code> — бери в консоли после GitHub-входа</span>
+          <span class="mx-2 opacity-40">·</span>
+          <span>🪤 каталог и баланс живут на <code class="text-ink">malibu.tech/api/mp/v1</code>, инференс — на <code class="text-ink">api.malibu.tech/v1</code></span>
+          <span class="mx-2 opacity-40">·</span>
+          <a href="https://malibu.tech/?ref=mb1e63bc9f" data-ref-link="malibu" target="_blank" class="text-teal hover:underline">регистрация по рефке</a>
         </div>
       </div>
     </div>
@@ -7531,6 +7705,8 @@ window.finNavCount = async () => {
                Свёрнутый хвост не мусор, а честный факт каталога: он доступен по клику и не
                теряется. Активная модель всегда показывается наверху отдельной строкой. -->
           <div id="tq-active-model" class="mb-2"></div>
+          <div data-auto-add-slot></div>
+          <p id="tq-catalog-status" role="status" class="text-xs text-muted mb-2"></p>
           <div id="tq-models-list" class="flex flex-col gap-2">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -7712,6 +7888,7 @@ window.finNavCount = async () => {
             <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
             <div class="flex items-center gap-2"><code id="uc-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model uncensoredlabs[1m]</code><button onclick='copyToClipboard("/model uncensoredlabs[1m]", "команда /model uncensoredlabs[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadUcModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button><button onclick="ucProbeAvailability()" id="uc-probe-btn" class="text-xs px-2 py-1 bg-crimson/10 border border-crimson/50 text-crimson rounded hover:bg-crimson/20" title="живой запрос 16 токенов на каждую модель: 200 = работает, 402 = не влезает в баланс. Занимает до минуты.">🧪 Проверить доступность</button><span id="uc-avail-note" class="text-[10px] text-faint"></span></div>
           </div>
+          <div data-auto-add-slot></div>
           <div id="uc-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -7873,6 +8050,7 @@ window.finNavCount = async () => {
             <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
             <div class="flex items-center gap-2"><code id="xc-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model xingchi[1m]</code><button onclick='copyToClipboard("/model xingchi[1m]", "команда /model xingchi[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadXcModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
           </div>
+          <div data-auto-add-slot></div>
           <div id="xc-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -8045,6 +8223,7 @@ window.finNavCount = async () => {
             <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
             <div class="flex items-center gap-2"><code id="fg-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model freegg[1m]</code><button onclick='copyToClipboard("/model freegg[1m]", "команда /model freegg[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadFgModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
           </div>
+          <div data-auto-add-slot></div>
           <div id="fg-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -8215,6 +8394,7 @@ window.finNavCount = async () => {
             <h2 class="text-sm font-semibold tracking-tight">Models — <span class="text-emerald">FREE</span> = бесплатно, клик = применить · <span class="text-amber">PAID</span> = списывает баланс, не выбирается · 📋 = копия id</h2>
             <div class="flex items-center gap-2"><code id="ax-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model apinex[1m]</code><button onclick='copyToClipboard("/model apinex[1m]", "команда /model apinex[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadAxModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
           </div>
+          <div data-auto-add-slot></div>
           <div id="ax-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -8356,6 +8536,7 @@ window.finNavCount = async () => {
             <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
             <div class="flex items-center gap-2"><code id="kv-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model kvotum[1m]</code><button onclick='copyToClipboard("/model kvotum[1m]", "команда /model kvotum[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadKvModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
           </div>
+          <div data-auto-add-slot></div>
           <div id="kv-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -8512,6 +8693,7 @@ window.finNavCount = async () => {
             <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
             <div class="flex items-center gap-2"><code id="tr-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model threerouter[1m]</code><button onclick='copyToClipboard("/model threerouter[1m]", "команда /model threerouter[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadTrModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
           </div>
+          <div data-auto-add-slot></div>
           <div id="tr-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -8670,8 +8852,9 @@ window.finNavCount = async () => {
         <div id="pm-modelmap" class="rounded-xl bg-surface border border-line-soft p-4">
           <div class="flex items-center justify-between mb-3">
             <h2 class="text-sm font-semibold tracking-tight">Тиры клиента - модели Premier</h2>
-            <button onclick="loadPmModels(true)" title="Обновить каталог Premier" aria-label="Обновить каталог Premier" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
+            <button data-pm-catalog-refresh onclick="loadPmModels(true)" title="Обновить каталог Premier" aria-label="Обновить каталог Premier" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
           </div>
+          <p data-pm-catalog-status role="status" class="text-xs text-muted mb-2"></p>
           <div id="pm-modelmap-sel" class="flex gap-2 items-end flex-wrap">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -8728,16 +8911,28 @@ window.finNavCount = async () => {
         <div id="pm-models" class="rounded-xl bg-surface border border-line-soft p-4">
           <div class="mp-model-header flex flex-wrap gap-2 items-center justify-between mb-3">
             <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
-            <div class="flex items-center gap-2"><code id="pm-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model premier[1m]</code><button onclick='copyToClipboard("/model premier[1m]", "команда /model premier[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadPmModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
+            <div class="flex items-center gap-2"><code id="pm-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model premier[1m]</code><button onclick='copyToClipboard("/model premier[1m]", "команда /model premier[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button data-pm-catalog-refresh onclick="loadPmModels(true)" title="Обновить каталог Premier" aria-label="Обновить каталог Premier" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
           </div>
+          <p data-pm-catalog-status role="status" class="text-xs text-muted mb-2"></p>
+          <div data-auto-add-slot></div>
           <div id="pm-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
+          <details data-unavailable-for="pm-models-list" data-fold-state="missing" class="mp-unavailable mt-3 border-t border-line-soft pt-1" hidden>
+            <summary class="cursor-pointer select-none py-2 text-xs font-semibold text-muted hover:text-ink">Сейчас недоступны (0)</summary>
+            <p class="mb-2 text-xs text-muted">Эти модели скрыты в пикере. Оставьте «В API Gateway» включённым, чтобы они вернулись при появлении в каталоге.</p>
+            <div class="mp-unavailable-list flex flex-wrap gap-1.5"></div>
+          </details>
+          <details data-unavailable-for="pm-models-list" data-fold-state="unknown" class="mp-unavailable mt-3 border-t border-line-soft pt-1" hidden>
+            <summary class="cursor-pointer select-none py-2 text-xs font-semibold text-muted hover:text-ink">Доступность не проверена (0)</summary>
+            <p class="mb-2 text-xs text-muted">Проверка каталога не завершилась полностью, поэтому эти модели не скрыты. Нажмите ↻, чтобы проверить снова.</p>
+            <div class="mp-unavailable-list flex flex-wrap gap-1.5"></div>
+          </details>
         </div>
 
         <!-- Тулбар вплотную над таблицей — см. пояснение на вкладке AgentRouter. -->
         <div class="flex gap-2 items-center flex-wrap">
-          <button onclick="loadPmSessions(false)" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">↻ Обновить</button>
+          <button onclick="loadPmModels(true); loadPmSessions(false)" title="Обновить аккаунты и каталог Premier" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">↻ Обновить</button>
           <button onclick="loadPmSessions(true)" class="text-xs px-3 py-2 bg-sky/10 border border-sky/50 text-sky rounded-lg hover:bg-sky/20 font-medium">📡 Пинг статусов</button>
           <button onclick="pmCheckAllBalances()" class="text-xs px-3 py-2 bg-amber/10 border border-amber/50 text-amber rounded-lg hover:bg-amber/20 font-medium">💬 Квоты всех</button>
           <button onclick="pmMapProfiles()" title="Проверить сохранённый вход Premier в профиле каждого аккаунта" class="text-xs px-3 py-2 bg-sky/10 border border-sky/50 text-sky rounded-lg hover:bg-sky/20 font-medium">🔗 Профили</button>
@@ -8914,6 +9109,7 @@ window.finNavCount = async () => {
             <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
             <div class="flex items-center gap-2"><code id="vn-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model vani[1m]</code><button onclick='copyToClipboard("/model vani[1m]", "команда /model vani[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadVnModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
           </div>
+          <div data-auto-add-slot></div>
           <div id="vn-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -9103,6 +9299,7 @@ window.finNavCount = async () => {
             <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
             <div class="flex items-center gap-2"><code id="dc-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model dacall[1m]</code><button onclick='copyToClipboard("/model dacall[1m]", "команда /model dacall[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadDcModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
           </div>
+          <div data-auto-add-slot></div>
           <div id="dc-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -9312,6 +9509,7 @@ window.finNavCount = async () => {
             <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
             <div class="flex items-center gap-2"><code id="cp-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model cleanapis[1m]</code><button onclick='copyToClipboard("/model cleanapis[1m]", "команда /model cleanapis[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadCpModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
           </div>
+          <div data-auto-add-slot></div>
           <div id="cp-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -9473,6 +9671,7 @@ window.finNavCount = async () => {
             <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
             <div class="flex items-center gap-2"><code id="ab-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model artbloom[1m]</code><button onclick='copyToClipboard("/model artbloom[1m]", "команда /model artbloom[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadAbModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
           </div>
+          <div data-auto-add-slot></div>
           <div id="ab-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -9618,6 +9817,7 @@ window.finNavCount = async () => {
             <h2 class="text-sm font-semibold tracking-tight">Модели</h2>
             <div class="flex flex-wrap items-center gap-2 min-w-0"><code id="fx-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model fxqidian[1m]</code><button onclick='copyToClipboard("/model fxqidian[1m]", "команда /model fxqidian[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadFxModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
           </div>
+          <div data-auto-add-slot></div>
           <div id="fx-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -9791,6 +9991,7 @@ window.finNavCount = async () => {
             <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
             <div class="flex items-center gap-2"><code id="ls-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model lsapi[1m]</code><button onclick='copyToClipboard("/model lsapi[1m]", "команда /model lsapi[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadLsModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
           </div>
+          <div data-auto-add-slot></div>
           <div id="ls-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -9966,6 +10167,7 @@ window.finNavCount = async () => {
             <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
             <div class="flex items-center gap-2"><code id="bd-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model budsin[1m]</code><button onclick='copyToClipboard("/model budsin[1m]", "команда /model budsin[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadBdModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
           </div>
+          <div data-auto-add-slot></div>
           <div id="bd-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -10125,6 +10327,7 @@ window.finNavCount = async () => {
             <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
             <div class="flex items-center gap-2"><code id="nv-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model nova[1m]</code><button onclick='copyToClipboard("/model nova[1m]", "команда /model nova[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadNvModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
           </div>
+          <div data-auto-add-slot></div>
           <div id="nv-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -10337,6 +10540,7 @@ window.finNavCount = async () => {
             <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
             <div class="flex items-center gap-2"><code id="od-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model odyssey[1m]</code><button onclick='copyToClipboard("/model odyssey[1m]", "команда /model odyssey[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadOdModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
           </div>
+          <div data-auto-add-slot></div>
           <div id="od-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -10493,6 +10697,7 @@ window.finNavCount = async () => {
             <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
             <div class="flex items-center gap-2"><code id="bai-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model bai[1m]</code><button onclick='copyToClipboard("/model bai[1m]", "команда /model bai[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadBaiModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
           </div>
+          <div data-auto-add-slot></div>
           <div id="bai-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -10653,6 +10858,7 @@ window.finNavCount = async () => {
             <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
             <div class="flex items-center gap-2"><code id="uk-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model getunikey[1m]</code><button onclick='copyToClipboard("/model getunikey[1m]", "команда /model getunikey[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadUkModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
           </div>
+          <div data-auto-add-slot></div>
           <div id="uk-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -10815,6 +11021,7 @@ window.finNavCount = async () => {
             <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
             <div class="flex items-center gap-2"><code id="ap-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model aipm[1m]</code><button onclick='copyToClipboard("/model aipm[1m]", "команда /model aipm[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadApModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
           </div>
+          <div data-auto-add-slot></div>
           <div id="ap-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -10972,6 +11179,7 @@ window.finNavCount = async () => {
             <h2 class="text-sm font-semibold tracking-tight">Models — по мощности и популярности · клик = применить (пишет в settings.json) · 📋 = копия id</h2>
             <div class="flex items-center gap-2"><code id="hn-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model hcnsec[1m]</code><button onclick='copyToClipboard("/model hcnsec[1m]", "команда /model hcnsec[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadHnModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
           </div>
+          <div data-auto-add-slot></div>
           <div id="hn-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -11097,6 +11305,7 @@ window.finNavCount = async () => {
 
         <div id="ak-models" class="rounded-xl bg-surface border border-line-soft p-4">
           <div class="flex items-center justify-between mb-3"><h2 class="text-sm font-semibold tracking-tight">Models · клик = применить · 📋 = копия id</h2><div class="flex items-center gap-2"><code id="ak-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model aikeysapi[1m]</code><button onclick='copyToClipboard("/model aikeysapi[1m]", "команда /model aikeysapi[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadAkModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div></div>
+          <div data-auto-add-slot></div>
           <div id="ak-models-list" class="flex flex-wrap gap-1.5"><span class="text-[10px] text-faint">загрузка…</span></div>
         </div>
 
@@ -11249,6 +11458,7 @@ window.finNavCount = async () => {
 
         <div id="rm-models" class="rounded-xl bg-surface border border-line-soft p-4">
           <div class="flex items-center justify-between mb-3"><h2 class="text-sm font-semibold tracking-tight">Models · клик = применить · 📋 = копия id</h2><div class="flex items-center gap-2"><code id="rm-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model rumeng[1m]</code><button onclick='copyToClipboard("/model rumeng[1m]", "команда /model rumeng[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadRmModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div></div>
+          <div data-auto-add-slot></div>
           <div id="rm-models-list" class="flex flex-wrap gap-1.5"><span class="text-[10px] text-faint">загрузка…</span></div>
         </div>
 
@@ -11372,6 +11582,7 @@ window.finNavCount = async () => {
             <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
             <div class="flex items-center gap-2"><code id="tb-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model tabi[1m]</code><button onclick='copyToClipboard("/model tabi[1m]", "команда /model tabi[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadTbModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
           </div>
+          <div data-auto-add-slot></div>
           <div id="tb-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -11531,6 +11742,7 @@ window.finNavCount = async () => {
             <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
             <div class="flex items-center gap-2"><code id="xp-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model xpeach[1m]</code><button onclick='copyToClipboard("/model xpeach[1m]", "команда /model xpeach[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadXpModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
           </div>
+          <div data-auto-add-slot></div>
           <div id="xp-models-list" class="flex flex-wrap gap-1.5">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -12131,19 +12343,21 @@ window.finNavCount = async () => {
               </button>
             </div>
           </div>
-          <!-- Доступные модели: claude (cc.freemodel.dev) + gpt (api.freemodel.dev), ключ = активный -->
-          <div class="relative mt-3 pt-3 border-t border-line-soft/60">
-            <div class="flex items-center gap-2 mb-2">
+        </div>
+        <!-- The catalog owns two canonical routes, even without an active key. -->
+        <div id="fm-catalog" class="rounded-xl bg-surface border border-line-soft p-4">
+            <div class="flex flex-wrap items-center gap-2 mb-2">
               <span class="text-[10px] uppercase tracking-wide text-faint">Доступные модели</span>
               <span id="fm-models-count" class="text-[10px] text-faint font-mono">—</span>
               <button onclick="loadFmModels(true)" title="Обновить список моделей"
                       class="text-[10px] px-1.5 py-0.5 bg-elevated border border-line-soft rounded hover:border-line text-muted">↻</button>
               <span class="text-[10px] text-faint ml-auto">клик = 📋 id · выбор — <code class="text-emerald">/model id</code> в Claude · <code class="text-emerald">[1m]</code> = окно 1M вместо 200k</span>
             </div>
+            <div data-auto-add-slot="freemodel" data-auto-add-label="Anthropic"></div>
+            <div data-auto-add-slot="fm_openai" data-auto-add-label="OpenAI"></div>
             <div id="fm-models-list" class="space-y-2">
               <span class="text-[10px] text-faint">загрузка…</span>
             </div>
-          </div>
         </div>
 
         <!-- Авто-подмена мёртвого аккаунта: $0 → следующий по списку с балансом -->
@@ -12316,6 +12530,7 @@ window.finNavCount = async () => {
                     class="text-[10px] px-1.5 py-0.5 bg-elevated border border-line-soft rounded hover:border-line text-muted">↻</button>
             <span class="text-[10px] text-faint ml-auto">клик = 📋 id · <code class="text-emerald">/model id</code> в Claude</span>
           </div>
+          <div data-auto-add-slot="vyce_openai"></div>
           <div id="vyceai-models-list" class="space-y-2">
             <span class="text-[10px] text-faint">загрузка…</span>
           </div>
@@ -12442,7 +12657,7 @@ const state = {
   tokenrouterUsage: {},
   activeFm: { name: null, key: null },
   toastLog: [],
-  loaded:  { devin: false, freemodel: false, notion: false, tokenrouter: false, aerolink: false, cun: false, evomap: false, ourtoken: false, 'omniroute-pool': false, plugins: false, conduit: false, anymodel: false, svrtr: false, agentrouter: false, gorouter: false, justwoker: false, seekai: false, truesota: false, kktoken: false, talos: false, uncensoredlabs: false, xingchi: false, freegg: false, apinex: false, kvotum: false, threerouter: false, premier: false, vani: false, dacall: false, cleanapis: false, artbloom: false, fxqidian: false, lsapi: false, budsin: false, odyssey: false, bai: false, nova: false, getunikey: false, aipm: false, hcnsec: false, aikeysapi: false, rumeng: false, tabi: false, xpeach: false, custom: false, helpcoder: false, github: false, outlook: false },
+  loaded:  { devin: false, freemodel: false, notion: false, tokenrouter: false, aerolink: false, cun: false, evomap: false, ourtoken: false, 'omniroute-pool': false, plugins: false, conduit: false, anymodel: false, svrtr: false, agentrouter: false, gorouter: false, justwoker: false, seekai: false, truesota: false, kktoken: false, malibu: false, talos: false, uncensoredlabs: false, xingchi: false, freegg: false, apinex: false, kvotum: false, threerouter: false, premier: false, vani: false, dacall: false, cleanapis: false, artbloom: false, fxqidian: false, lsapi: false, budsin: false, odyssey: false, bai: false, nova: false, getunikey: false, aipm: false, hcnsec: false, aikeysapi: false, rumeng: false, tabi: false, xpeach: false, custom: false, helpcoder: false, github: false, outlook: false },
   tg: [],
   aerolink: [],
   cun: [],
@@ -12475,7 +12690,7 @@ const state = {
   skModels: [],
   skActiveModel: '',
   skModelMap: {},
-  kktoken: [], talos: [], uncensoredlabs: [], xingchi: [], freegg: [], apinex: [], kvotum: [], threerouter: [], premier: [], vani: [], dacall: [], cleanapis: [], artbloom: [], fxqidian: [], lsapi: [], budsin: [], nova: [], odyssey: [], bai: [],
+  kktoken: [], malibu: [], talos: [], uncensoredlabs: [], xingchi: [], freegg: [], apinex: [], kvotum: [], threerouter: [], premier: [], vani: [], dacall: [], cleanapis: [], artbloom: [], fxqidian: [], lsapi: [], budsin: [], nova: [], odyssey: [], bai: [],
   getunikey: [],
   aipm: [],
   kkModels: [],
@@ -12678,7 +12893,14 @@ function showTab(name) {
   if (name === 'google' && !state.loaded.google) { state.loaded.google = true; if (typeof GOOGLE !== 'undefined') GOOGLE.load(); }
   // Gemini: гвард по typeof обязателен по той же причине - код в /vendor/gemini-tab.js,
   // подключённом в конце body.
-  if (name === 'gemini' && !state.loaded.gemini) { state.loaded.gemini = true; if (typeof GEMINI !== 'undefined') GEMINI.load(); }
+  if (name === 'gemini' && !state.loaded.gemini) {
+    if (typeof GEMINI !== 'undefined') { state.loaded.gemini = true; GEMINI.load(); }
+    else document.addEventListener('DOMContentLoaded', () => {
+      if (document.querySelector('[data-tab-content="gemini"].active') && !state.loaded.gemini && typeof GEMINI !== 'undefined') {
+        state.loaded.gemini = true; GEMINI.load();
+      }
+    }, { once: true });
+  }
   // Гвард по typeof — та же причина, что у лиги ниже: `grokRenderSaved` живёт в последнем
   // блоке скриптов, а восстановление вкладки на F5 зовёт `showTab` из блока 5. С открытой
   // вкладкой Grok летел `grokRenderSaved is not defined`, и исключение съедало всё, что
@@ -12692,7 +12914,8 @@ function showTab(name) {
   if (name === 'seekai') { if (!state.loaded.seekai) { state.loaded.seekai = true; loadSkSessions(false); } skLoadKeepalive(); }
   if (name === 'truesota') { if (!state.loaded.truesota) { state.loaded.truesota = true; loadTsSessions(false); } tsLoadKeepalive(); }
   if (name === 'kktoken') { if (!state.loaded.kktoken) { state.loaded.kktoken = true; loadKkSessions(false); } kkLoadKeepalive(); }
-  if (name === 'talos') { if (!state.loaded.talos) { state.loaded.talos = true; loadTqSessions(false); } tqLoadKeepalive(); }
+  if (name === 'malibu') { if (!state.loaded.malibu) { state.loaded.malibu = true; loadMbSessions(false); } mbLoadKeepalive(); }
+  if (name === 'talos') { if (!state.loaded.talos) { state.loaded.talos = true; loadTqSessions(false); } loadTqModels(); tqLoadKeepalive(); }
   if (name === 'uncensoredlabs') { if (!state.loaded.uncensoredlabs) { state.loaded.uncensoredlabs = true; loadUcSessions(false); } ucLoadKeepalive(); }
   if (name === 'xingchi') { if (!state.loaded.xingchi) { state.loaded.xingchi = true; loadXcSessions(false); } xcLoadKeepalive(); }
   if (name === 'freegg') { if (!state.loaded.freegg) { state.loaded.freegg = true; loadFgSessions(false); } fgLoadKeepalive(); fgRateBalanceLoad(); }
@@ -12795,9 +13018,9 @@ function jumpTo(id) {
 }
 
 // ═══════════════════ SWITCHER STATUS ═════════════════════════════════
-const LABELS = { a6api: 'a6api', gazai: 'GAZAI', apihelper: 'FreeModel', omniroute: 'OmniRoute', notion: 'Notion (cheap)', freemodel_rotator: 'FreeModel', fm_openai: 'FreeModel GPT', vyce_openai: 'VyceAI', aerolink: 'Aerolink', cun: 'Cun', evomap: 'Evomap', ourtoken: 'Ourtoken', conduit: 'Conduit', svrtr: 'Svrtr', helpcoder: 'HelpCoder', agentrouter: 'AgentRouter', tabi: 'Tabi Token', gorouter: 'GoRouter', justwoker: 'JustWoker', seekai: 'SeekAi', truesota: 'TrueSOTA', kktoken: 'KKtoken', talos: 'TalosAPI', uncensoredlabs: 'UncensoredLabs', xingchi: 'Xingchi', freegg: 'FreeGG', apinex: 'APINEX', kvotum: 'KVOTUM', threerouter: 'ThreeRouter', premier: 'Premier', vani: 'Vani', dacall: 'dacall.AI', cleanapis: 'Clean APIs', artbloom: 'Artbloom', fxqidian: 'Fxqidian', lsapi: 'Lingshu', budsin: 'BudsAI', nova: 'Nova', odyssey: 'Odyssey', bai: 'B.AI', getunikey: 'UniKey',
+const LABELS = { a6api: 'a6api', gazai: 'GAZAI', apihelper: 'FreeModel', omniroute: 'OmniRoute', notion: 'Notion (cheap)', freemodel_rotator: 'FreeModel', fm_openai: 'FreeModel GPT', vyce_openai: 'VyceAI', aerolink: 'Aerolink', cun: 'Cun', evomap: 'Evomap', ourtoken: 'Ourtoken', conduit: 'Conduit', svrtr: 'Svrtr', helpcoder: 'HelpCoder', agentrouter: 'AgentRouter', tabi: 'Tabi Token', gorouter: 'GoRouter', justwoker: 'JustWoker', seekai: 'SeekAi', truesota: 'TrueSOTA', kktoken: 'KKtoken', malibu: 'Malibu', talos: 'TalosAPI', uncensoredlabs: 'UncensoredLabs', xingchi: 'Xingchi', freegg: 'FreeGG', apinex: 'APINEX', kvotum: 'KVOTUM', threerouter: 'ThreeRouter', premier: 'Premier', vani: 'Vani', dacall: 'dacall.AI', cleanapis: 'Clean APIs', artbloom: 'Artbloom', fxqidian: 'Fxqidian', lsapi: 'Lingshu', budsin: 'BudsAI', nova: 'Nova', odyssey: 'Odyssey', bai: 'B.AI', getunikey: 'UniKey',
       aipm: 'AIPM', hcnsec: 'HCNsec', aikeysapi: 'AIKeysAPI', rumeng: '如梦AI', xpeach: 'XPeach', custom: 'Custom', official: 'Официальный Claude', unknown: 'unknown' };
-const COLORS = { a6api: 'text-azure bg-azure', gazai: 'text-amber bg-amber', apihelper: 'text-emerald bg-emerald', omniroute: 'text-azure bg-azure', notion: 'text-azure bg-azure', freemodel_rotator: 'text-emerald bg-emerald', fm_openai: 'text-amber bg-amber', vyce_openai: 'text-emerald bg-emerald', aerolink: 'text-azure bg-azure', cun: 'text-violet bg-violet', evomap: 'text-amber bg-amber', ourtoken: 'text-cyan bg-cyan', conduit: 'text-violet bg-violet', svrtr: 'text-azure bg-azure', helpcoder: 'text-azure bg-azure', agentrouter: 'text-sky bg-sky', tabi: 'text-violet bg-violet', gorouter: 'text-teal bg-teal', justwoker: 'text-amber bg-amber', seekai: 'text-cyan bg-cyan', truesota: 'text-azure bg-azure', kktoken: 'text-emerald bg-emerald', talos: 'text-fuchsia bg-fuchsia', uncensoredlabs: 'text-crimson bg-crimson', xingchi: 'text-purple bg-purple', freegg: 'text-red bg-red', apinex: 'text-orange bg-orange', kvotum: 'text-violet bg-violet', threerouter: 'text-sky bg-sky', premier: 'text-amber bg-amber', vani: 'text-indigo bg-indigo', dacall: 'text-orange bg-orange', cleanapis: 'text-blue bg-blue', artbloom: 'text-pink bg-pink', fxqidian: 'text-rose bg-rose', lsapi: 'text-violet bg-violet', budsin: 'text-teal bg-teal', nova: 'text-cyan bg-cyan', odyssey: 'text-lime bg-lime', bai: 'text-amber bg-amber', getunikey: 'text-sky bg-sky',
+const COLORS = { a6api: 'text-azure bg-azure', gazai: 'text-amber bg-amber', apihelper: 'text-emerald bg-emerald', omniroute: 'text-azure bg-azure', notion: 'text-azure bg-azure', freemodel_rotator: 'text-emerald bg-emerald', fm_openai: 'text-amber bg-amber', vyce_openai: 'text-emerald bg-emerald', aerolink: 'text-azure bg-azure', cun: 'text-violet bg-violet', evomap: 'text-amber bg-amber', ourtoken: 'text-cyan bg-cyan', conduit: 'text-violet bg-violet', svrtr: 'text-azure bg-azure', helpcoder: 'text-azure bg-azure', agentrouter: 'text-sky bg-sky', tabi: 'text-violet bg-violet', gorouter: 'text-teal bg-teal', justwoker: 'text-amber bg-amber', seekai: 'text-cyan bg-cyan', truesota: 'text-azure bg-azure', kktoken: 'text-emerald bg-emerald', malibu: 'text-teal bg-teal', talos: 'text-fuchsia bg-fuchsia', uncensoredlabs: 'text-crimson bg-crimson', xingchi: 'text-purple bg-purple', freegg: 'text-red bg-red', apinex: 'text-orange bg-orange', kvotum: 'text-violet bg-violet', threerouter: 'text-sky bg-sky', premier: 'text-amber bg-amber', vani: 'text-indigo bg-indigo', dacall: 'text-orange bg-orange', cleanapis: 'text-blue bg-blue', artbloom: 'text-pink bg-pink', fxqidian: 'text-rose bg-rose', lsapi: 'text-violet bg-violet', budsin: 'text-teal bg-teal', nova: 'text-cyan bg-cyan', odyssey: 'text-lime bg-lime', bai: 'text-amber bg-amber', getunikey: 'text-sky bg-sky',
       aipm: 'text-indigo bg-indigo', hcnsec: 'text-emerald bg-emerald', aikeysapi: 'text-teal bg-teal', rumeng: 'text-violet bg-violet', xpeach: 'text-rose bg-rose', official: 'text-amber bg-amber', unknown: 'text-faint bg-faint' };
 
 async function loadStatus() {
@@ -14318,8 +14541,8 @@ function popMenu(ev, items) {
 // ещё нет — вместо ключа лежит заглушка `no-key-…`. Настоящий ключ у всех трёх
 // Зеркало isRealKey() из transparent-proxy.js. Кроме `sk-` принимает форму vani
 // (`vani_` + 64 hex): у этой панели ключи так не начинаются, и без этого таблица
-// объявляла живой ключ отсутствующим (та же грабля, что у ZhiFlow).
-function isRealKey(k) { return /^sk-/.test(String(k || '')) || /^vani_[A-Za-z0-9]{40,}$/.test(String(k || '')) || /^prm_[A-Za-z0-9_-]{40,}$/.test(String(k || '')) || /^ul_[0-9a-f]{64}$/.test(String(k || '')); }
+// объявляла живой ключ отсутствующим (та же грабля, что у ZhiFlow). mp_ — Malibu (11.12).
+function isRealKey(k) { return /^sk-/.test(String(k || '')) || /^vani_[A-Za-z0-9]{40,}$/.test(String(k || '')) || /^prm_[A-Za-z0-9_-]{40,}$/.test(String(k || '')) || /^ul_[0-9a-f]{64}$/.test(String(k || '')) || /^mp_[A-Za-z0-9_-]{20,}$/.test(String(k || '')); }
 
 // Плашка вместо кнопки-активации у аккаунта без ключа.
 //
@@ -17346,6 +17569,7 @@ const KEEPALIVE_API = {
   jw: '/__switch/api/jw/keepalive', sk: '/__switch/api/sk/keepalive',
   ts: '/__switch/api/ts/keepalive',
   kk: '/__switch/api/kk/keepalive',
+  mb: '/__switch/api/mb/keepalive',
   tq: '/__switch/api/tq/keepalive',
   uc: '/__switch/api/uc/keepalive',
   xc: '/__switch/api/xc/keepalive',
@@ -17731,6 +17955,7 @@ const jwApplyKeepalive  = () => applyKeepaliveCard('jw', KEEPALIVE_API.jw);
 const skLoadKeepalive   = () => loadKeepaliveCard('sk', KEEPALIVE_API.sk);
 const skApplyKeepalive  = () => applyKeepaliveCard('sk', KEEPALIVE_API.sk);
 const kkLoadKeepalive   = () => loadKeepaliveCard('kk', KEEPALIVE_API.kk);
+const mbLoadKeepalive   = () => loadKeepaliveCard('mb', KEEPALIVE_API.mb);
 const tqLoadKeepalive   = () => loadKeepaliveCard('tq', KEEPALIVE_API.tq);
 const ucLoadKeepalive   = () => loadKeepaliveCard('uc', KEEPALIVE_API.uc);
 const xcLoadKeepalive   = () => loadKeepaliveCard('xc', KEEPALIVE_API.xc);
@@ -17865,6 +18090,7 @@ const odLoadKeepalive   = () => loadKeepaliveCard('od', KEEPALIVE_API.od);
 const baiLoadKeepalive   = () => loadKeepaliveCard('bai', KEEPALIVE_API.bai);
 const ukLoadKeepalive   = () => loadKeepaliveCard('uk', KEEPALIVE_API.uk);
 const kkApplyKeepalive  = () => applyKeepaliveCard('kk', KEEPALIVE_API.kk);
+const mbApplyKeepalive  = () => applyKeepaliveCard('mb', KEEPALIVE_API.mb);
 const tqApplyKeepalive  = () => applyKeepaliveCard('tq', KEEPALIVE_API.tq);
 const ucApplyKeepalive  = () => applyKeepaliveCard('uc', KEEPALIVE_API.uc);
 const xcApplyKeepalive  = () => applyKeepaliveCard('xc', KEEPALIVE_API.xc);
@@ -17902,6 +18128,7 @@ const xpResetKeepalive  = () => resetKeepaliveCard('xp', KEEPALIVE_API.xp);
 const jwResetKeepalive  = () => resetKeepaliveCard('jw', KEEPALIVE_API.jw);
 const skResetKeepalive  = () => resetKeepaliveCard('sk', KEEPALIVE_API.sk);
 const kkResetKeepalive  = () => resetKeepaliveCard('kk', KEEPALIVE_API.kk);
+const mbResetKeepalive  = () => resetKeepaliveCard('mb', KEEPALIVE_API.mb);
 const tqResetKeepalive  = () => resetKeepaliveCard('tq', KEEPALIVE_API.tq);
 const ucResetKeepalive  = () => resetKeepaliveCard('uc', KEEPALIVE_API.uc);
 const xcResetKeepalive  = () => resetKeepaliveCard('xc', KEEPALIVE_API.xc);
@@ -17948,6 +18175,7 @@ const KEEPALIVE_POLL_TABS = {
   seekai: ['sk', '/__switch/api/sk/keepalive'],
   truesota: ['ts', '/__switch/api/ts/keepalive'],
   kktoken: ['kk', '/__switch/api/kk/keepalive'],
+  malibu: ['mb', '/__switch/api/mb/keepalive'],
   talos: ['tq', '/__switch/api/tq/keepalive'],
   uncensoredlabs: ['uc', '/__switch/api/uc/keepalive'],
   xingchi: ['xc', '/__switch/api/xc/keepalive'],
@@ -18100,7 +18328,7 @@ function newapiSortList(list, prov, opts = {}) {
 
 // onchange селекта: перерисовываем только свою вкладку. Данные уже в state, запрос к
 // серверу не нужен — смена порядка не должна стоить обращения к шлюзу.
-const NEWAPI_RERENDER = { ar: () => renderAr(), go: () => renderGo(), tb: () => renderTb(), jw: () => renderJw(), sk: () => renderSk(), ts: () => renderTs(), kk: () => renderKk(), tq: () => renderTq(), uc: () => renderUc(), xc: () => renderXc(), fg: () => renderFg(), ax: () => renderAx(), kv: () => renderKv(), tr: () => renderTr(), pm: () => renderPm(), vn: () => renderVn(), dc: () => renderDc(), cp: () => renderCp(), ab: () => renderAb(), fx: () => renderFx(), ls: () => renderLs(), bd: () => renderBd(), nv: () => renderNv(), od: () => renderOd(), bai: () => renderBai(), uk: () => renderUk(), hn: () => renderHn(), ak: () => renderAk(), rm: () => renderRm() };
+const NEWAPI_RERENDER = { ar: () => renderAr(), go: () => renderGo(), tb: () => renderTb(), jw: () => renderJw(), sk: () => renderSk(), ts: () => renderTs(), kk: () => renderKk(), mb: () => renderMb(), tq: () => renderTq(), uc: () => renderUc(), xc: () => renderXc(), fg: () => renderFg(), ax: () => renderAx(), kv: () => renderKv(), tr: () => renderTr(), pm: () => renderPm(), vn: () => renderVn(), dc: () => renderDc(), cp: () => renderCp(), ab: () => renderAb(), fx: () => renderFx(), ls: () => renderLs(), bd: () => renderBd(), nv: () => renderNv(), od: () => renderOd(), bai: () => renderBai(), uk: () => renderUk(), hn: () => renderHn(), ak: () => renderAk(), rm: () => renderRm() };
 function newapiSortChange(prov) {
   const el = $(prov + '-sort');
   if (el) _lsSet(NEWAPI_SORT_LS(prov), el.value);
@@ -18199,7 +18427,7 @@ function newapiFooter(list, total, prov, q, keyOk = isRealKey) {
 // каждой правки UI частый, и сбрасываться на дефолт он не должен. Значение из хранилища
 // применяем только если такой пункт в селекте есть — набор пунктов у шлюзов разный
 // (🎁 только у AgentRouter), иначе селект молча остался бы пустым.
-for (const p of ['ar', 'go', 'tb', 'jw', 'sk', 'ts', 'kk', 'tq', 'uc', 'xc', 'fg', 'ax', 'kv', 'tr', 'pm', 'vn', 'dc', 'cp', 'ab', 'fx', 'hn', 'ls', 'od', 'uk', 'bai', 'nv', 'bd', 'hn']) {
+for (const p of ['ar', 'go', 'tb', 'jw', 'sk', 'ts', 'kk', 'mb', 'tq', 'uc', 'xc', 'fg', 'ax', 'kv', 'tr', 'pm', 'vn', 'dc', 'cp', 'ab', 'fx', 'hn', 'ls', 'od', 'uk', 'bai', 'nv', 'bd', 'hn']) {
   const el = $(p + '-sort'), saved = _lsGet(NEWAPI_SORT_LS(p));
   if (el && saved && [...el.options].some(o => o.value === saved)) el.value = saved;
 }
@@ -19123,7 +19351,7 @@ const ghRowPickBlock = a => ghRowBlock(a)
   || (a.hasSession && a.allSourcesBusy ? 'профиль с этой сессией открыт в браузере — закрой его, тогда заселю' : null);
 
 // Выбранный в форме ➕ Добавить GitHub — до нажатия «Сохранить» живёт только здесь.
-const ghAddPick = { ar: null, go: null, tb: null, xp: null, jw: null, sk: null, kk: null, tq: null, fg: null, kv: null, pm: null, cp: null, ab: null, fx: null, bd: null, nv: null };
+const ghAddPick = { ar: null, go: null, tb: null, xp: null, jw: null, sk: null, kk: null, mb: null, tq: null, fg: null, kv: null, pm: null, cp: null, ab: null, fx: null, bd: null, nv: null };
 
 function newapiAddGhReset(prov) {
   ghAddPick[prov] = null;
@@ -19436,6 +19664,7 @@ const NEWAPI_SEED_PROV = {
   sk: { label: 'SeekAi',      host: 'seekai.cc',         color: 'cyan',  reload: () => loadSkSessions(), list: () => state.seekai,     render: () => renderSk(), setKey: id => skSetKey(id), open: id => skOpenLk(id) },
   ts: { label: 'TrueSOTA',    host: 'true-sota.com',     color: 'azure', reload: () => loadTsSessions(), list: () => state.truesota,   render: () => renderTs(), setKey: id => tsSetKey(id), open: id => tsOpenLk(id) },
   kk: { label: 'KKtoken',     host: 'kktoken.cc',        color: 'emerald', reload: () => loadKkSessions(), list: () => state.kktoken,  render: () => renderKk(), setKey: id => kkSetKey(id), open: id => kkOpenLk(id) },
+  mb: { label: 'Malibu',     host: 'malibu.tech',        color: 'teal', autoOnboarding: true, reload: () => loadMbSessions(), list: () => state.malibu,  render: () => renderMb(), setKey: id => mbSetKey(id), open: id => mbOpenLk(id) },
   tq: { label: 'TalosAPI',     host: 'talosapi.com',        color: 'fuchsia', reload: () => loadTqSessions(), list: () => state.talos,  render: () => renderTq(), setKey: id => tqSetKey(id), open: id => tqOpenLk(id) },
   fg: { label: 'FreeGG', autoOnboarding: true, host: 'freegg.app',        color: 'red', reload: () => loadFgSessions(), list: () => state.freegg,  render: () => renderFg(), setKey: id => fgSetKey(id), open: id => fgOpenLk(id) },
   kv: { label: 'KVOTUM',     host: 'myapi.buzz',        color: 'violet', reload: () => loadKvSessions(), list: () => state.kvotum,  render: () => renderKv(), setKey: id => kvSetKey(id), open: id => kvOpenLk(id) },
@@ -19647,7 +19876,10 @@ async function newapiAutoOnboard(prov, id) {
   do {
     await p.reload();
     const row = p.list().find(r => r.id === id);
-    if (row && /^sk-/.test(row.api_key || '') && row.api_key !== previousKey) {
+    // Ключ считается полученным, если запись получила НАСТОЯЩИЙ ключ — не заглушку.
+    // 🪤 У Malibu ключ `mp_…`, а не `sk-…`: проверка только по `sk-` держала бы цикл
+    // 120 с и объявляла провал при живой ключевой записи (см. isRealKey).
+    if (row && isRealKey(row.api_key) && row.api_key !== previousKey) {
       toast('API-ключ сохранён в выбранный аккаунт', 'success', 6000);
       return true;
     }
@@ -21042,6 +21274,601 @@ async function kkSaveModelMap() {
     } else toast('Ошибка: ' + data.error, 'error');
   } catch (e) { toast('modelmap: ' + e.message, 'error'); }
 }
+function fmtTok(n) {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return '—';
+  if (v >= 1e6) return (v / 1e6).toFixed(v % 1e6 === 0 ? 0 : 2) + 'M';
+  if (v >= 1e3) return (v / 1e3).toFixed(v % 1e3 === 0 ? 0 : 1) + 'k';
+  return String(Math.round(v));
+}
+function mbPoolStats(sessions) {
+  let live = 0, dead = 0, total = 0;
+  let sumBalance = 0, sumGrant = 0, withBalance = 0, deadBalance = 0;
+  // Дневная квота токенов - настоящий «запас» donation-аккаунта. Деньги при этом
+  // остаются отдельной цифрой и в шкалу не входят: $0 при 800k токенов выглядел бы
+  // как пустой пул (ровно это и было до 12.12.2026).
+  let qRem = 0, qLim = 0, qKnown = 0;
+  for (const s of (sessions || [])) {
+    total++;
+    if (s.status === 'live') live++;
+    else if (s.status === 'dead') dead++;
+    if (s.quota && s.quota.unit === 'tokens' && Number.isFinite(s.quota.remaining) && Number.isFinite(s.quota.limit) && s.quota.limit > 0) {
+      qRem += s.quota.remaining; qLim += s.quota.limit; qKnown++;
+    }
+    if (balanceUsable(s)) {
+      sumBalance += s.balance;
+      // Знаменатель по умолчанию $5 — тот же шаг, которым бэкенд округляет расход в
+      // резерве (MB_GRANT_STEP). Подставлять сюда $70, как у шлюзов с грантом, нельзя:
+      // авторотация приняла бы пустой аккаунт за полный.
+      sumGrant += balanceDenom(s, 5);
+      withBalance++;
+    } else if (typeof s.balance === 'number') deadBalance += s.balance;
+  }
+  const remPct = qLim > 0
+    ? Math.round((qRem / qLim) * 100)
+    : (sumGrant > 0 ? Math.round((sumBalance / sumGrant) * 100) : (total ? Math.round((live / total) * 100) : 0));
+  return { live, dead, total, withBalance, sumBalance, sumGrant, deadBalance, remPct, qRem, qLim, qKnown };
+}
+function renderMbGauge() {
+  moneyAutoFetch('malibu').then(() => moneyRotateToHistory('malibu')).catch(() => {});
+  const st = mbPoolStats(state.malibu);
+  renderEnergyGauge($('mb-energy'), {
+    title: 'Malibu · запас пула',
+    pct: st.remPct,
+    sub: [
+      `<span><span class="text-ink font-semibold">${st.total}</span> ключей</span>`,
+      `<span class="text-teal">${st.live} 🟢 LIVE</span>`,
+      st.dead > 0 ? `<span class="text-crimson/80">${st.dead} 🔴 DEAD</span>` : '',
+      st.sumBalance > 0 ? `<span class="text-teal">$${st.sumBalance.toFixed(2)} доступно</span>` : '',
+      st.qKnown ? `<span class="text-teal">${fmtTok(st.qRem)} / ${fmtTok(st.qLim)} токенов</span>` : '',
+      st.withBalance ? `<span class="text-faint">${st.withBalance} с балансом</span>` : '',
+    ].filter(Boolean).join(''),
+    note: st.qKnown
+      ? 'Шкала - дневной бесплатный лимит токенов (Σ осталось / Σ лимит). Сброс 00:00 UTC. Клик 💰 у ключа = чек квоты и баланса.'
+      : st.withBalance && st.withBalance < st.total
+      ? 'Запас считается по известным балансам (Σ balance / Σ grant). Клик 💰 у ключа = чек баланса.'
+      : 'Активация → keepalive http://localhost:20195 → malibu.tech (напрямую). Ретраи keepalive обязательны: каждый четвёртый запрос кромка Cloudflare отдаёт пустым 403.',
+  });
+}
+
+async function loadMbSessions(probe) {
+  if (probe) $('mb-list').innerHTML = `<div class="p-12 text-center text-sky text-xs">📡 пингую ключи…</div>`;
+  try {
+    const res = await fetch('/__switch/api/mb/sessions' + (probe ? '?probe=1' : ''));
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    state.malibu = data.sessions || [];
+    if ($('nav-count-malibu')) $('nav-count-malibu').textContent = state.malibu.length;
+    await newapiEnsureGhNames(state.malibu);
+    renderMb();
+    renderMbGauge();
+    loadMbModels();
+    loadMbModelMap();
+    if (probe) toast('✓ Malibu: статусы обновлены', 'success');
+  } catch (e) {
+    $('mb-list').innerHTML = `<div class="p-6 text-crimson text-xs">${esc(e.message)}</div>`;
+  }
+}
+
+async function loadMbSessionsLight() {
+  try {
+    const res = await fetch('/__switch/api/mb/sessions');
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    state.malibu = data.sessions || [];
+    if ($('nav-count-malibu')) $('nav-count-malibu').textContent = state.malibu.length;
+    renderMb();
+    renderMbGauge();
+    paintSideBalance();   // сайдбар: цифра активного аккаунта и пул — из тех же данных
+  } catch (e) { /* молча — следующий тик повторит */ }
+}
+async function loadMbModels(force) {
+  const keys = state.malibu
+    .slice()
+    .sort((a, b) => (b.active ? 1 : 0) - (a.active ? 1 : 0))
+    .map(s => s.api_key)
+    .filter(Boolean);
+  if (!keys.length) return $('mb-models-list').innerHTML = '<span class="text-[10px] text-faint">нет ключей</span>';
+  $('mb-models-list').innerHTML = '<span class="text-[10px] text-faint">загрузка…</span>';
+  let lastNote = 'нет данных';
+  for (const key of keys) {
+    try {
+      const res = await fetch('/__switch/api/mb/models?api_key=' + encodeURIComponent(key) + (force ? '&force=1' : ''));
+      const data = await res.json();
+      if (data.ok && data.models?.length) { renderMbModels(data.models); return; }
+      if (data.note) lastNote = data.note;
+    } catch (e) { lastNote = e.message; }
+  }
+  $('mb-models-list').innerHTML = `<span class="text-[10px] text-faint">${esc(lastNote)} · все ключи не вернули моделей</span>`;
+}
+
+async function renderMbModels(models) {
+  if (models) state.mbCatalog = { models, complete: true };
+  if (models) state.mbModels = models;
+  const list = state.mbModels || [];
+  let active = state.mbActiveModel || '';
+  try {
+    const r = await fetch('/__switch/api/mb/active-model');
+    const j = await r.json();
+    if (j.ok && j.model) { state.mbActiveModel = j.model; active = j.model; }
+  } catch {}
+  const publication = window.MODEL_PUBLICATION || null;
+  if (!publication?.fold) return;
+  const host = $('mb-models-list');
+  if (!host) return;
+
+  // 🔴 Платная модель уходит в ту же свёрнутую группу «Сейчас недоступны», что и
+  // подтверждённо пропавшая (канон Model publication, схема Premier). Разница только в
+  // причине: не «нет в каталоге», а «нужен депозит».
+  // 🪤 Собираем `entries` САМИ и зовём `publication.fold`, а НЕ `renderModelList`:
+  // `modelRows` внутри ставит `availability:'listed'` всякой модели, которая есть в
+  // каталоге, поэтому платная оставалась сверху при любом виде `chipOf` — `fold`
+  // смотрит на свойство строки, а не на разметку чипа.
+  const entries = list.map(m => {
+    const id = m.id;
+    const isFree = m.free === true;
+    const availability = isFree ? 'listed' : 'missing';
+    const isActive = active && id === active;
+    const jsArg = x => JSON.stringify(x);
+    const chip = !isFree
+      ? modelPublicationChip("malibu", id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono bg-elevated/50 border border-line-soft text-faint opacity-70 cursor-not-allowed"
+          title="платная модель — нужен депозит (403 routed_model_billing_unsupported); применить нельзя, ID можно скопировать">
+          ${esc(id)}
+          <span class="text-[9px] font-semibold px-1 rounded bg-amber/10 border border-amber/40 text-amber">PAID</span>
+          <button onclick='event.stopPropagation();copyModelCmd(${jsArg(id)}, "malibu")' title="Копировать /model id[1m] — платную нельзя применить"
+            class="text-faint hover:text-ink px-1">📋</button>
+        </span>`)
+      // 🪤 Акцент вкладки — teal, а teal же во всём дашборде значит «активно».
+      // Красить неактивные чипы в акцент нельзя: активная перестала бы отличаться.
+      : modelPublicationChip("malibu", id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer ${isActive ? 'bg-teal/15 border border-teal/50 text-teal' : 'bg-elevated border border-line-soft text-muted hover:border-line'}"
+          onclick='mbSelectModel(${jsArg(id)})'
+          title="клик = применить модель · бесплатная квота 1M токенов/сутки · 📋 = копия">
+          ${esc(id)}
+          <span class="text-[9px] font-semibold px-1 rounded bg-emerald/15 border border-emerald/40 text-emerald">FREE</span>
+          <button onclick='event.stopPropagation();copyModelCmd(${jsArg(id)}, "malibu")' title="Копировать /model id[1m]"
+            class="text-faint hover:text-ink px-1">📋</button>
+        </span>`);
+    return { availability, html: chip };
+  });
+  const freeCount = entries.filter(e => e.availability === 'listed').length;
+  const empty = `<span class="text-[10px] text-faint">каталог пуст</span>`;
+  publication.fold(host, entries, empty);
+  // Подпись группы: у Malibu в ней лежат не «пропавшие», а платные — говорим прямо,
+  // иначе «Сейчас недоступны» читается как сбой площадки.
+  const group = document.querySelector('[data-unavailable-for="mb-models-list"]');
+  const summary = group?.querySelector('summary');
+  if (summary) {
+    const paid = entries.length - freeCount;
+    const label = paid ? `Платные — нужен депозит (${paid})` : 'Сейчас недоступны (0)';
+    if (summary.textContent !== label) summary.textContent = label;
+  }
+
+  // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
+  // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
+  renderMbModelMap();
+}
+async function mbSelectModel(id) {
+  if (!id) return toast('нет model id', 'warn');
+  try {
+    toast('⏳ применяю ' + id + '…', 'info', 2000);
+    const res = await fetch('/__switch/api/mb/set-model', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: id, modelMap: state.mbModelMap || {} }),
+    });
+    const data = await res.json();
+    if (!data.ok) return toast('Модель: ' + (data.error || '?'), 'error', 9000);
+    state.mbActiveModel = data.model || id;
+    const written = data.settingsModel && data.settingsModel !== data.model
+      ? ` (в settings.json как ${data.settingsModel})` : '';
+    toast('✓ ' + (data.model || id) + written + ' записана. ПЕРЕЗАПУСТИ Claude Code — '
+      + 'живая сессия модель не меняет (или /model ' + (data.model || id) + ' внутри неё)', 'success', 9000);
+    renderMbModels(state.mbModels);
+  } catch (e) { toast('mbSelectModel: ' + e.message, 'error'); }
+}
+
+function renderMb() {
+  const { list: all, total, q } = newapiRows(state.malibu, 'mb');
+  if (!all.length) {
+    $('mb-list').innerHTML = `<div class="p-12 text-center text-faint text-xs">${q
+      ? `по фильтру «${esc(q)}» ничего — 0 из ${total}`
+      : 'пусто — нажми ➕ Добавить (ключ можно не вписывать: откроется регистрация по рефке)'}</div>`;
+    return;
+  }
+  const rows = all.map(s => {
+    const active = !!s.active;
+    const email = s.email || s.name || '';
+    const kJ = JSON.stringify(s.api_key);
+    const idJ = JSON.stringify(s.id || '');
+    const noKey = !isRealKey(s.api_key);   // заглушка вместо ключа — регистрация ещё впереди
+    const keyMask = s.api_key.length > 18 ? '…' + s.api_key.slice(-8) : s.api_key;
+    const statusCell = noKey
+      ? NO_KEY_BADGE
+      : s.status === 'live'
+      ? '<span class="text-teal text-[11px] font-medium">🟢 LIVE</span>'
+      : s.status === 'dead'
+      ? '<span class="text-crimson text-[11px] font-medium">🔴 DEAD</span>'
+      : '<span class="text-faint text-[11px]">⚪ —</span>';
+    const rowClass = s.status === 'dead' ? 'bg-crimson/5' : active ? 'bg-teal/5' : '';
+    const activeTag = active ? '<span class="text-teal mr-1" title="активный">🌟</span>' : '';
+    const balanceCell = mbBalanceCell(s, kJ);
+    // Неактивный ключ нейтральный, а не в акценте вкладки — см. пояснение в renderMbModels.
+    const keyCell = noKey ? noKeyCell(`mbSetKey(${idJ})`) : `<button onclick='mbActivate(${kJ})' title="Сделать активным (keepalive :20195 → malibu.tech)"
+          class="font-mono text-[11px] px-2 py-1 rounded border ${active ? 'bg-teal/10 border-teal/50 text-teal' : 'bg-surface border-line-soft text-muted hover:border-line'} transition">${esc(keyMask)}</button>`;    return `<tr data-acct-id="${esc(s.id || '')}" class="hover:bg-elevated/40 transition ${rowClass}">
+      <td class="px-3 py-2.5 text-sm text-ink truncate max-w-[220px]" title="${esc(email)}">
+        ${activeTag}${esc(email)}
+      </td>
+      <td class="px-3 py-2.5">
+        ${keyCell}
+      </td>
+      <td class="px-3 py-2.5 text-center">${statusCell}</td>
+      <td class="px-3 py-2.5 text-center whitespace-nowrap">${balanceCell}</td>
+      <td class="px-3 py-2.5 text-center whitespace-nowrap">${newapiGhBadge(s, 'mb')}</td>
+      <td class="px-3 py-2.5 text-center">${newapiCreatedCell(s)}</td>
+      <td class="px-3 py-2.5 text-right whitespace-nowrap space-x-1">
+        ${noKey ? '' : actBtn(`mbCopyKey(${kJ})`, 'Скопировать API-ключ', '📋', 'sky')}
+        ${actBtn(`mbShare(${idJ})`,     'Поделиться аккаунтом (base64, отдать другу)', '🔗', 'violet')}
+        ${actBtn(`mbSetKey(${idJ})`,    'Вставить/сменить API-ключ', '🔑', 'sky')}
+        ${actBtn(`mbRename(${idJ})`,    'Редактировать email и подпись', '✏️', 'sky')}
+        ${noKey ? '' : actBtn(`mbActivate(${kJ})`, 'Сделать активным', '🤝', 'amber')}
+        ${noKey ? '' : actBtn(`mbPing(${kJ})`,     'Проверить ключ',   '🩺', 'sky')}
+        ${ghCredBtn(s, 'mb', idJ)}
+        ${actBtn(`mbOpenLk(${idJ})`,    noKey ? 'Зарегистрироваться по рефке (браузер аккаунта)' : 'Открыть браузер аккаунта (баланс malibu)', '🌐', 'violet')}
+        ${actBtn(`mbDelete(${idJ})`,    'Удалить аккаунт',        '🗑', 'crimson')}
+      </td>
+    </tr>`;
+  }).join('');
+
+  $('mb-list').innerHTML = table(
+    [
+      { label: 'Email', sort: 'email' },
+      { label: 'API Key' },
+      { label: 'Status', align: 'center', w: 'w-16', sort: 'status' },
+      { label: 'Баланс', align: 'center', w: 'w-24', sort: 'bal-desc' },
+      { label: 'GitHub', align: 'center', w: 'w-28' },
+      { label: 'Добавлен', align: 'center', w: 'w-24', sort: 'date-desc' },
+      { label: 'Actions', align: 'right' },
+    ],
+    rows,
+    newapiFooter(all, total, 'mb', q),
+    { sortProv: 'mb', accent: 'teal' }
+  );
+}
+
+function mbBalanceCell(s, kJ) {
+  // Дневная квота - главная цифра donation-аккаунта: `balance` у него $0, но это
+  // не пусто. Показываем остаток/лимит и процент, деньги прячем: они нужны только
+  // для платных моделей и депозита.
+  const q = s.quota;
+  if (q && q.unit === 'tokens' && Number.isFinite(q.remaining) && Number.isFinite(q.limit) && q.limit > 0) {
+    const pct = Math.max(0, Math.min(100, Math.round((q.remaining / q.limit) * 100)));
+    const color = pct <= 10 ? 'text-crimson' : pct <= 30 ? 'text-amber' : 'text-teal';
+    const reset = q.resetAt ? ` · сброс ${new Date(q.resetAt).toLocaleString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : '';
+    const used = Number.isFinite(q.used) ? ` · потрачено ${q.used}` : '';
+    const tip = `Дневной бесплатный лимит: осталось ${q.remaining} из ${q.limit} токенов`
+      + `${used}${reset} · это не деньги аккаунта (те отдельно: $${Number(s.balance || 0).toFixed(2)}) · клик = пересчитать`;
+    return `<span class="inline-flex flex-col items-center"><button onclick='mbCheckBalance(${kJ})' title="${esc(tip)}"
+      class="font-mono text-[13px] font-semibold ${color} hover:underline leading-none">${fmtTok(q.remaining)} / ${fmtTok(q.limit)}</button>`
+      + `<span class="font-mono text-[9px] text-muted leading-none mt-0.5">${pct}% · токены/сутки</span>${balanceFreshMark(s)}</span>`;
+  }
+  return newapiBalanceCell(s, kJ, 'mb');
+}
+
+function mbShowAdd(show = true) {
+  $('mb-add-form').classList.toggle('hidden', !show);
+  newapiAddGhReset('mb');
+  if (show) { $('mb-add-email').value = ''; $('mb-add-key').value = ''; $('mb-add-email').focus(); }
+}
+async function mbAdd() {
+  const email = $('mb-add-email').value.trim();
+  const api_key = $('mb-add-key').value.trim();
+  if (!email) return toast('email обязателен', 'warn');
+  try {
+    const res = await fetch('/__switch/api/mb/add', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, api_key, ghId: ghAddPick.mb }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      toast(data.noKey ? '✓ добавлен без ключа — открываю регистрацию по рефке' : '✓ добавлен', 'success');
+      mbShowAdd(false);
+      loadMbSessions(false);
+      // Ключа нет → сразу гоним в браузер аккаунта на регистрацию по рефке.
+      if (data.noKey && data.id) mbOpenLk(data.id);
+    }
+    else toast('Ошибка: ' + data.error, 'error');
+  } catch (e) { toast('Add: ' + e.message, 'error'); }
+}
+
+async function mbDelete(id) {
+  if (!id) return;
+  if (!confirm('Удалить аккаунт?')) return;
+  try {
+    const res = await fetch('/__switch/api/mb/delete', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    const data = await res.json();
+    if (data.ok) { toast('удалён', 'info'); loadMbSessions(false); }
+    else toast('Ошибка: ' + data.error, 'error');
+  } catch (e) { toast('Delete: ' + e.message, 'error'); }
+}
+// Поделиться аккаунтом: снять live-сессию профиля (cookies + localStorage) на
+// бэке и отдать компактный base64-код — авто-копия + окно с кодом (см.
+// openShareCodeModal). Друг вставит его у себя кнопкой 📥.
+async function mbShare(id) {
+  const cur = state.malibu.find(x => x.id === id);
+  if (!cur) return toast('аккаунт не найден', 'error');
+  toast('🔗 снимаю сессию профиля…', 'info', 3000);
+  try {
+    const res = await fetch('/__switch/api/mb/share', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    const note = data.hasSession
+      ? ` (${data.cookieCount} cookies · ${data.originCount} origins)`
+      : ' (без сессии — получателю придётся залогиниться)';
+    // Авто-копия тут ненадёжна (прошло ~7 с с клика — user gesture истёк,
+    // окно могло потерять фокус), поэтому код ВСЕГДА показываем в окне.
+    const copied = await copyToClipboard(data.share, '', { silent: true });
+    openShareCodeModal({
+      provider: 'Malibu',
+      // Показываем, что уезжает вместе с кодом: выдача/бонус/баланс теперь в meta,
+      // получателю не нужно задавать их заново.
+      subtitle: (cur.email || cur.name || id) + ' ·' + note
+        + (typeof cur.balance === 'number' ? ` · баланс $${cur.balance.toFixed(2)} уедет с кодом` : ''),
+      code: data.share,
+      copied,
+    });
+    toast(copied
+      ? '✓ share-код скопирован. Отправь его другу — он вставит его кнопкой 📥' + note
+      : '⚠ авто-копия не сработала — скопируй код из окна (📋 или Ctrl+C)' + note,
+      copied ? 'success' : 'warn', 6000);
+  } catch (e) { toast('share: ' + e.message, 'error'); }
+}
+
+function mbShowImport(show = true) {
+  $('mb-import-form').classList.toggle('hidden', !show);
+  if (show) {
+    $('mb-import-text').value = '';
+    $('mb-import-preview').innerHTML = '';
+    $('mb-import-text').focus();
+  }
+}
+// Импорт чужого share-кода: бэк разбирает base64, кладёт аккаунт в пул и
+// сохраняет его live-сессию — при первом открытии браузера GitHub залогинен.
+async function mbImport() {
+  const share = $('mb-import-text').value.trim();
+  if (!share) return toast('вставь share-код', 'warn');
+  $('mb-import-preview').innerHTML = '<span class="text-violet">импортирую…</span>';
+  try {
+    const res = await fetch('/__switch/api/mb/import', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ share }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    $('mb-import-preview').innerHTML = '';
+    mbShowImport(false);
+    // Выдача/бонус/баланс приезжают в share-коде (meta) — переспрашивать нечего.
+    const bal = typeof data.balance === 'number' ? ` · баланс $${data.balance.toFixed(2)}` : '';
+    toast(`✓ импортирован ${data.email}${data.hasSession ? ' (с сессией)' : ''}${bal}`, 'success', 4000);
+    loadMbSessions(false);
+  } catch (e) {
+    $('mb-import-preview').innerHTML = `<span class="text-crimson">${esc(e.message)}</span>`;
+    toast('import: ' + e.message, 'error');
+  }
+}
+
+// Вставить/сменить API-ключ у существующего аккаунта (берётся в консоли malibu).
+async function mbSetKey(id) {
+  const cur = state.malibu.find(x => x.id === id);
+  if (!cur) return toast('аккаунт не найден', 'error');
+  const msg = [
+    `Вставь API-ключ для аккаунта ${cur.email || cur.name || '?'} (берётся в консоли malibu после GitHub-входа).`,
+    '',
+    `Сейчас: ***${cur.api_key.slice(-6)}`,
+    'Оставь поле пустым и нажми Отмена — ничего не менять.',
+  ].join('\n');
+  const val = prompt(msg, 'mp_');
+  if (val === null || val.trim() === '') return;
+  const newKey = val.trim();
+  // У Malibu ключ `mp_…` (своя панель), а не `sk-…` восьми New-API соседей.
+  if (!/^mp_[A-Za-z0-9_-]{20,}$/.test(newKey) && !/^sk-/.test(newKey)) {
+    if (!confirm('Ключ не похож на mp_… — Всё равно сохранить?')) return;
+  }
+  try {
+    const res = await fetch('/__switch/api/mb/key', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, api_key: newKey }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    toast(`✓ ключ обновлён ***${newKey.slice(-6)}${data.wasActive ? ' (активный ключ тоже обновлён)' : ''}`, 'success', 4000);
+    loadMbSessions(false);
+  } catch (e) { toast('set-key: ' + e.message, 'error'); }
+}
+// Редактировать аккаунт (подпись) — email и name. В таблице показывается email (fallback на
+// name), поэтому спрашиваем оба: сначала email, потом подпись. Профиль браузера привязан к id,
+// поэтому переименование не рвёт привязку. API-ключ меняется отдельной кнопкой 🔑 (mbSetKey).
+async function mbRename(id) {
+  const cur = state.malibu.find(x => x.id === id);
+  if (!cur) return toast('аккаунт не найден', 'error');
+  const emailVal = prompt('Редактировать аккаунт 1/2.\n\nemail (показывается в таблице):', cur.email || '');
+  if (emailVal === null) return;
+  const email = emailVal.trim();
+  if (!email) return toast('email не может быть пустым', 'warn');
+  const nameVal = prompt('Редактировать аккаунт 2/2.\n\nname (подпись):', cur.name || '');
+  if (nameVal === null) return;
+  const name = nameVal.trim();
+  if (!name) return toast('name не может быть пустым', 'warn');
+  try {
+    const res = await fetch('/__switch/api/mb/rename', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, email, name }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    toast(`✓ аккаунт обновлён → ${data.email} (${data.name})`, 'success', 3000);
+    loadMbSessions(false);
+  } catch (e) { toast('rename: ' + e.message, 'error'); }
+}
+
+async function mbActivate(api_key) {
+  try {
+    const res = await fetch('/__switch/api/mb/activate', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ api_key }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      toast(`🌟 Активен: ${data.email} (${data.mask}) — на следующем запросе`, 'success', 5000);
+      state.current = 'malibu';
+      state.urls.malibu = 'http://localhost:20195';
+      paintStatus();
+      loadMbSessions(false);
+    } else toast('Ошибка: ' + data.error, 'error');
+  } catch (e) { toast('Activate: ' + e.message, 'error'); }
+}
+async function mbPing(api_key) {
+  try {
+    toast('🩺 проверяю один ключ…', 'info', 2000);
+    const res = await fetch('/__switch/api/mb/ping?api_key=' + encodeURIComponent(api_key));
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    const idx = state.malibu.findIndex(x => x.api_key === api_key);
+    if (idx >= 0) state.malibu[idx].status = data.status;
+    renderMb();
+    renderMbGauge();
+    toast(data.status === 'live' ? '🟢 ключ живой' : '🔴 ключ мёртв', data.status === 'live' ? 'success' : 'error', 3000);
+  } catch (e) { toast('ping: ' + e.message, 'error'); }
+}
+
+async function mbCheckBalance(api_key) {
+  try {
+    toast('💰 считаю баланс…', 'info', 2000);
+    const res = await fetch('/__switch/api/mb/balance?api_key=' + encodeURIComponent(api_key));
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    const s = state.malibu.find(x => x.api_key === api_key);
+    if (s) {
+      s.status = data.status;
+      if (data.status === 'live') {
+        s.spent = data.spent; s.balance = data.balance;
+        s.balanceSource = data.balanceSource; s.granted = data.granted; s.selfError = data.selfError;
+        applySelfSeen(s, data);
+      }
+      s.balanceCheckedAt = new Date().toISOString();
+    }
+    renderMb();
+    renderMbGauge();
+    if (data.status === 'live') {
+      const lbl = balSrcLabel(data);
+      toast(`💰 баланс ${Number(data.balance).toFixed(2)} (${lbl} · потрачено ${Number(data.spent).toFixed(2)})`, 'success', 4000);
+    }
+    else if (data.status === 'dead') toast('🔴 ключ мёртв', 'error', 3000);
+    else toast('⚪ не удалось посчитать: ' + (data.error || 'неизвестно'), 'warn', 4000);
+  } catch (e) { toast('balance: ' + e.message, 'error'); }
+}
+async function mbCheckAllBalances() {
+  $('mb-list').innerHTML = `<div class="p-12 text-center text-amber text-xs">💳 считаю балансы всех ключей…</div>`;
+  try {
+    const res = await fetch('/__switch/api/mb/sessions?balance=1');
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+    state.malibu = data.sessions || [];
+    renderMb();
+    renderMbGauge();
+    balanceBatchToast(state.malibu);
+  } catch (e) {
+    $('mb-list').innerHTML = `<div class="p-6 text-crimson text-xs">${esc(e.message)}</div>`;
+    toast('балансы: ' + e.message, 'error');
+  }
+}
+
+function mbSetBalance(api_key) {
+  return newapiSetBalanceUI('mb', api_key, () => state.malibu, () => { renderMb(); renderMbGauge(); });
+}
+
+function mbMapProfiles() {
+  return newapiMapProfilesUI('mb', () => loadMbSessions(false));
+}
+
+async function mbOpenLk(id) {
+  if (!id) return;
+  try {
+    const res = await fetch('/__switch/api/mb/session/open', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    toast(data.already
+      ? '🌐 браузер этого аккаунта уже открыт'
+      : data.mode === 'register'
+      ? '🌐 открылась регистрация по рефке — зарегайся через GitHub, потом вставь ключ кнопкой 🔑'
+      : '🌐 браузер аккаунта открыт на балансе', 'success', 7000);
+  } catch (e) { toast('ЛК: ' + e.message, 'error'); }
+}
+
+async function mbCopyKey(api_key) {
+  try {
+    await navigator.clipboard.writeText(api_key);
+    toast(`📋 ключ ***${api_key.slice(-6)} скопирован`, 'success', 2500);
+  } catch (e) { toast('копировать: ' + e.message, 'error'); }
+}
+// Настраиваемый маппинг opus/sonnet/haiku → malibu-модели (как в Custom).
+// Каталог тут opus-only, поэтому «правильный» набор — opus → claude-opus-5,
+// sonnet и haiku → claude-opus-4-8. Пустой тир = «model not supported» без ретрая.
+async function loadMbModelMap() {
+  try {
+    const res = await fetch('/__switch/api/mb/modelmap');
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || '?');
+    state.mbModelMap = data.modelMap || {};
+    renderMbModelMap();
+  } catch (e) { /* модельмап может отсутствовать — не критично */ }
+}
+
+async function renderMbModelMap() {
+  const mm = state.mbModelMap || {};
+  const models = (state.mbModels || []).map(m => m.id);
+  // Сохранённые цели держим в опциях ВСЕГДА: /mb/models ходит в апстрим и приезжает
+  // позже локального modelmap, а select без своей option показывает «— как есть —»,
+  // т.е. маппинг выглядит выключённым, хотя malibu-modelmap.json на месте (и
+  // 💾 Сохранить в этот момент затирал его null'ами). Дубли режет Set.
+  const opts = [...new Set(['', ...models, mm.opus, mm.sonnet, mm.haiku].filter(v => typeof v === 'string'))];
+  const sel = (name) => {
+    const val = mm[name] || '';
+    const o = opts.map(id => `<option value="${esc(id)}"${id === val ? ' selected' : ''}>${id ? esc(id) : '— как есть —'}</option>`).join('');
+    return `<label class="flex flex-col gap-1"><span class="text-[10px] text-faint">${name}</span>
+      <select id="mb-mm-${name}" class="text-xs bg-elevated border border-line-soft rounded-lg px-2 py-1.5 w-full">${o}</select></label>`;
+  };
+  $('mb-modelmap-sel').innerHTML = `<div class="flex gap-2 items-end flex-wrap">
+    ${sel('opus')}${sel('sonnet')}${sel('haiku')}
+    <button onclick='mbSaveModelMap()' class="text-xs px-3 py-2 bg-teal/10 border border-teal/50 text-teal rounded-lg hover:bg-teal/20 font-medium">💾 Сохранить</button>
+  </div>`;
+}
+
+async function mbSaveModelMap() {
+  const mm = {
+    opus: $('mb-mm-opus')?.value || '',
+    sonnet: $('mb-mm-sonnet')?.value || '',
+    haiku: $('mb-mm-haiku')?.value || '',
+  };
+  try {
+    const res = await fetch('/__switch/api/mb/modelmap', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ opus: mm.opus, sonnet: mm.sonnet, haiku: mm.haiku }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      state.mbModelMap = data.modelMap || mm;
+      toast('✓ маппинг сохранён', 'success', 4000);
+    } else toast('Ошибка: ' + data.error, 'error');
+  } catch (e) { toast('modelmap: ' + e.message, 'error'); }
+}
 
 // ═══════════════════ TALOSAPI ═════════════════════════════════════════
 // Агрегатор на движке sub2api (не New API): панель `/api/v1/*`, шлюз `/v1`,
@@ -21116,23 +21943,33 @@ async function loadTqSessionsLight() {
   } catch (e) { /* молча — следующий тик повторит */ }
 }
 async function loadTqModels(force) {
-  const keys = state.talos
-    .slice()
-    .sort((a, b) => (b.active ? 1 : 0) - (a.active ? 1 : 0))
-    .map(s => s.api_key)
-    .filter(Boolean);
-  if (!keys.length) return $('tq-models-list').innerHTML = '<span class="text-[10px] text-faint">нет ключей</span>';
-  $('tq-models-list').innerHTML = '<span class="text-[10px] text-faint">загрузка…</span>';
-  let lastNote = 'нет данных';
-  for (const key of keys) {
-    try {
-      const res = await fetch('/__switch/api/tq/models?api_key=' + encodeURIComponent(key) + (force ? '&force=1' : ''));
-      const data = await res.json();
-      if (data.ok && data.models?.length) { renderTqModels(data.models); return; }
-      if (data.note) lastNote = data.note;
-    } catch (e) { lastNote = e.message; }
-  }
-  $('tq-models-list').innerHTML = `<span class="text-[10px] text-faint">${esc(lastNote)} · все ключи не вернули моделей</span>`;
+  if (!force && (Date.now() < (state.tqCatalogReadNext || 0) || state.tqCatalogReading)) return;
+  const seq = state.tqCatalogReading = (state.tqCatalogSeq || 0) + 1;
+  state.tqCatalogSeq = seq;
+  $('tq-catalog-status').textContent = 'Проверяю каталог Talos…';
+  const [data, active] = await Promise.all([
+    fetch('/__switch/api/tq/models' + (force ? '?force=1' : ''), { cache: 'no-store', signal: AbortSignal.timeout(15000) })
+      .then(r => r.ok ? r.json() : { readError: 'Хаб ответил HTTP ' + r.status }).catch(() => null),
+    fetch('/__switch/api/tq/active-model', { signal: AbortSignal.timeout(5000) }).then(r => r.json()).catch(() => null),
+  ]);
+  if (state.tqCatalogSeq !== seq) return;
+  state.tqCatalogReading = 0;
+  const fresh = data?.ok && data.freshForMs > 0 && Array.isArray(data.models);
+  state.tqModels = fresh ? data.models : [];
+  state.tqCatalog = { models: state.tqModels, complete: !!fresh && data.complete === true };
+  clearTimeout(state.tqCatalogTimer);
+  if (fresh) state.tqCatalogTimer = setTimeout(() => {
+    if (state.tqCatalogSeq !== seq) return;
+    state.tqCatalog = { models: [], complete: false };
+    state.tqModels = [];
+    $('tq-catalog-status').textContent = 'Проверка каталога устарела. Обновите каталог.';
+    renderTqModels();
+  }, data.freshForMs);
+  state.tqCatalogReadNext = Date.now() + (fresh ? data.freshForMs : 45000);
+  if (active?.ok) state.tqActiveModel = active.model;
+  $('tq-catalog-status').textContent = modelCatalogResult(data, fresh);
+  await window.MODEL_PUBLICATION?.refresh(true);
+  renderTqModels();
 }
 
 // 🪤 У TalosAPI 249 моделей в каталоге, и почти весь хвост — `:free`-мелочь
@@ -21158,76 +21995,46 @@ function tqFamilyOf(id) {
   return (TQ_FAMILIES.find(f => f.match.test(s)) || TQ_FAMILIES[TQ_FAMILIES.length - 1]).id;
 }
 
-async function renderTqModels(models) {
-  if (models) state.tqCatalog = { models, complete: true };
-  if (models) state.tqModels = models;
+function renderTqModels() {
   const list = state.tqModels || [];
-  let active = state.tqActiveModel || '';
-  try {
-    const r = await fetch('/__switch/api/tq/active-model');
-    const j = await r.json();
-    if (j.ok && j.model) { state.tqActiveModel = j.model; active = j.model; }
-  } catch {}
+  const active = state.tqActiveModel || '';
   const publication = window.MODEL_PUBLICATION || null;
-  if (!publication?.renderModelList) return;
+  if (!publication?.modelRows) return;
+  const { rows } = publication.modelRows({ provider: 'talos', models: list, catalog: state.tqCatalog });
+  const signature = JSON.stringify([active, state.tqCatalog?.complete, rows.map(row => [row.id, row.availability])]);
+  const host = $('tq-models-list');
+  if (host.dataset.catalog === signature) return;
+  host.dataset.catalog = signature;
 
-  const chipMarkup = (id, row, ctx) => {
-    const isActive = ctx.active;
+  const chipMarkup = ({ id, availability }) => {
+    const isActive = id === active && availability === 'listed';
     // 🪤 Акцент вкладки — fuchsia, а fuchsia же во всём дашборде значит «активно».
     // Красить неактивные чипы в акцент, как это делают go/jw/sk, здесь нельзя: активная
     // модель перестала бы отличаться от остальных. Неактивные — нейтральные.
-    return modelPublicationChip("talos", id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer ${isActive ? 'bg-fuchsia/15 border border-fuchsia/50 text-fuchsia' : 'bg-elevated border border-line-soft text-muted hover:border-line'}"
-      onclick='tqSelectModel(${JSON.stringify(id)})'
-      title="клик = применить модель (settings.json + talos-active-model.txt) · 📋 = копия">
-      ${esc(id)}
-      <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "talos")' title="Копировать /model id[1m]"
-        class="text-faint hover:text-ink px-1">📋</button>
-    </span>`);
+    const arg = esc(JSON.stringify(id)).replace(/'/g, '&#39;');
+    return modelPublicationChip("talos", id, `<span class="inline-flex items-center flex-wrap gap-1 px-2 py-1 rounded text-[11px] font-mono ${isActive ? 'bg-fuchsia/15 border border-fuchsia/50 text-fuchsia' : 'bg-elevated border border-line-soft text-muted'}">
+      <button type="button" ${availability === 'listed' ? `onclick='tqSelectModel(${arg})'` : 'disabled'}>${esc(id)}</button>
+      <button type="button" onclick='copyModelCmd(${arg}, "talos")' title="Копировать команду модели" class="text-faint hover:text-ink px-1">📋</button>
+      ${publication.modelBadge(availability)}</span>`);
   };
 
-  // Группировка: [{ family, rows: [{id, row}] }]
+  // Merge publications against the whole catalog once, then group the result.
   const groups = new Map(TQ_FAMILIES.map(f => [f.id, []]));
-  for (const row of list) {
-    const id = typeof row === 'string' ? row : row?.id;
-    if (!id) continue;
-    groups.get(tqFamilyOf(id))?.push({ id, row });
-  }
-
-  const chipsHtml = (items, ids) => {
-    const hostId = 'tq-ml-' + ids;
-    // renderModelList принимает уже отфильтрованный список — он же даёт
-    // decorateChip/available-логику, поэтому не дублируем её здесь.
-    setTimeout(() => {
-      publication.renderModelList({
-        provider: "talos",
-        container: hostId,
-        models: items.map(x => x.row),
-        catalog: { models: items.map(x => x.row), complete: true },
-        active,
-        chipOf: chipMarkup,
-      });
-    }, 0);
-    return `<div id="${hostId}" class="flex flex-wrap gap-1.5"></div>`;
-  };
-
-  const activeRow = active && list.some(r => (typeof r === 'string' ? r : r?.id) === active)
-    ? `<div class="flex items-center gap-2 text-[11px] text-faint"><span>активная:</span>${chipsHtml(
-        [{ id: active, row: list.find(r => (typeof r === 'string' ? r : r?.id) === active) }], 'active')}</div>`
-    : '';
-  $('tq-active-model').innerHTML = activeRow;
-
-  $('tq-models-list').innerHTML = TQ_FAMILIES.map(f => {
+  for (const row of rows) groups.get(tqFamilyOf(row.id)).push(row);
+  const activeRow = rows.find(row => row.id === active && row.availability === 'listed');
+  $('tq-active-model').innerHTML = activeRow ? `<div class="flex items-center gap-2 text-[11px] text-faint">активная: ${chipMarkup(activeRow)}</div>` : '';
+  const opened = new Map([...host.querySelectorAll('details[data-family]')].map(el => [el.dataset.family, el.open]));
+  host.innerHTML = TQ_FAMILIES.map(f => {
     const items = groups.get(f.id) || [];
     if (!items.length) return '';
-    const tokenFamily = `${f.id}-${Math.random().toString(36).slice(2, 8)}`;
-    return `<details class="rounded-lg border border-line-soft bg-elevated/20" ${f.open ? 'open' : ''}>
+    return `<details data-family="${f.id}" class="rounded-lg border border-line-soft bg-elevated/20" ${(opened.get(f.id) ?? f.open) ? 'open' : ''}>
       <summary class="cursor-pointer select-none px-2.5 py-1.5 text-[11px] font-semibold flex items-center gap-2 hover:bg-elevated/50 rounded-lg">
         <span>${esc(f.label)}</span>
         <span class="text-faint font-normal">${items.length}</span>
       </summary>
-      <div class="px-2.5 pb-2.5 pt-1">${chipsHtml(items, tokenFamily)}</div>
+      <div class="px-2.5 pb-2.5 pt-1 flex flex-wrap gap-1.5">${items.map(chipMarkup).join('')}</div>
     </details>`;
-  }).join('') || '<span class="text-[10px] text-faint">каталог пуст</span>';
+  }).join('');
 
   // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
   // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
@@ -21248,7 +22055,7 @@ async function tqSelectModel(id) {
       ? ` (в settings.json как ${data.settingsModel})` : '';
     toast('✓ ' + (data.model || id) + written + ' записана. ПЕРЕЗАПУСТИ Claude Code — '
       + 'живая сессия модель не меняет (или /model ' + (data.model || id) + ' внутри неё)', 'success', 9000);
-    renderTqModels(state.tqModels);
+    renderTqModels();
   } catch (e) { toast('tqSelectModel: ' + e.message, 'error'); }
 }
 
@@ -25267,16 +26074,44 @@ async function loadPmSessionsLight() {
     paintSideBalance();   // сайдбар: цифра активного аккаунта и пул — из тех же данных
   } catch (e) { /* молча — следующий тик повторит */ }
 }
+function pmCatalogFeedback(text, busy = false) {
+  for (const el of document.querySelectorAll('[data-pm-catalog-status]')) el.textContent = text;
+  for (const button of document.querySelectorAll('[data-pm-catalog-refresh]')) {
+    button.setAttribute('aria-busy', String(busy));
+    button.disabled = busy && state.pmCatalogForced;
+  }
+}
+
+function modelCatalogResult(data, fresh) {
+  if (data?.canRefresh === false) return 'Только просмотр. Для проверки откройте Хаб через localhost на его компьютере.';
+  const check = data?.check;
+  const stamp = Number.isFinite(check?.checkedAt) ? new Date(check.checkedAt).toLocaleTimeString('ru-RU') + ' · ' : '';
+  const detail = { no_keys: 'нет ключей для проверки', invalid_catalog: 'неполный или неверный формат каталога',
+    timeout: 'истекло время ожидания', network_error: 'ошибка соединения', expired: 'проверка устарела' };
+  const issues = (check?.issues || []).map(issue => detail[issue] || issue).join(', ');
+  if (!fresh) return stamp + 'Не удалось проверить каталог: ' + (issues || data?.readError || 'нет свежего ответа') + '.';
+  const result = data.models.length ? 'Моделей в каталоге: ' + data.models.length : data.complete ? 'Каталог пуст' : 'Пока не найдено моделей';
+  const scope = check && !data.complete ? ` · Ключей с ответом: ${check.verified} из ${check.total}` : '';
+  return stamp + result + scope + (issues ? ' · ' + issues : '') + (data.pickerSyncFailed ? ' · Не удалось обновить пикер. Повторите проверку.' : '');
+}
+
 // The allowlist keeps published chips visible outside the live catalog, but does not
 // make them selectable or add them to the tier-mapping catalog.
 async function loadPmModels(force = false) {
-  if (state.pmCatalogRequest) return state.pmCatalogRequest;
+  if (state.pmCatalogRequest) {
+    if (!force || state.pmCatalogForced) return state.pmCatalogRequest;
+    await state.pmCatalogRequest;
+    return loadPmModels(true);
+  }
   if (!force && Date.now() < (state.pmCatalogReadNext || 0)) return;
+  state.pmCatalogForced = force;
+  pmCatalogFeedback('Проверяю каталог Premier…', true);
   window.MODEL_PUBLICATION?.refresh();
   const request = (async () => {
     const [data, active] = await Promise.all([
       fetch('/__switch/api/pm/models' + (force ? '?force=1' : ''), { cache: 'no-store', signal: AbortSignal.timeout(15000) })
-        .then(r => r.ok ? r.json() : null).catch(() => null),
+        .then(r => r.ok ? r.json() : { readError: 'Хаб ответил HTTP ' + r.status })
+        .catch(e => ({ readError: e.name === 'TimeoutError' ? 'истекло время ожидания Хаба' : 'ошибка чтения ответа Хаба' })),
       fetch('/__switch/api/pm/active-model', { signal: AbortSignal.timeout(5000) }).then(r => r.json()).catch(() => null),
     ]);
     const fresh = data?.ok && Array.isArray(data.models) && Number.isFinite(data.freshForMs) && data.freshForMs > 0;
@@ -25290,11 +26125,13 @@ async function loadPmModels(force = false) {
     clearTimeout(state.pmCatalogTimer);
     if (fresh) state.pmCatalogTimer = setTimeout(() => {
       state.pmModels = [];
+      if (!state.pmCatalogRequest) pmCatalogFeedback('Проверка каталога устарела. Обновите каталог.');
       renderPmModels();
       if (models.length) renderPmModelMap(true);
       window.MODEL_PUBLICATION?.refresh(true);
     }, data.freshForMs);
     renderPmModels();
+    pmCatalogFeedback(modelCatalogResult(data, fresh));
     if (changed) renderPmModelMap(true);
     await window.MODEL_PUBLICATION?.refresh(true);
   })();
@@ -25313,28 +26150,37 @@ function renderPmModels() {
   const rows = list.map(({ id }) => ({ id, availability: 'listed', model: publishedById.get(id) }));
   for (const model of published) {
     if (ids.has(model.model)) continue;
-    rows.push({ id: model.model, availability: fresh && model.availability === 'missing' ? 'missing' : 'unknown', model });
+    // The server's availability is the same evidence the clients use for hiding;
+    // a stale or incomplete local tab check must not turn a confirmed absence
+    // back into an unverified row that clutters the catalog.
+    rows.push({ id: model.model, availability: model.availability === 'missing' ? 'missing' : 'unknown', model });
   }
   const signature = JSON.stringify([rows.map(({ id, availability, model }) => [id, availability, model?.contextTokens]), state.pmActiveModel, fresh, state.pmCatalogComplete]);
   if (host.dataset.pmModels === signature) return;
   host.dataset.pmModels = signature;
   const jsArg = id => esc(JSON.stringify(id)).replace(/'/g, '&#39;');
-  host.innerHTML = rows.map(({ id, availability, model }) => {
+  const entries = [];
+  for (const { id, availability, model } of rows) {
     const listed = availability === 'listed';
     const status = publication?.catalogStatus?.(availability);
     const active = id === state.pmActiveModel;
     const command = model ? '/model ' + model.id + (model.contextTokens >= 1000000 && !model.id.includes('[') ? '[1m]' : '') : '';
-    return modelPublicationChip('premier', id, `<span class="pm-model-choice inline-flex flex-wrap items-center gap-1 text-[11px] font-mono">
+    const chip = modelPublicationChip('premier', id, `<span class="pm-model-choice inline-flex flex-wrap items-center gap-1 text-[11px] font-mono">
       <button type="button" class="pm-model-apply ${active && listed ? 'text-amber' : 'text-muted'}" ${listed ? `onclick='pmSelectModel(${jsArg(id)})'` : 'disabled'}
         title="${listed ? 'Применить модель' : status?.detail || 'Нет подтверждения каталога'}">${esc(id)}</button>
       <button type="button" class="text-faint hover:text-ink px-1" title="Копировать команду /model" aria-label="Копировать команду /model"
         onclick='${model ? `copyToClipboard(${jsArg(command)}, ${jsArg('команда /model скопирована')})` : `copyModelCmd(${jsArg(id)}, "premier")`}'>📋</button>
       ${status ? `<span class="mp-catalog-badge" data-availability="${availability}" title="${status.detail}">${status.label}</span>` : ''}
     </span>`);
-  }).join('') || `<span class="text-[10px] text-faint">${fresh && state.pmCatalogComplete ? 'Каталог пуст' : 'Доступность не проверена'}</span>`;
+    entries.push({ availability, html: chip });
+  }
+  const empty = `<span class="text-[10px] text-faint">${fresh && state.pmCatalogComplete ? 'Каталог пуст' : 'Доступность не проверена'}</span>`;
+  if (publication?.fold) publication.fold(host, entries, empty);
+  else host.innerHTML = entries.map(entry => entry.html).join('') || empty;
 }
 document.addEventListener('abuse-hub:model-publications', () => {
   if (state.loaded.premier) renderPmModels();
+  if (state.loaded.talos && state.tqCatalog) renderTqModels();
 });
 async function pmSelectModel(id) {
   if (Date.now() >= (state.pmCatalogExpires || 0) || !state.pmModels?.some(model => model.id === id)) return;
@@ -38751,6 +39597,7 @@ const GH_USE_META = {
   go: { icon: '🌐', short: 'GO', label: 'GoRouter',    badge: 'bg-violet/15 text-violet border-violet/40' },
   jw: { icon: '👷', short: 'JW', label: 'JustWoker',   badge: 'bg-amber/15  text-amber  border-amber/40' },
   kk: { icon: '🪙', short: 'KK', label: 'KKtoken',     badge: 'bg-emerald/15 text-emerald border-emerald/40' },
+  mb: { icon: '🏄', short: 'MB', label: 'Malibu',     badge: 'bg-teal/15 text-teal border-teal/40' },
   tq: { icon: '⚡', short: 'TQ', label: 'TalosAPI',     badge: 'bg-fuchsia/15 text-fuchsia border-fuchsia/40' },
   fg: { icon: '🐴', short: 'FG', label: 'FreeGG',     badge: 'bg-red/15 text-red border-red/40' },
   kv: { icon: '💎', short: 'KV', label: 'KVOTUM',     badge: 'bg-violet/15 text-violet border-violet/40' },
@@ -38811,7 +39658,7 @@ async function ghOpenUsed(id) {
   // Пулы нужны, чтобы предложить конкретную запись для привязки. Тянем только те,
   // которых ещё нет в памяти: вкладку шлюза могли и не открывать за сессию.
   for (const [tag, meta] of Object.entries(NEWAPI_SEED_PROV)) {
-    const key = { ar: 'agentrouter', go: 'gorouter', tb: 'tabi', xp: 'xpeach', jw: 'justwoker', sk: 'seekai', ts: 'truesota', kk: 'kktoken', tq: 'talos', fg: 'freegg', kv: 'kvotum', pm: 'premier', cp: 'cleanapis', ab: 'artbloom', fx: 'fxqidian', bd: 'budsin', nv: 'nova' }[tag];
+    const key = { ar: 'agentrouter', go: 'gorouter', tb: 'tabi', xp: 'xpeach', jw: 'justwoker', sk: 'seekai', ts: 'truesota', kk: 'kktoken', mb: 'malibu', tq: 'talos', fg: 'freegg', kv: 'kvotum', pm: 'premier', cp: 'cleanapis', ab: 'artbloom', fx: 'fxqidian', bd: 'budsin', nv: 'nova' }[tag];
     if (state.loaded[key]) continue;
     try { await meta.reload(); } catch (e) { /* пул недоступен — покажем без списка записей */ }
   }
@@ -41214,6 +42061,9 @@ const MONEY_PROVIDERS = {
   // заявлено), но бэкенд в резерве округляет расход вверх до $5 (KK_GRANT_STEP), и
   // знаменатель шкалы должен совпадать с этим шагом, иначе процент запаса поедет.
   kktoken:     { id: 'kktoken',     p: 'kk', stateKey: 'kktoken',     base: 5,   sym: '$',  label: 'KKtoken',     icon: '🪙', color: 'emerald', reload: () => loadKkSessionsLight() },
+  // quotaUnit: у Malibu нет денег на donation-аккаунте, зато есть дневная квота
+  // токенов (1M/сутки) - она и есть «баланс» для авторотации и карточки сайдбара.
+  malibu:     { id: 'malibu',     p: 'mb', stateKey: 'malibu',     base: 5,   sym: '$',  label: 'Malibu',     icon: '🏄', color: 'teal', quotaUnit: true, reload: () => loadMbSessionsLight() },
   talos:     { id: 'talos',     p: 'tq', stateKey: 'talos',     base: 5,   sym: '$',  label: 'TalosAPI',     icon: '⚡', color: 'fuchsia', reload: () => loadTqSessionsLight() },
   uncensoredlabs:     { id: 'uncensoredlabs',     p: 'uc', stateKey: 'uncensoredlabs',     base: 5,   sym: '$',  label: 'UncensoredLabs',     icon: '🩸', color: 'crimson', reload: () => loadUcSessionsLight() },
   xingchi:     { id: 'xingchi',     p: 'xc', stateKey: 'xingchi',     base: 5,   sym: '$',  label: 'Xingchi',     icon: '🌠', color: 'purple', reload: () => loadXcSessionsLight() },
@@ -41293,9 +42143,35 @@ function paintSideBalance() {
   const mp = MONEY_PROVIDERS[state.current];
   const accounts = mp ? (state[mp.stateKey] || []) : [];
   const act = accounts.find(s => s && s.active);
-  // Провайдер без денежного баланса, либо данных ещё нет, либо у активного ключа
-  // баланс не опрошен — блок просто не показываем. Пустая строка «—» врала бы,
-  // что денег нет.
+  // Квота токенов (Malibu): у donation-аккаунта денег $0, но это не «пусто» -
+  // дневной лимит и есть запас. Ветка стоит ДО денежной, иначе карточка честно
+  // рисовала бы «$0.00» при 867k доступных токенов.
+  const q = act && act.quota;
+  if (mp && act && q && q.unit === 'tokens' && Number.isFinite(q.remaining) && Number.isFinite(q.limit) && q.limit > 0) {
+    const pct = Math.max(0, Math.min(100, Math.round((q.remaining / q.limit) * 100)));
+    const num = `${fmtTok(q.remaining)} / ${fmtTok(q.limit)}`;
+    const barColor = energyColorName(pct);
+    const sig = `q|${num}|${pct}|${barColor}|${q.checkedAt || act.balanceCheckedAt || ''}`;
+    box.classList.remove('hidden');
+    if (box.dataset.sbSig === sig) return;
+    box.dataset.sbSig = sig;
+    const numEl = $('side-bal-num'), freshEl = $('side-bal-fresh'), poolEl = $('side-bal-pool'), barEl = $('side-bal-bar');
+    if (numEl) {
+      numEl.textContent = num;
+      numEl.className = `font-semibold ${pct <= 10 ? 'text-crimson' : pct <= 30 ? 'text-amber' : 'text-teal'}`;
+    }
+    if (freshEl) freshEl.innerHTML = balanceFreshMark(act);
+    if (poolEl) poolEl.textContent = `токенов/сутки · ${pct}%`;
+    if (barEl) {
+      barEl.style.width = pct + '%';
+      barEl.style.background = `var(--color-${barColor})`;
+    }
+    box.title = `${mp.label}: активный аккаунт ${act.name || act.email || '—'} - дневной бесплатный лимит ${fmtTok(q.limit)} токенов.`
+      + `\nОсталось ${q.remaining} (${pct}%)${q.resetAt ? `, сброс ${new Date(q.resetAt).toLocaleString('ru-RU')}` : ''}.`
+      + `\nПотрачено ${Number.isFinite(q.used) ? q.used : Math.max(0, q.limit - q.remaining)} токенов за день.`
+      + `\nДеньги аккаунта - отдельная цифра (для депозита и платных моделей).`;
+    return;
+  }
   if (!mp || mp.noMoney || !act || typeof act.balance !== 'number') { box.classList.add('hidden'); return; }
 
   const st = poolMoneyStat(accounts, mp.base);
@@ -44798,7 +45674,7 @@ const TABS_CONFIG_KEY = 'dashboard-tabs-config-v1';
 // 10.09: `media` добавлена сразу за `custom` — она потребляет каталог моделей тех же
 // кастом-провайдеров. Заменила `video` и `image`, которых в этом списке не было НИКОГДА:
 // обе были хранилищами ключей без генерации и в сайдбаре по умолчанию не показывались.
-const DEFAULT_TABS_VISIBLE = ['fin', 'league', 'github', 'outlook', 'google', 'gemini', 'agentrouter', 'gorouter', 'justwoker', 'kktoken', 'talos', 'uncensoredlabs', 'xingchi', 'freegg', 'apinex', 'kvotum', 'threerouter', 'premier', 'vani', 'dacall', 'cleanapis', 'artbloom', 'fxqidian', 'lsapi', 'budsin', 'nova', 'odyssey', 'bai', 'getunikey', 'aipm', 'hcnsec', 'aikeysapi', 'rumeng', 'tabi', 'seekai', 'custom', 'a6api', 'media', 'gazai', 'plugins', 'health', 'models', 'api-gateway', 'routes', 'settings'];
+const DEFAULT_TABS_VISIBLE = ['fin', 'league', 'github', 'outlook', 'google', 'gemini', 'agentrouter', 'gorouter', 'justwoker', 'kktoken', 'malibu', 'talos', 'uncensoredlabs', 'xingchi', 'freegg', 'apinex', 'kvotum', 'threerouter', 'premier', 'vani', 'dacall', 'cleanapis', 'artbloom', 'fxqidian', 'lsapi', 'budsin', 'nova', 'odyssey', 'bai', 'getunikey', 'aipm', 'hcnsec', 'aikeysapi', 'rumeng', 'tabi', 'seekai', 'custom', 'a6api', 'media', 'gazai', 'plugins', 'health', 'models', 'api-gateway', 'routes', 'settings'];
 const EXTRA_NAV = [
   { key: 'whoami', icon: '🔍', label: 'Whoami' },
   { key: 'memory', icon: '🕯', label: 'Чтим память' },
@@ -45396,7 +46272,8 @@ function autoRefreshTick() {
       case 'seekai':        loadSkSessionsLight(); break;
       case 'truesota':      loadTsSessionsLight(); break;
       case 'kktoken':       loadKkSessionsLight(); break;
-      case 'talos':       loadTqSessionsLight(); break;
+      case 'malibu':       loadMbSessionsLight(); break;
+      case 'talos':       loadTqSessionsLight(); loadTqModels(); break;
       case 'uncensoredlabs':       loadUcSessionsLight(); break;
       case 'xingchi':       loadXcSessionsLight(); break;
       case 'freegg':       loadFgSessionsLight(); break;
@@ -45497,6 +46374,7 @@ const NAV_COUNT_JOBS = [
   { tab: 'seekai',      fn: () => loadSkSessionsLight() },
   { tab: 'truesota',    fn: () => loadTsSessionsLight() },
   { tab: 'kktoken',     fn: () => loadKkSessionsLight() },
+  { tab: 'malibu',     fn: () => loadMbSessionsLight() },
   { tab: 'talos',     fn: () => loadTqSessionsLight() },
   { tab: 'uncensoredlabs',     fn: () => loadUcSessionsLight() },
   { tab: 'xingchi',     fn: () => loadXcSessionsLight() },
@@ -45668,7 +46546,7 @@ function navCountDrop(tab) { _navQ = _navQ.filter(j => j.tab !== tab); }
 // Нет ключей — не судим: это не «не отдаёт каталог», а «нечем спросить».
 const CATALOG_EP = {
   agentrouter: 'ar', gorouter: 'go', justwoker: 'jw', seekai: 'sk', truesota: 'ts',
-  kktoken: 'kk', talos: 'tq', uncensoredlabs: 'uc', xingchi: 'xc', freegg: 'fg', apinex: 'ax', kvotum: 'kv', threerouter: 'tr', premier: 'pm', vani: 'vn', dacall: 'dc', cleanapis: 'cp', artbloom: 'ab', fxqidian: 'fx', lsapi: 'ls', budsin: 'bd', nova: 'nv', odyssey: 'od', bai: 'bai', getunikey: 'uk', aipm: 'ap',
+  kktoken: 'kk', malibu: 'mb', talos: 'tq', uncensoredlabs: 'uc', xingchi: 'xc', freegg: 'fg', apinex: 'ax', kvotum: 'kv', threerouter: 'tr', premier: 'pm', vani: 'vn', dacall: 'dc', cleanapis: 'cp', artbloom: 'ab', fxqidian: 'fx', lsapi: 'ls', budsin: 'bd', nova: 'nv', odyssey: 'od', bai: 'bai', getunikey: 'uk', aipm: 'ap',
   hcnsec: 'hn', aikeysapi: 'ak', rumeng: 'rm', tabi: 'tb', xpeach: 'xp',
 };
 const CATALOG_BAD = new Map();   // tab -> причина (уезжает в тултип)
@@ -51641,7 +52519,7 @@ setTimeout(() => { ladProbeRole(); }, 2500);
 <!-- Вкладка «Модели» — весь её код (window.MODELS) снаружи. Подключаем последним, после
      всех инлайновых блоков: скрипт рассчитывает, что showTab и DOM панели уже есть. -->
 <script src="/vendor/models-tab.js"></script>
-<script src="/vendor/model-publication.js?v=3"></script>
+<script src="/vendor/model-publication.js?v=6"></script>
 <script src="/vendor/xingchi-model-test.js"></script>
 <script src="/vendor/api-gateway-tab.js"></script>
 <script src="/vendor/a6api-tab.js"></script>

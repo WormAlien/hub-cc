@@ -44,8 +44,9 @@ const leagueInstance = require('./lib/league-instance');
 // наш снимок каталога. Разбор цепочки — в самом модуле.
 const routesCatalogLib = require('./lib/routes-catalog');
 const { createProductionApiGateway } = require('./lib/api-gateway-integration');
-const { readManifest: readApiGatewayManifest } = require('./lib/api-gateway');
+const { readManifest: readApiGatewayManifest, readPublishedManifest: readPublishedApiGatewayManifest } = require('./lib/api-gateway');
 const { createPremierModelCatalog, createPremierModelsHandler } = require('./lib/premier-model-catalog');
+const { createPickerCatalogRegistry } = require('./lib/picker-catalog-registry');
 
 // ---- Load routing/.env (gitignored real keys) ------------------------------
 // Tiny inline parser — no dotenv dep required.
@@ -153,7 +154,7 @@ const { createGateway: createA6Gateway, PORT: A6_KEEPALIVE_PORT, CONVERTER_PORT:
 const A6_KEEPALIVE_URL = `http://127.0.0.1:${A6_KEEPALIVE_PORT}`;
 const a6Gateway = createA6Gateway();
 const a6Routes = require('./lib/a6api-routes');
-a6Routes.setGateway(a6Gateway);
+a6Routes.setGateway(a6Gateway, observeA6PickerState);
 
 const BACKENDS = {
     a6api: {
@@ -241,6 +242,18 @@ const BACKENDS = {
         // Активация через handleKkActivate (пишет ANTHROPIC_AUTH_TOKEN='dummy'),
         // ключ живёт в kktoken-active-key.txt и инжектится прокси на каждый запрос.
         // 🪤 Через keepalive обязательно: у kktoken каждый четвёртый ответ — пустой 403,
+        // ретраи моста это гасят, прямой baseUrl отдал бы отказ Claude Code в лицо.
+    },
+    malibu: {
+        label: 'Malibu',
+        base_url: 'http://localhost:20195',
+        api_key: 'dummy',           // real key keepalive reads from malibu-active-key.txt
+        model: null,
+        clear_helper: true,
+        // SSE keepalive-прокси (keepalive-proxy.js :20195) → malibu.tech (БЕЗ /v1).
+        // Активация через handleMbActivate (пишет ANTHROPIC_AUTH_TOKEN='dummy'),
+        // ключ живёт в malibu-active-key.txt и инжектится прокси на каждый запрос.
+        // 🪤 Через keepalive обязательно: у malibu каждый четвёртый ответ — пустой 403,
         // ретраи моста это гасят, прямой baseUrl отдал бы отказ Claude Code в лицо.
     },
     talos: {
@@ -716,6 +729,7 @@ const CC_MODEL_PREFIX = {
     seekai: 'seekai',
     truesota: 'truesota',
     kktoken: 'kktoken',
+    malibu: 'malibu',
     talos: 'talos',
     uncensoredlabs: 'uncensoredlabs',
     xingchi: 'xingchi',
@@ -1013,7 +1027,7 @@ const BACKENDS_REGISTRY_FILE = path.join(os.homedir(), '.claude', 'backends.json
 const BACKEND_ALIASES = {
     a6: 'a6api',
     ar: 'agentrouter', go: 'gorouter', tb: 'tabi', xp: 'xpeach', jw: 'justwoker',
-    sk: 'seekai', ts: 'truesota', kk: 'kktoken', tq: 'talos', uc: 'uncensoredlabs', xc: 'xingchi', fg: 'freegg', ax: 'apinex', kv: 'kvotum', tr: 'threerouter', pm: 'premier', vn: 'vani', dc: 'dacall', cp: 'cleanapis', ab: 'artbloom', fx: 'fxqidian', ls: 'lsapi', bd: 'budsin', nv: 'nova', od: 'odyssey', bai: 'bai', uk: 'getunikey', hn: 'hcnsec', ap: 'aipm',
+    sk: 'seekai', ts: 'truesota', kk: 'kktoken', mb: 'malibu', tq: 'talos', uc: 'uncensoredlabs', xc: 'xingchi', fg: 'freegg', ax: 'apinex', kv: 'kvotum', tr: 'threerouter', pm: 'premier', vn: 'vani', dc: 'dacall', cp: 'cleanapis', ab: 'artbloom', fx: 'fxqidian', ls: 'lsapi', bd: 'budsin', nv: 'nova', od: 'odyssey', bai: 'bai', uk: 'getunikey', hn: 'hcnsec', ap: 'aipm',
     ak: 'aikeysapi',
     gm: 'gemini',
     rm: 'rumeng',
@@ -1192,7 +1206,7 @@ const ROUTE_TIERS = ['default', 'opus', 'sonnet', 'haiku', 'gpt'];
 // (CC_MODEL_PREFIX.gorouter='gorouter'), а эндпоинт — `/go/models`. Держим обе карты.
 const ROUTE_EP = {
     a6api: 'a6api',
-    agentrouter: 'ar', gorouter: 'go', kktoken: 'kk', talos: 'tq', uncensoredlabs: 'uc', xingchi: 'xc', freegg: 'fg', apinex: 'ax', kvotum: 'kv', threerouter: 'tr', premier: 'pm', vani: 'vn', dacall: 'dc', cleanapis: 'cp', artbloom: 'ab', fxqidian: 'fx', lsapi: 'ls', budsin: 'bd', nova: 'nv', odyssey: 'od', bai: 'bai', getunikey: 'uk', aipm: 'ap', hcnsec: 'hn',
+    agentrouter: 'ar', gorouter: 'go', kktoken: 'kk', malibu: 'mb', talos: 'tq', uncensoredlabs: 'uc', xingchi: 'xc', freegg: 'fg', apinex: 'ax', kvotum: 'kv', threerouter: 'tr', premier: 'pm', vani: 'vn', dacall: 'dc', cleanapis: 'cp', artbloom: 'ab', fxqidian: 'fx', lsapi: 'ls', budsin: 'bd', nova: 'nv', odyssey: 'od', bai: 'bai', getunikey: 'uk', aipm: 'ap', hcnsec: 'hn',
     aikeysapi: 'ak',
     rumeng: 'rm',
     tabi: 'tb', xpeach: 'xp', justwoker: 'jw', seekai: 'sk', truesota: 'ts',
@@ -1661,6 +1675,7 @@ function routesCatalogJson(pathname, timeoutMs = 4000) {
             port: LISTEN_PORT,
             path: pathname,
             timeout: timeoutMs,
+            headers: { 'x-hub-catalog-discovery': '1' }, // never turn a candidate read into a publication event
         }, response => {
             const chunks = [];
             let size = 0;
@@ -2013,7 +2028,7 @@ a6Gateway.setHub({
     readMap: a6ReadMap,
     writeMap: a6WriteMap,
     isActive: () => currentTarget() === 'a6api',
-    publish: () => writeBackendsRegistry(),
+    publish: () => { pickerCatalogs.forget('a6api'); return writeBackendsRegistry(); },
     ensure: () => a6Gateway.spawn(),
     activate: a6CommitActivation,
     syncModel: a6SyncMainModel,
@@ -2332,6 +2347,7 @@ const keepaliveJw = makeKeepaliveHandlers(Number(process.env.JW_KEEPALIVE_PORT |
 const keepaliveSk = makeKeepaliveHandlers(Number(process.env.SK_KEEPALIVE_PORT || 20159));
 const keepaliveTs = makeKeepaliveHandlers(Number(process.env.TS_KEEPALIVE_PORT || 20160));
 const keepaliveKk = makeKeepaliveHandlers(Number(process.env.KK_KEEPALIVE_PORT || 20161));
+const keepaliveMb = makeKeepaliveHandlers(Number(process.env.MB_KEEPALIVE_PORT || 20195));
 const keepaliveTq = makeKeepaliveHandlers(Number(process.env.TQ_KEEPALIVE_PORT || 20188));
 const keepaliveUc = makeKeepaliveHandlers(Number(process.env.UC_KEEPALIVE_PORT || 20193));
 const keepaliveXc = makeKeepaliveHandlers(Number(process.env.XC_KEEPALIVE_PORT || 20186));
@@ -4372,6 +4388,7 @@ async function fetchFmModelsFrom(host, apiKey, source) {
                 supported_endpoint_types: m.supported_endpoint_types || [],
                 source,
             })),
+            catalog: data, // internal only; never publish a merged response or its cache
             note: null,
         };
     } catch (e) {
@@ -4398,6 +4415,8 @@ async function handleFreemodelModels(req, res) {
             fetchFmModelsFrom('cc.freemodel.dev', apiKey, 'claude'),
             fetchFmModelsFrom('api.freemodel.dev', apiKey, 'openai'),
         ]);
+        if (cc.catalog) observePickerTab(req, 'freemodel', cc.catalog);
+        if (oa.catalog) observePickerTab(req, 'fm_openai', oa.catalog);
         const models = [...cc.models, ...oa.models];
         const notes = [cc.note, oa.note].filter(Boolean).join('; ');
 
@@ -4921,6 +4940,7 @@ async function handleOtModels(req, res) {
         const models = (data.data || []).map(m => ({ id: m.id, owned_by: m.owned_by }));
         OT_MODELS_CACHE.data = models;
         OT_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'ourtoken', data);
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (OT_MODELS_CACHE.data) {
@@ -5432,6 +5452,7 @@ async function handleHealth(res) {
         { name: 'Keepalive SeekAi',   port: Number(process.env.SK_KEEPALIVE_PORT || 20159), path: '/__keepalive/api/status', keepalive: true },
         { name: 'Keepalive TrueSOTA', port: Number(process.env.TS_KEEPALIVE_PORT || 20160), path: '/__keepalive/api/status', keepalive: true },
         { name: 'Keepalive KKtoken',  port: Number(process.env.KK_KEEPALIVE_PORT || 20161), path: '/__keepalive/api/status', keepalive: true },
+        { name: 'Keepalive Malibu',  port: Number(process.env.MB_KEEPALIVE_PORT || 20195), path: '/__keepalive/api/status', keepalive: true },
         { name: 'Keepalive TalosAPI',  port: Number(process.env.TQ_KEEPALIVE_PORT || 20188), path: '/__keepalive/api/status', keepalive: true },
         { name: 'Keepalive UncensoredLabs',  port: Number(process.env.UC_KEEPALIVE_PORT || 20193), path: '/__keepalive/api/status', keepalive: true },
         { name: 'Keepalive Xingchi',  port: Number(process.env.XC_KEEPALIVE_PORT || 20186), path: '/__keepalive/api/status', keepalive: true },
@@ -6599,6 +6620,7 @@ async function handleCunModels(req, res) {
         CUN_MODELS_CACHE.data = models;
         CUN_MODELS_CACHE.ts = Date.now();
         jsonRes(res, 200, { ok: true, models, cached: false });
+        observePickerTab(req, 'cun', data);
     } catch (e) {
         if (CUN_MODELS_CACHE.data) {
             jsonRes(res, 200, { ok: true, models: CUN_MODELS_CACHE.data, cached: true, note: e.message });
@@ -7488,7 +7510,7 @@ function ghSessionLib() {
 // Нужны, чтобы не харвестить профиль с открытым браузером: Chromium его не отдаст, а на
 // закрытии ещё и перезапишет банку кук.
 function ghLkPidsByTag() {
-    return { github: ghLkPids, ar: arLkPids, go: goLkPids, tb: tbLkPids, xp: xpLkPids, jw: jwLkPids, sk: skLkPids, ts: tsLkPids, kk: kkLkPids, tq: tqLkPids, fg: fgLkPids, kv: kvLkPids, pm: pmLkPids, cp: cpLkPids, ab: abLkPids, fx: fxLkPids, bd: bdLkPids, nv: nvLkPids };
+    return { github: ghLkPids, ar: arLkPids, go: goLkPids, tb: tbLkPids, xp: xpLkPids, jw: jwLkPids, sk: skLkPids, ts: tsLkPids, kk: kkLkPids, mb: mbLkPids, tq: tqLkPids, fg: fgLkPids, kv: kvLkPids, pm: pmLkPids, cp: cpLkPids, ab: abLkPids, fx: fxLkPids, bd: bdLkPids, nv: nvLkPids };
 }
 
 function ghAnyPidAlive(pid) {
@@ -7600,12 +7622,12 @@ function ghSessionUsage(host) {
 // записи ghId не имеют. Разница принципиальна для UI: запись есть → регистрировать
 // нечего, надо активировать существующую; записи нет, а профиль на диске лежит →
 // вероятно занято, но владелец может знать лучше (регистрация тогда могла не пройти).
-const GH_POOL_LOADERS = { ar: () => arLoad(), go: () => goLoad(), tb: () => tbLoad(), xp: () => xpLoad(), jw: () => jwLoad(), sk: () => skLoad(), ts: () => tsLoad(), kk: () => kkLoad(), tq: () => tqLoad(), fg: () => fgLoad(), kv: () => kvLoad(), pm: () => pmLoad(), cp: () => cpLoad(), ab: () => abLoad(), fx: () => fxLoad(), bd: () => bdLoad(), nv: () => nvLoad(), ap: () => apLoad() };
+const GH_POOL_LOADERS = { ar: () => arLoad(), go: () => goLoad(), tb: () => tbLoad(), xp: () => xpLoad(), jw: () => jwLoad(), sk: () => skLoad(), ts: () => tsLoad(), kk: () => kkLoad(), mb: () => mbLoad(), tq: () => tqLoad(), fg: () => fgLoad(), kv: () => kvLoad(), pm: () => pmLoad(), cp: () => cpLoad(), ab: () => abLoad(), fx: () => fxLoad(), bd: () => bdLoad(), nv: () => nvLoad(), ap: () => apLoad() };
 // Файлы пулов нужны отдельно от загрузчиков: по их mtime инвалидируется кеш usage-карты,
 // и в них же дописывает ghId сверка привязок. Порядок ключей = порядок плашек на карточке.
-const GH_POOL_FILES = { ar: () => AR_SESSIONS_FILE, go: () => GO_SESSIONS_FILE, tb: () => TB_SESSIONS_FILE, xp: () => XP_SESSIONS_FILE, jw: () => JW_SESSIONS_FILE, sk: () => SK_SESSIONS_FILE, ts: () => TS_SESSIONS_FILE, kk: () => KK_SESSIONS_FILE, tq: () => TQ_SESSIONS_FILE, fg: () => FG_SESSIONS_FILE, kv: () => KV_SESSIONS_FILE, pm: () => PM_SESSIONS_FILE, cp: () => CP_SESSIONS_FILE, ab: () => AB_SESSIONS_FILE, fx: () => FX_SESSIONS_FILE, bd: () => BD_SESSIONS_FILE, nv: () => NV_SESSIONS_FILE, ap: () => AP_SESSIONS_FILE };
-const GH_POOL_SAVERS = { ar: arr => arSave(arr), go: arr => goSave(arr), tb: arr => tbSave(arr), xp: arr => xpSave(arr), jw: arr => jwSave(arr), sk: arr => skSave(arr), ts: arr => tsSave(arr), kk: arr => kkSave(arr), tq: arr => tqSave(arr), fg: arr => fgSave(arr), kv: arr => kvSave(arr), pm: arr => pmSave(arr), cp: arr => cpSave(arr), ab: arr => abSave(arr), fx: arr => fxSave(arr), bd: arr => bdSave(arr), nv: arr => nvSave(arr), ap: arr => apSave(arr) };
-const GH_POOL_LABELS = { ar: 'AgentRouter', go: 'GoRouter', tb: 'Tabi Token', xp: 'XPeach', jw: 'JustWoker', sk: 'SeekAi', ts: 'TrueSOTA', kk: 'KKtoken', tq: 'TalosAPI', fg: 'FreeGG', kv: 'KVOTUM', pm: 'Premier', cp: 'Clean APIs', ab: 'Artbloom', fx: 'Fxqidian', bd: 'BudsAI', nv: 'Nova', ap: 'AIPM' };
+const GH_POOL_FILES = { ar: () => AR_SESSIONS_FILE, go: () => GO_SESSIONS_FILE, tb: () => TB_SESSIONS_FILE, xp: () => XP_SESSIONS_FILE, jw: () => JW_SESSIONS_FILE, sk: () => SK_SESSIONS_FILE, ts: () => TS_SESSIONS_FILE, kk: () => KK_SESSIONS_FILE, mb: () => MB_SESSIONS_FILE, tq: () => TQ_SESSIONS_FILE, fg: () => FG_SESSIONS_FILE, kv: () => KV_SESSIONS_FILE, pm: () => PM_SESSIONS_FILE, cp: () => CP_SESSIONS_FILE, ab: () => AB_SESSIONS_FILE, fx: () => FX_SESSIONS_FILE, bd: () => BD_SESSIONS_FILE, nv: () => NV_SESSIONS_FILE, ap: () => AP_SESSIONS_FILE };
+const GH_POOL_SAVERS = { ar: arr => arSave(arr), go: arr => goSave(arr), tb: arr => tbSave(arr), xp: arr => xpSave(arr), jw: arr => jwSave(arr), sk: arr => skSave(arr), ts: arr => tsSave(arr), kk: arr => kkSave(arr), mb: arr => mbSave(arr), tq: arr => tqSave(arr), fg: arr => fgSave(arr), kv: arr => kvSave(arr), pm: arr => pmSave(arr), cp: arr => cpSave(arr), ab: arr => abSave(arr), fx: arr => fxSave(arr), bd: arr => bdSave(arr), nv: arr => nvSave(arr), ap: arr => apSave(arr) };
+const GH_POOL_LABELS = { ar: 'AgentRouter', go: 'GoRouter', tb: 'Tabi Token', xp: 'XPeach', jw: 'JustWoker', sk: 'SeekAi', ts: 'TrueSOTA', kk: 'KKtoken', mb: 'Malibu', tq: 'TalosAPI', fg: 'FreeGG', kv: 'KVOTUM', pm: 'Premier', cp: 'Clean APIs', ab: 'Artbloom', fx: 'Fxqidian', bd: 'BudsAI', nv: 'Nova', ap: 'AIPM' };
 // Правило сверки вынесено в предикат, потому что им пользуются двое: модалка заселения
 // (одна находка по одному хосту) и плашки на вкладке GitHub (все находки по всем хостам).
 // Разъедься они — вкладка показывала бы «свободен» там, где заселение отвечает 409.
@@ -8069,6 +8091,9 @@ function handleGoAddGithub(req, res) {
 function handleKkAddGithub(req, res) {
     return newapiAddGithub(req, res, { tag: 'kktoken', host: 'kktoken.cc', prefix: 'kk_', load: kkLoad, save: kkSave, sessionsDir: KK_SESSIONS_DIR });
 }
+function handleMbAddGithub(req, res) {
+    return newapiAddGithub(req, res, { tag: 'malibu', host: 'malibu.tech', prefix: 'mb_', load: mbLoad, save: mbSave, sessionsDir: MB_SESSIONS_DIR });
+}
 function handleTqAddGithub(req, res) {
     return newapiAddGithub(req, res, { tag: 'talos', host: 'talosapi.com', prefix: 'tq_', load: tqLoad, save: tqSave, sessionsDir: TQ_SESSIONS_DIR });
 }
@@ -8332,6 +8357,7 @@ geminiRoutes.setHub({
         activate: handleGeminiActivate,
         setModel: handleGeminiSetModel,
         modelMap: handleGeminiModelMap,
+        observeModels: (req, data) => observePickerTab(req, 'gemini', data),
         readModelMap: geminiReadModelMap,
         activeModel: geminiActiveModel,
     },
@@ -9020,6 +9046,7 @@ async function handleSvrtrModels(req, res) {
         const models = list.map(m => ({ id: m.id, owned_by: m.owned_by }));
         SR_MODELS_CACHE.data = models;
         SR_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'svrtr', data, { rows: list });
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (SR_MODELS_CACHE.data) {
@@ -9134,6 +9161,7 @@ async function handleHelpcoderModels(req, res) {
         const models = list.map(m => ({ id: m.id, owned_by: m.owned_by }));
         HC_MODELS_CACHE.data = models;
         HC_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'helpcoder', r.json, { rows: list });
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (HC_MODELS_CACHE.data) {
@@ -9305,6 +9333,7 @@ async function handleConduitModels(req, res) {
         }));
         CDT_MODELS_CACHE.data = models;
         CDT_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'conduit', data);
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (CDT_MODELS_CACHE.data) {
@@ -9356,7 +9385,9 @@ function isRealKey(k) {
     const s = String(k || '').trim();
     // sk- покрывает и новый формат Premier sk-premier-… (31.10): у владельца в кабинете
     // только такие; prm_ - формат аккаунтов, регистрируемых после 22.10.
-    return /^sk-/.test(s) || /^vani_[A-Za-z0-9]{40,}$/.test(s) || /^prm_[A-Za-z0-9_-]{40,}$/.test(s) || /^ul_[0-9a-f]{64}$/.test(s);
+    // mp_ — Malibu (11.12.2026): своя панель выдаёт `mp_` + base64url, общего `sk-` там
+    // нет. Паттерн узкий, ни один New-API шлюз его не выдаёт — соседние ветки не задеты.
+    return /^sk-/.test(s) || /^vani_[A-Za-z0-9]{40,}$/.test(s) || /^prm_[A-Za-z0-9_-]{40,}$/.test(s) || /^ul_[0-9a-f]{64}$/.test(s) || /^mp_[A-Za-z0-9_-]{20,}$/.test(s);
 }
 function makeNoKeyStub() {
     return 'no-key-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -9671,6 +9702,12 @@ const NEWAPI_PROFILE_DIRS = {
     'true-sota.com':   path.join(__dirname, '..', 'truesota', 'profiles'),
     // KKtoken: панель и API на одном `kktoken.cc`, поддомена нет.
     'kktoken.cc':      path.join(__dirname, '..', 'kktoken', 'profiles'),
+    'malibu.tech':      path.join(__dirname, '..', 'malibu', 'profiles'),
+    // Malibu: как у Xingchi, кабинет и инференс на разных хостах (`malibu.tech` —
+    // панель/рефка/ключ, `api.malibu.tech` — шлюз `/v1` и GitHub-обмен). Карта ведёт
+    // оба в один каталог: `syncProfile` кнопки 🌐 зовёт хост ПАНЕЛИ, а `HOST_AUTH`
+    // заводит `%HOST%` из конфига — тоже `malibu.tech`.
+    'api.malibu.tech':  path.join(__dirname, '..', 'malibu', 'profiles'),
     'talosapi.com':      path.join(__dirname, '..', 'talos', 'profiles'),
     'uncensoredlabs.dev':      path.join(__dirname, '..', 'uncensoredlabs', 'profiles'),
     // Xingchi (2026-11-21). 🪤 У этой площадки панель и API — РАЗНЫЕ хосты:
@@ -9843,7 +9880,7 @@ function newapiLkBusy(profileLabel) {
     if (!label) return false;
     // Живость pid'а — один общий предикат, а не `<prefix>PidAlive`: у части пулов своей
     // функции нет (aipm зовёт kkPidAlive), и разнобой имён здесь уже стоил детекта.
-    const pools = [arLkPids, goLkPids, tbLkPids, jwLkPids, kkLkPids, tqLkPids, ucLkPids, xcLkPids, fgLkPids, axLkPids, kvLkPids, trLkPids, pmLkPids, vnLkPids, dcLkPids, cpLkPids, abLkPids, fxLkPids, lsLkPids, bdLkPids, nvLkPids, odLkPids, baiLkPids, ukLkPids, apLkPids, hnLkPids, akLkPids, rmLkPids, skLkPids, tsLkPids, xpLkPids];
+    const pools = [arLkPids, goLkPids, tbLkPids, jwLkPids, kkLkPids, mbLkPids, tqLkPids, ucLkPids, xcLkPids, fgLkPids, axLkPids, kvLkPids, trLkPids, pmLkPids, vnLkPids, dcLkPids, cpLkPids, abLkPids, fxLkPids, lsLkPids, bdLkPids, nvLkPids, odLkPids, baiLkPids, ukLkPids, apLkPids, hnLkPids, akLkPids, rmLkPids, skLkPids, tsLkPids, xpLkPids];
     for (const pids of pools) {
         if (!pids || typeof pids.get !== 'function') continue;
         const pid = pids.get(label);
@@ -13816,6 +13853,9 @@ function handleGoMapProfiles(req, res) {
 function handleKkMapProfiles(req, res) {
     return newapiMapProfiles(req, res, { tag: 'kktoken', host: 'kktoken.cc', load: kkLoad, save: kkSave });
 }
+function handleMbMapProfiles(req, res) {
+    return newapiMapProfiles(req, res, { tag: 'malibu', host: 'malibu.tech', load: mbLoad, save: mbSave });
+}
 function handleTqMapProfiles(req, res) {
     return newapiMapProfiles(req, res, { tag: 'talos', host: 'talosapi.com', load: tqLoad, save: tqSave });
 }
@@ -13925,6 +13965,9 @@ function handleGoSetGithub(req, res) {
 }
 function handleKkSetGithub(req, res) {
     return newapiSetGithub(req, res, { tag: 'kktoken', load: kkLoad, save: kkSave });
+}
+function handleMbSetGithub(req, res) {
+    return newapiSetGithub(req, res, { tag: 'malibu', load: mbLoad, save: mbSave });
 }
 function handleTqSetGithub(req, res) {
     return newapiSetGithub(req, res, { tag: 'talos', load: tqLoad, save: tqSave });
@@ -16712,6 +16755,7 @@ async function handleGoModels(req, res) {
         }));
         GO_MODELS_CACHE.data = models;
         GO_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'gorouter', data);
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (GO_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: GO_MODELS_CACHE.data, cached: true, note: e.message });
@@ -16817,6 +16861,51 @@ const KK_GRANT_STEP = 5;
 const KK_DEFAULT_GRANT = 5;
 const KK_MODELS_CACHE = { data: null, ts: 0, TTL: 300_000 };
 
+const MB_SESSIONS_FILE = path.join(__dirname, 'malibu-sessions.json');
+const MB_ACTIVE_KEY_FILE = path.join(os.homedir(), '.claude', 'malibu-active-key.txt');
+const MB_ACTIVE_MODEL_FILE = path.join(os.homedir(), '.claude', 'malibu-active-model.txt');
+// 🔴 Malibu — НЕ New API. Своя панель, и она живёт на ДВУХ хостах (разведка 11.12.2026
+// ключом владельца `mp_…` + бандлом консоли):
+//   • инференс — `api.malibu.tech/v1/*`: `/chat/completions`, `/messages`, `/responses`,
+//     `/models`. Anthropic-нативно, конвертер не нужен → `anthropic: true`;
+//   • управление и каталог с `available` — `malibu.tech/api/mp/v1/*`: `/models`,
+//     `/balance`, `/usage`, `/keys`, `/affiliate/*`. На `api.` эти ручки дают 404,
+//     а `/v1/*` на `malibu.tech` — 404 Vercel;
+//   • ключ `mp_…`, не `sk-…` (общий `isRealKey()` пришлось расширить);
+//   • вход — GitHub OAuth → `api.malibu.tech/auth/github/start` → возврат на
+//     `malibu.tech/console/auth/callback.html`, ключ минтят тот же, что уже на устройстве.
+// Поэтому ДВЕ базы, а не одна: мешать инференс с панелью нельзя.
+const MB_BASE_URL = 'https://api.malibu.tech/v1';
+const MB_PANEL_URL = 'https://malibu.tech/api/mp/v1';
+// keepalive :20195 держит SSE к инференсу. У Malibu нет замера «каждый четвёртый 403»
+// (это факт ЭТАЛОНА kktoken от 31.08) — ретрай 403 остаётся страховкой кромки.
+// UPSTREAM БЕЗ /v1 — keepalive сам добавляет /v1/messages к корню (см. keepalive-proxy.js:427).
+const MB_UPSTREAM = 'https://api.malibu.tech';
+const MB_KEEPALIVE_PORT = 20195;
+const MB_KEEPALIVE_URL = `http://localhost:${MB_KEEPALIVE_PORT}`;
+const MB_MODELMAP_FILE = path.join(__dirname, 'malibu-modelmap.json');
+// Баланс у Malibu читается ключом из `GET /api/mp/v1/balance` (замер 11.12.2026:
+// `available/credit_balance/usdc_available`, USD; аккаунт директ-депозитов Base/Tron).
+// `guessGrant` тут НЕ используется вовсе (см. mbBalance) — эти константы оставлены
+// только потому, что их читает общий reset/render-путь дашборда, и удаление сломало бы
+// соседние ветки. Значение честное: гранта при регистрации у площадки нет.
+const MB_GRANT_STEP = 5;
+const MB_DEFAULT_GRANT = 5;
+const MB_MODELS_CACHE = { data: null, ts: 0, TTL: 300_000 };
+// 🔴 Бесплатная квота Malibu — РОВНО две модели, и это нельзя вывести из каталога.
+// Замер 12.12.2026 ключом владельца, все 25 моделей каталога поимённо
+// (`tools/probe-malibu-free-tier.js`, evidence `malibu-free-tier.json`):
+//   • 200 на бесплатном аккаунте — только эти две (Apple Silicon / MLX пул);
+//   • 403 `routed_model_billing_unsupported` — остальные 15 (нужен депозит);
+//   • 404 `model_not_found` — 8 «мёртвых» алиасов из каталога (провайдера нет).
+// Признак `available:true` в каталоге НЕ означает «бесплатная»: он врёт даже про слоты
+// (GLM показывал `slots 5/8` и одновременно `429 at capacity`). Поэтому список — константа
+// по замеру, а не эвристика; при первом же расхождении перепроверять зондом.
+const MB_FREE_MODELS = new Set([
+    'glm-5.3-flash-uncensored',
+    'llama-3.2-3b-instruct',
+]);
+
 const TQ_SESSIONS_FILE = path.join(__dirname, 'talos-sessions.json');
 const TQ_ACTIVE_KEY_FILE = path.join(os.homedir(), '.claude', 'talos-active-key.txt');
 const TQ_ACTIVE_MODEL_FILE = path.join(os.homedir(), '.claude', 'talos-active-model.txt');
@@ -16839,7 +16928,7 @@ const TQ_MODELMAP_FILE = path.join(__dirname, 'talos-modelmap.json');
 // авторотация предпочтёт пустой аккаунт живому.
 const TQ_GRANT_STEP = 5;
 const TQ_DEFAULT_GRANT = 5;
-const TQ_MODELS_CACHE = { data: null, ts: 0, TTL: 300_000 };
+
 
 const UC_SESSIONS_FILE = path.join(__dirname, 'uncensoredlabs-sessions.json');
 const UC_ACTIVE_KEY_FILE = path.join(os.homedir(), '.claude', 'uncensoredlabs-active-key.txt');
@@ -17129,25 +17218,82 @@ const PM_UPSTREAM = 'https://eide.pro';
 const PM_KEEPALIVE_PORT = Number(process.env.PM_KEEPALIVE_PORT || 20189);
 const PM_KEEPALIVE_URL = `http://localhost:${PM_KEEPALIVE_PORT}`;
 const PM_MODELMAP_FILE = path.join(__dirname, 'premier-modelmap.json');
-const PM_MODEL_CATALOG = createPremierModelCatalog({
-    getKeys: () => [pmReadActiveKey(), ...pmLoad().filter(row => row?.status !== 'dead').map(row => row?.api_key)]
-        .filter(isRealKey).map(key => key.trim()),
-    getPublishedModels: () => {
-        try {
-            const manifest = readApiGatewayManifest(apiGatewayProduction.paths);
-            return manifest.enabled ? Object.keys(manifest.models).filter(id => id.startsWith('premier/')).map(id => id.slice('premier/'.length)) : [];
-        } catch { return []; }
-    },
-    fetchModels: (key, signal) => fetch(`${PM_BASE_URL}/models`, {
-        signal, headers: { ...PM_CC_HEADERS, Authorization: `Bearer ${key}` },
-    }),
-    onChange: refreshPmPickerAvailability,
-});
+function publishedCatalogIds(provider) {
+    try {
+        const manifest = readApiGatewayManifest(apiGatewayProduction.paths);
+        const prefix = provider + '/';
+        return manifest.enabled ? Object.keys(manifest.models).filter(id => id.startsWith(prefix)).map(id => id.slice(prefix.length)) : [];
+    } catch { return []; }
+}
+function pickerCatalog(provider, activeKey, loadPool, baseUrl, headers) {
+    return createPremierModelCatalog({
+        getKeys: () => [activeKey(), ...loadPool().filter(row => row?.status !== 'dead').map(row => row?.api_key)].filter(isRealKey).map(k => k.trim()),
+        getPublishedModels: () => publishedCatalogIds(provider),
+        discoverAllKeys: provider === 'premier', // existing scope; a policy toggle never expands Talos key discovery
+        fetchModels: (key, signal) => fetch(`${baseUrl}/models`, { signal, headers: { ...headers(), Authorization: `Bearer ${key}` } }),
+        onChange: () => refreshHubPickerVisibility(provider),
+    });
+}
+const PM_MODEL_CATALOG = pickerCatalog('premier', pmReadActiveKey, pmLoad, PM_BASE_URL, () => PM_CC_HEADERS);
+const TQ_MODEL_CATALOG = pickerCatalog('talos', tqReadActiveKey, tqLoad, TQ_BASE_URL, () => TQ_CC_HEADERS);
 const handlePmModels = createPremierModelsHandler({ catalog: PM_MODEL_CATALOG, canRefresh: a6Routes.canWrite, json: jsonRes });
+const handleTqModels = createPremierModelsHandler({ catalog: TQ_MODEL_CATALOG, canRefresh: a6Routes.canWrite, json: jsonRes });
 
-function refreshPmPickerAvailability() {
-    try { apiGatewayProduction.refreshClaudeAvailability(); }
-    catch (error) { logLine('Premier picker: не удалось обновить отметки (' + (error.code || 'write_failed') + ')'); }
+function agentRouterCatalogScope() {
+    // Only file identity, never the credential. A re-selection during a slow
+    // local catalog read must invalidate the old reply without opening key files.
+    try {
+        const s = fs.statSync(AR_ACTIVE_KEY_FILE, { bigint: true });
+        return s.isFile() && s.size > 0n ? `${s.ino}:${s.ctimeNs}:${s.mtimeNs}` : null;
+    } catch { return null; }
+}
+
+const pickerCatalogs = createPickerCatalogRegistry({
+    providers: [...Object.keys(ROUTE_EP).filter(p => !['premier', 'talos', 'agentrouter'].includes(p)),
+        'ourtoken', 'cun', 'svrtr', 'helpcoder', 'conduit', 'vyce_openai', 'freemodel', 'fm_openai', 'gemini'],
+    agentRouterPort: AR_PROXY_PORT, agentRouterScope: () => agentRouterCatalogScope(), onChange: refreshHubPickerVisibility,
+});
+const scheduledPickerCatalogs = new Map([['premier', PM_MODEL_CATALOG], ['talos', TQ_MODEL_CATALOG],
+    ['agentrouter', { refresh: pickerCatalogs.refreshAgentRouter }]]);
+
+function observePickerTab(req, provider, body, options) {
+    if (!req.headers['x-hub-catalog-discovery'] && a6Routes.canWrite(req)) pickerCatalogs.observe(provider, body, options);
+}
+
+function observeA6PickerState(state, selection) {
+    // state.models is already text/permission filtered. Never use a preview of
+    // another token, panel pricing, seller listings or an unusable selection.
+    if (!selection || !state.connected || !state.prepared || state.keyStatus !== 'a6api_key_ready'
+        || state.selectedTokenId !== selection.tokenId) return pickerCatalogs.forget('a6api');
+    const expires = state.tokens.find(t => t.id === selection.tokenId)?.expires;
+    const isCurrent = () => {
+        if (expires > 0 && expires * 1000 <= Date.now()) return false;
+        try { const s = a6Gateway.readSelection(); return s?.tokenId === selection.tokenId && s.keyHash === selection.keyHash; }
+        catch { return false; }
+    };
+    if (!isCurrent()) return pickerCatalogs.forget('a6api');
+    pickerCatalogs.observe('a6api', { data: state.models }, { strings: true, isCurrent });
+}
+
+async function refreshPublishedCatalogs(onlyProvider) {
+    const manifest = readPublishedApiGatewayManifest(apiGatewayProduction.paths);
+    if (!manifest.enabled) return;
+    const wanted = new Set(Object.keys(manifest.models).map(id => id.split('/', 1)[0]));
+    for (const provider of apiGatewayProduction.autoAddPolicy.read().enabled) wanted.add(provider);
+    await Promise.all([...scheduledPickerCatalogs].filter(([p]) => wanted.has(p) && (!onlyProvider || p === onlyProvider))
+        .map(([, catalog]) => catalog.refresh()));
+}
+
+function schedulePickerCatalogRefresh(provider) {
+    // Gateway already replays still-fresh evidence. Only these sources own a
+    // background reader; its onChange must never wait inside the settings write.
+    if (skipBootChildren || !scheduledPickerCatalogs.has(provider)) return;
+    setImmediate(() => refreshPublishedCatalogs(provider).catch(() => logLine('Picker: не удалось проверить каталог')));
+}
+
+async function refreshHubPickerVisibility(provider) {
+    try { return await apiGatewayProduction.refreshPickerVisibility(provider); }
+    catch (error) { logLine('Picker: не удалось обновить список (' + (error.code || 'write_failed') + ')'); return { ok: false }; }
 }
 
 const VN_SESSIONS_FILE = path.join(__dirname, 'vani-sessions.json');
@@ -17438,6 +17584,13 @@ const KK_CC_HEADERS = {
     'anthropic-dangerous-direct-browser-access': 'true',
     'x-app': 'cli',
 };
+const MB_CC_HEADERS = {
+    'user-agent': 'claude-cli/2.1.158 (external, sdk-cli)',
+    'anthropic-version': '2023-06-01',
+    'anthropic-beta': 'claude-code-20250219,interleaved-thinking-2025-05-14,effort-2025-11-24,redact-thinking-2026-02-12',
+    'anthropic-dangerous-direct-browser-access': 'true',
+    'x-app': 'cli',
+};
 const TQ_CC_HEADERS = {
     'user-agent': 'claude-cli/2.1.158 (external, sdk-cli)',
     'anthropic-version': '2023-06-01',
@@ -17656,6 +17809,32 @@ function kkLoad() {
         if (newapiMigrateAnchors(arr)) changed = true;
         if (changed) {
             try { kkSave(arr); } catch {}
+        }
+        return arr;
+    } catch { return []; }
+}
+function mbLoad() {
+    try {
+        const raw = fs.readFileSync(MB_SESSIONS_FILE, 'utf8');
+        assertNotZeroed(raw, 'Malibu');
+        const arr = JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+        if (!Array.isArray(arr)) return [];
+        // id-миграция: старые аккаунты жили только по api_key. Присваиваем стабильный id
+        // (email может повторяться, ключ может меняться). Дублируем id — не трогаем, первый побеждает.
+        let changed = false;
+        const seen = new Set();
+        arr.forEach((s, i) => {
+            if (!s.id || seen.has(s.id)) {
+                const base = 'mb_' + Date.now() + '_' + i;
+                s.id = base + '_' + Math.random().toString(36).slice(2, 6);
+                changed = true;
+            }
+            seen.add(s.id);
+        });
+        // Разовый перенос ручных grantManual/bonus/referral в анкер (см. newapiMigrateAnchors).
+        if (newapiMigrateAnchors(arr)) changed = true;
+        if (changed) {
+            try { mbSave(arr); } catch {}
         }
         return arr;
     } catch { return []; }
@@ -18118,6 +18297,9 @@ function baiLoad() {
 function kkSave(arr) {
     durableWriteJson(KK_SESSIONS_FILE, arr);
 }
+function mbSave(arr) {
+    durableWriteJson(MB_SESSIONS_FILE, arr);
+}
 function tqSave(arr) {
     durableWriteJson(TQ_SESSIONS_FILE, arr);
 }
@@ -18200,6 +18382,10 @@ function kkReadActiveModel() {
     try { return fs.readFileSync(KK_ACTIVE_MODEL_FILE, 'utf8').trim() || null; }
     catch { return null; }
 }
+function mbReadActiveModel() {
+    try { return fs.readFileSync(MB_ACTIVE_MODEL_FILE, 'utf8').trim() || null; }
+    catch { return null; }
+}
 function tqReadActiveModel() {
     try { return fs.readFileSync(TQ_ACTIVE_MODEL_FILE, 'utf8').trim() || null; }
     catch { return null; }
@@ -18274,6 +18460,10 @@ function baiReadActiveModel() {
 }
 function kkReadActiveKey() {
     try { return fs.readFileSync(KK_ACTIVE_KEY_FILE, 'utf8').trim() || null; }
+    catch { return null; }
+}
+function mbReadActiveKey() {
+    try { return fs.readFileSync(MB_ACTIVE_KEY_FILE, 'utf8').trim() || null; }
     catch { return null; }
 }
 function tqReadActiveKey() {
@@ -18379,6 +18569,36 @@ async function kkKeepaliveSpawn() {
         return { ok: true, pid: child.pid };
     } catch (e) {
         logLine(`kktoken keepalive proxy spawn FAILED: ${e.message}`);
+        return { ok: false, error: e.message };
+    }
+}
+async function mbKeepaliveSpawn() {
+    try {
+        const net = require('net');
+        const free = await new Promise(resolve => {
+            const sock = net.createServer();
+            sock.once('error', () => resolve(false));
+            sock.listen(MB_KEEPALIVE_PORT, '127.0.0.1', () => { sock.close(); resolve(true); });
+        });
+        if (!free) return { ok: true, already: true };
+        const { spawn } = require('child_process');
+        const child = spawn(process.execPath, [path.join(__dirname, KEEPALIVE_PROXY_FILE)], {
+            detached: true, stdio: 'ignore', env: {
+                ...process.env,
+                PORT: String(MB_KEEPALIVE_PORT),
+                UPSTREAM: MB_UPSTREAM,
+                KEY_FILE: MB_ACTIVE_KEY_FILE,
+                SESSIONS_FILE: MB_SESSIONS_FILE,
+                MODELMAP_FILE: MB_MODELMAP_FILE,
+                ...(process.env.MB_PRE_COMMIT_MS ? { PRE_COMMIT_MS: process.env.MB_PRE_COMMIT_MS } : {}),
+            },
+        });
+        watchChildExit(child, 'keepalive Malibu', MB_KEEPALIVE_PORT);
+        child.unref();
+        logLine(`malibu keepalive proxy spawn: :${MB_KEEPALIVE_PORT} (pid ${child.pid})`);
+        return { ok: true, pid: child.pid };
+    } catch (e) {
+        logLine(`malibu keepalive proxy spawn FAILED: ${e.message}`);
         return { ok: false, error: e.message };
     }
 }
@@ -19211,6 +19431,19 @@ async function kkProbe(apiKey) {
         return 'unknown';
     } catch { return 'unknown'; }
 }
+async function mbProbe(apiKey) {
+    if (!isRealKey(apiKey)) return 'no_key';   // заглушка вместо ключа — пинговать нечего
+    try {
+        const r = await fetch(`${MB_BASE_URL}/models`, {
+            method: 'GET',
+            headers: { ...MB_CC_HEADERS, 'Authorization': `Bearer ${apiKey}` },
+            signal: AbortSignal.timeout(15000),
+        });
+        if (r.status === 200) return 'live';
+        if (r.status === 401 || r.status === 403) return 'dead';
+        return 'unknown';
+    } catch { return 'unknown'; }
+}
 async function tqProbe(apiKey) {
     if (!isRealKey(apiKey)) return 'no_key';   // заглушка вместо ключа — пинговать нечего
     try {
@@ -19461,6 +19694,86 @@ async function kkBalance(target, opts = {}) {
         guessGrant: spent => Math.max(KK_DEFAULT_GRANT, Math.ceil(spent / KK_GRANT_STEP) * KK_GRANT_STEP),
         force: !!opts.force,
     });
+}
+// ── malibu (Malibu): баланс ключом, New-API ручек у площадки нет ─────────────
+// 🔴 Клон эталона ходил в `https://malibu.tech/v1/dashboard/billing/usage` через
+// `newapiBalance` — у площадки такого эндпоинта нет: замер 11.12.2026 ключом владельца —
+// `/api/mp/v1/balance`, `/api/mp/v1/usage`, `/api/mp/v1/models`, `/api/mp/v1/keys` живые,
+// а New-API-шные `/api/user/self`, `/v1/dashboard/billing/*` отвечают 404. Ровно класс
+// artbloom 28.09 / talos 03.12: цифра не приходила ни одной ветвью → молча умирала
+// авторотация, а шкала пула рисовала 0%.
+//
+// Рабочий источник — `GET /api/mp/v1/balance` (снимок 11.12.2026):
+//   {account_id, available:"0.000000", credit_balance, credit_granted, paid, spent,
+//    held, currency:"USDC", usdc_available, deposit_rails:["base_usdc","tron_trc20"]}
+// ВСЕ суммы — СТРОКИ в USDC. `available` — то, что реально можно потратить; `credit_*`
+// — отдельный грант/предоплата (у нового аккаунта нули). Расход — `spent` аккаунта
+// (это весь аккаунт, а не один ключ — так задумано: у Malibu ключи одного аккаунта
+// делят баланс, см. `keys` в /usage).
+// 🪤 401/403 ключом — это `dead` (ключ отозван/удалён), а не «нет цифры».
+async function mbBalance(target, opts = {}) {
+    void opts;
+    const t = typeof target === 'string' ? { api_key: target } : (target || {});
+    const apiKey = t.api_key;
+    if (!isRealKey(apiKey)) return { status: 'no_key', error: 'ключа ещё нет' };
+    let res;
+    try {
+        res = await fetch(`${MB_PANEL_URL}/balance`, {
+            headers: { ...MB_CC_HEADERS, 'Authorization': `Bearer ${apiKey}`, 'Accept': 'application/json' },
+            signal: AbortSignal.timeout(15000),
+        });
+    } catch (e) { return { status: 'unknown', error: e.message }; }
+    if (res.status === 401 || res.status === 403) return { status: 'dead', error: `HTTP ${res.status}` };
+    if (res.status !== 200) return { status: 'unknown', error: `HTTP ${res.status}` };
+    let d = {};
+    try { d = await res.json(); } catch { return { status: 'unknown', error: 'ответ не JSON' }; }
+    // Все суммы — строки. Складываем то, что реально доступно к трате: USDC-остаток +
+    // предоплаченный кредит. `held` (в залоге) не считаем «доступным», но и не теряем.
+    const num = v => { const n = Number(String(v ?? '').replace(/,/g, '')); return Number.isFinite(n) ? n : null; };
+    const avail = num(d.available);
+    const credit = num(d.credit_balance);
+    const usdc = num(d.usdc_available);
+    const bal = avail != null ? avail : ((credit || 0) + (usdc || 0) || null);
+    if (bal == null) return { status: 'unknown', error: 'в ответе нет available/credit_balance' };
+    const spent = num(d.spent) ?? 0;
+    // Дневная бесплатная квота живёт в ДРУГОЙ ручке - `/usage`, а не в `/balance`
+    // (замер 12.12.2026): `quota: {daily_tokens_limit: 1000000, daily_tokens_remaining,
+    // daily_tokens_used, resets_at}`. Без неё donation-аккаунт с `available: $0`
+    // выглядел пустым, и авторотация его не брала. Не отдала квоту - баланс всё равно
+    // возвращаем: деньги и лимит независимы, терять из-за одной цифры вторую нельзя.
+    let quota = null;
+    try {
+        const ures = await fetch(`${MB_PANEL_URL}/usage`, {
+            headers: { ...MB_CC_HEADERS, 'Authorization': `Bearer ${apiKey}`, 'Accept': 'application/json' },
+            signal: AbortSignal.timeout(15000),
+        });
+        if (ures.status === 200) {
+            const u = await ures.json().catch(() => null);
+            const q = (u && u.quota) || null;
+            const lim = Number(q && q.daily_tokens_limit);
+            const rem = Number(q && q.daily_tokens_remaining);
+            const used = Number(q && q.daily_tokens_used);
+            if (Number.isFinite(lim) && lim > 0 && Number.isFinite(rem)) {
+                quota = {
+                    unit: 'tokens',
+                    limit: lim,
+                    remaining: Math.max(0, Math.min(lim, rem)),
+                    used: Number.isFinite(used) ? used : Math.max(0, lim - rem),
+                    resetAt: q.resets_at || null,
+                    windowDate: q.window_date || null,
+                };
+            }
+        }
+    } catch { /* квота не пришла - не повод терять баланс */ }
+    return {
+        status: 'live',
+        balanceSource: 'key',
+        balance: bal,
+        spent,
+        quota,
+        planName: d.adopted_plan || d.plan || null,
+        currency: 'USD', currencySymbol: '$',
+    };
 }
 // ── talos (TalosAPI): баланс ключом, New-API ручек у площадки нет ────────────
 // 🔴 Клон эталона ходил в `https://talosapi.com/v1/dashboard/billing/usage`, а у
@@ -20204,6 +20517,16 @@ async function baiBalance(target, opts = {}) {
 }
 
 function kkApplyBalance(target, bal) { return newapiApplyBalance(target, bal, { provider: 'kktoken' }); }
+function mbApplyBalance(target, bal) {
+    // Квоту кладём ДО newapiApplyBalance: внутри него moneyKickOnZero читает
+    // moneyLeft по записи и на нулевом остатке зовёт ротацию. После - кик увидел бы
+    // вчерашнюю квоту и не успел бы до первого отказа.
+    // `checkedAt` нужен фронту, чтобы не рисовать вчерашний остаток после сброса 00:00Z.
+    if (target && bal && bal.quota && bal.quota.unit === 'tokens') {
+        target.quota = { ...bal.quota, checkedAt: new Date().toISOString() };
+    }
+    return newapiApplyBalance(target, bal, { provider: 'malibu' });
+}
 function tqApplyBalance(target, bal) { return newapiApplyBalance(target, bal, { provider: 'talos' }); }
 function ucApplyBalance(target, bal) { return newapiApplyBalance(target, bal, { provider: 'uncensoredlabs' }); }
 function xcApplyBalance(target, bal) { return newapiApplyBalance(target, bal, { provider: 'xingchi' }); }
@@ -20539,6 +20862,29 @@ async function handleKkSessions(req, res) {
             kkSave(sessions);
         }
         jsonRes(res, 200, { sessions, activeModel: kkReadActiveModel() });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+    finally { stopKeepalive(); }
+}
+async function handleMbSessions(req, res) {
+    const stopKeepalive = jsonKeepalive(res);
+    try {
+        const params = new URL(req.url, `http://localhost:${LISTEN_PORT}`).searchParams;
+        const probe = params.get('probe') === '1';
+        const balance = params.get('balance') === '1';
+        const sessions = mbLoad();
+        if (probe) {
+            for (let i = 0; i < sessions.length; i += 3) {
+                await Promise.all(sessions.slice(i, i + 3).map(async s => { s.status = await mbProbe(s.api_key); }));
+            }
+            mbSave(sessions);
+        }
+        if (balance) {
+            for (let i = 0; i < sessions.length; i += 3) {
+                await Promise.all(sessions.slice(i, i + 3).map(async s => mbApplyBalance(s, await mbBalance(s))));
+            }
+            mbSave(sessions);
+        }
+        jsonRes(res, 200, { sessions, activeModel: mbReadActiveModel() });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
     finally { stopKeepalive(); }
 }
@@ -21088,6 +21434,18 @@ async function handleKkPing(req, res) {
         jsonRes(res, 200, { status });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleMbPing(req, res) {
+    try {
+        const q = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
+        const api_key = q.searchParams.get('api_key');
+        if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
+        const status = await mbProbe(api_key);
+        const sessions = mbLoad();
+        const target = sessions.find(s => s.api_key === api_key);
+        if (target) { target.status = status; mbSave(sessions); }
+        jsonRes(res, 200, { status });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleTqPing(req, res) {
     try {
         const q = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
@@ -21321,6 +21679,28 @@ async function handleKkBalance(req, res) {
         // его фоновый curl не доживает до ответа медленного billing-эндпоинта.
         if (q.searchParams.get('nudge') === '1') {
             const queued = nudgeBalanceOnce('kk:' + api_key, recalc);
+            return jsonRes(res, 200, { ok: true, queued });
+        }
+        // Клик по цифре — force: кеш мог быть снят до чек-ина на сайте.
+        jsonRes(res, 200, await recalc(true));
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleMbBalance(req, res) {
+    try {
+        const q = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
+        const api_key = q.searchParams.get('api_key');
+        if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
+        const recalc = async (force = false) => {
+            const sessions = mbLoad();
+            const target = sessions.find(s => s.api_key === api_key);
+            const bal = await mbBalance(target || { api_key }, { force });
+            if (target) { mbApplyBalance(target, bal); mbSave(sessions); }
+            return bal;
+        };
+        // nudge=1: отвечаем мгновенно, считаем в своём процессе. Статусбар живёт ~50мс,
+        // его фоновый curl не доживает до ответа медленного billing-эндпоинта.
+        if (q.searchParams.get('nudge') === '1') {
+            const queued = nudgeBalanceOnce('mb:' + api_key, recalc);
             return jsonRes(res, 200, { ok: true, queued });
         }
         // Клик по цифре — force: кеш мог быть снят до чек-ина на сайте.
@@ -21728,6 +22108,9 @@ async function handleBaiBalance(req, res) {
 function handleKkSetBalance(req, res) {
     return newapiSetBalance(req, res, { tag: 'kktoken', load: kkLoad, save: kkSave, balanceFn: kkBalance, applyFn: kkApplyBalance });
 }
+function handleMbSetBalance(req, res) {
+    return newapiSetBalance(req, res, { tag: 'malibu', load: mbLoad, save: mbSave, balanceFn: mbBalance, applyFn: mbApplyBalance });
+}
 function handleTqSetBalance(req, res) {
     return newapiSetBalance(req, res, { tag: 'talos', load: tqLoad, save: tqSave, balanceFn: tqBalance, applyFn: tqApplyBalance });
 }
@@ -21784,6 +22167,7 @@ function handleBaiSetBalance(req, res) {
 }
 
 const kkLkPids = new Map();
+const mbLkPids = new Map();
 const tqLkPids = new Map();
 const ucLkPids = new Map();
 const xcLkPids = new Map();
@@ -21803,6 +22187,10 @@ const nvLkPids = new Map();
 const odLkPids = new Map();
 const baiLkPids = new Map();
 function kkPidAlive(pid) {
+    if (!pid) return false;
+    try { process.kill(pid, 0); return true; } catch { return false; }
+}
+function mbPidAlive(pid) {
     if (!pid) return false;
     try { process.kill(pid, 0); return true; } catch { return false; }
 }
@@ -21929,6 +22317,61 @@ async function handleKkSessionOpen(req, res) {
         }
         newapiLkVisited(label);   // в ЛК могли пополнить/чекнуться — кеш точной цифры снят
         logLine(`kktoken session/open: ${label} mode=${mode} (pid ${proc.pid})`);
+        jsonRes(res, 200, { ok: true, label, pid: proc.pid, mode });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleMbSessionOpen(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = mbLoad();
+        const idx = sessions.findIndex(s => s.id === id);
+        if (idx < 0) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        const target = sessions[idx];
+        // Профиль браузера привязываем к СТАБИЛЬНОМУ id аккаунта, а не к name/email:
+        // переименование аккаунта не должно рвать привязку к сохранённому профилю.
+        const label = 'acct_' + id;
+
+        const prevPid = mbLkPids.get(label);
+        if (mbPidAlive(prevPid)) {
+            logLine(`malibu session/open: ${label} — уже открыт (pid ${prevPid})`);
+            return jsonRes(res, 200, { ok: true, label, already: true, pid: prevPid });
+        }
+
+        const script = path.join(__dirname, '..', 'malibu', 'open-session.js');
+        // Ротированные куки — в профиль, иначе браузер стартует с погашенной сессией.
+        newapiSyncProfile('malibu.tech', label, 'перед ЛК');
+        // Ключа ещё нет → гоним на регистрацию по рефке; есть — сразу на баланс.
+        // `mode` из тела перебивает это правило: у безключевой записи, заселённой поверх
+        // предупреждения о засвете, аккаунт у провайдера скорее всего УЖЕ есть, и рефка
+        // ему не нужна — нужен вход. Регистрация вместо входа там отвечает «аккаунт уже
+        // создан», и выглядит это как поломка дашборда (разбор 2026-08-21).
+        const wantMode = String(body.mode || '').trim();
+        // provision — авторег с получением ключа (см. malibu/open-session.js): у Malibu
+        // общий newapi-onboarding неприменим (нет /sign-up?aff=, /api/user/self и sk-ключей).
+        const mode = (wantMode === 'console' || wantMode === 'register' || wantMode === 'provision') ? wantMode
+            : isRealKey(target.api_key) ? 'console' : 'register';
+        const proc = spawn(process.execPath, [script, label, mode], { detached: true, stdio: 'pipe' });
+        proc.stdout.on('data', d => logLine(`malibu session/open [${label}]: ${String(d).trim()}`));
+        proc.stderr.on('data', d => logLine(`malibu session/open ERR [${label}]: ${String(d).trim()}`));
+        proc.on('error', e => logLine(`malibu session/open spawn error: ${e.message}`));
+        proc.on('exit', (code, sig) => {
+            mbLkPids.delete(label);
+            logLine(`malibu session/open: ${label} — exited (code ${code}, sig ${sig})`);
+            // Замок с куки снят — точный баланс стал читаемым (см. newapiRecheckAfterLk).
+            newapiRecheckAfterLk('mb', id);
+        });
+        proc.unref();
+        mbLkPids.set(label, proc.pid);
+        const failed = await sessionOpenEarlyFailure(proc);
+        if (failed) {
+            mbLkPids.delete(label);
+            logLine(`malibu session/open FAIL [${label}]: ${failed}`);
+            return jsonRes(res, 502, { error: failed });
+        }
+        newapiLkVisited(label);   // в ЛК могли пополнить/чекнуться — кеш точной цифры снят
+        logLine(`malibu session/open: ${label} mode=${mode} (pid ${proc.pid})`);
         jsonRes(res, 200, { ok: true, label, pid: proc.pid, mode });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
@@ -22907,6 +23350,7 @@ const DC_SHARE_SCRIPT = path.join(__dirname, '..', 'dacall', 'share-session.js')
 const FX_SHARE_SCRIPT = path.join(__dirname, '..', 'fxqidian', 'share-session.js');
 const BAI_SHARE_SCRIPT = path.join(__dirname, '..', 'bai', 'share-session.js');
 const KK_SESSIONS_DIR = path.join(__dirname, '..', 'kktoken', 'sessions');
+const MB_SESSIONS_DIR = path.join(__dirname, '..', 'malibu', 'sessions');
 const TQ_SESSIONS_DIR = path.join(__dirname, '..', 'talos', 'sessions');
 const UC_SESSIONS_DIR = path.join(__dirname, '..', 'uncensoredlabs', 'sessions');
 const XC_SESSIONS_DIR = path.join(__dirname, '..', 'xingchi', 'sessions');
@@ -22930,6 +23374,13 @@ function kkB64UrlEncode(str) {
     return Buffer.from(str, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 function kkB64UrlDecode(str) {
+    const pad = str.length % 4 === 0 ? '' : '='.repeat(4 - (str.length % 4));
+    return Buffer.from(str.replace(/-/g, '+').replace(/_/g, '/') + pad, 'base64').toString('utf8');
+}
+function mbB64UrlEncode(str) {
+    return Buffer.from(str, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function mbB64UrlDecode(str) {
     const pad = str.length % 4 === 0 ? '' : '='.repeat(4 - (str.length % 4));
     return Buffer.from(str.replace(/-/g, '+').replace(/_/g, '/') + pad, 'base64').toString('utf8');
 }
@@ -23308,6 +23759,47 @@ async function handleLsShare(req, res) {
         };
         const share = lsB64UrlEncode(JSON.stringify(payload));
         logLine(`lsapi share [${label}]: ${target.email} (cookies ${cookieCount}, origins ${originCount}, len ${share.length})`);
+        jsonRes(res, 200, { ok: true, share, hasSession: cookieCount > 0 || originCount > 0, cookieCount, originCount });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleMbShare(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = mbLoad();
+        const target = sessions.find(s => s.id === id);
+        if (!target) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        const label = 'acct_' + id;
+
+        const prevPid = mbLkPids.get(label);
+        if (mbPidAlive(prevPid)) {
+            return jsonRes(res, 409, { error: 'Браузер аккаунта открыт. Закрой его (Ctrl+C) и попробуй ещё раз.' });
+        }
+
+        // Снимок читаем С ДИСКА, а не снимаем headless-скриптом (как это делает kktoken
+        // через share-session.js): снимок состояния входа кладёт сам авторег —
+        // `writeProfileSession()` пишет `malibu/sessions/acct_<id>.json` ровно с тем, что
+        // нужно для «открыть ЛК уже залогиненным». Отдельного скрипта у mb нет и не надо.
+        // 🪤 Файла может не быть (аккаунт заведён руками, авторег по нему не бегал) —
+        // тогда отдаём пустой снимок: сам аккаунт передаётся, теряется только вход без
+        // пароля, и это видно по `hasSession` в ответе. Падать тут не за что.
+        let session = { cookies: [], origins: [] };
+        try { session = JSON.parse(fs.readFileSync(path.join(MB_SESSIONS_DIR, label + '.json'), 'utf8')); } catch {}
+        const cookieCount = (session.cookies || []).length;
+        const originCount = (session.origins || []).length;
+
+        const payload = {
+            v: 1,
+            provider: 'malibu',
+            email: target.email || '',
+            name: target.name || '',
+            api_key: target.api_key || '',
+            meta: sharePickMeta(target),
+            session,
+        };
+        const share = mbB64UrlEncode(JSON.stringify(payload));
+        logLine(`malibu share [${label}]: ${target.email} (cookies ${cookieCount}, origins ${originCount}, len ${share.length})`);
         jsonRes(res, 200, { ok: true, share, hasSession: cookieCount > 0 || originCount > 0, cookieCount, originCount });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
@@ -23970,6 +24462,65 @@ async function handleKkImport(req, res) {
         } catch (e) { logLine(`kktoken import: не смогли сохранить сессию ${label}: ${e.message}`); }
 
         logLine(`kktoken import: ${mail} (***${key.slice(-6)}${session.cookies.length ? ', cookies ' + session.cookies.length : ''}${typeof rec.balance === 'number' ? ', balance $' + rec.balance : ''})`);
+        jsonRes(res, 200, {
+            ok: true,
+            id,
+            email: mail,
+            hasSession: session.cookies.length > 0 || session.origins.length > 0,
+            balance: typeof rec.balance === 'number' ? rec.balance : null,
+            grant: typeof rec.grant === 'number' ? rec.grant : null,
+        });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleMbImport(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const share = String(body.share || '').trim();
+        if (!share) return jsonRes(res, 400, { error: 'share обязателен' });
+        let payload;
+        try { payload = JSON.parse(mbB64UrlDecode(share)); }
+        catch { return jsonRes(res, 400, { error: 'строка не похожа на share-код (не JSON)' }); }
+        if (payload.provider !== 'malibu' || payload.v !== 1) {
+            return jsonRes(res, 400, { error: `не malibu-аккаунт (provider=${payload.provider}, v=${payload.v})` });
+        }
+        const mail = String(payload.email || '').trim();
+        const key = String(payload.api_key || '').trim();
+        if (!mail || !key) return jsonRes(res, 400, { error: 'в share-коде нет email/api_key' });
+        const session = (payload.session && typeof payload.session === 'object')
+            ? { cookies: payload.session.cookies || [], origins: payload.session.origins || [] }
+            : { cookies: [], origins: [] };
+
+        const sessions = mbLoad();
+        const dupKey = sessions.find(s => s.api_key === key);
+        const dupEmail = sessions.find(s => (s.email || '').toLowerCase() === mail.toLowerCase());
+        if (dupKey) return jsonRes(res, 409, { error: `такой API-ключ уже есть (${dupKey.email || dupKey.name})` });
+        if (dupEmail) return jsonRes(res, 409, { error: `такой email уже есть (${dupEmail.email})` });
+
+        const id = 'mb_' + Date.now() + '_' + sessions.length;
+        const label = 'acct_' + id;
+        // Цифры (выдача/бонус/потрачено/баланс/статус) приезжают в payload.meta —
+        // аккаунт появляется у получателя ровно таким же, как у автора кода.
+        const rec = shareApplyMeta({
+            id,
+            email: mail,
+            name: String(payload.name || '').trim() || mail.split('@')[0],
+            api_key: key,
+            active: false,
+            status: 'unknown',
+            created: new Date().toISOString(),
+            shared: true,
+            importedAt: new Date().toISOString(),
+        }, payload.meta);
+        sessions.push(rec);
+        mbSave(sessions);
+
+        // «Живую» сессию кладём туда, где её подхватит open-session.js при первом открытии.
+        try {
+            fs.mkdirSync(MB_SESSIONS_DIR, { recursive: true });
+            fs.writeFileSync(path.join(MB_SESSIONS_DIR, label + '.json'), JSON.stringify(session, null, 2), 'utf8');
+        } catch (e) { logLine(`malibu import: не смогли сохранить сессию ${label}: ${e.message}`); }
+
+        logLine(`malibu import: ${mail} (***${key.slice(-6)}${session.cookies.length ? ', cookies ' + session.cookies.length : ''}${typeof rec.balance === 'number' ? ', balance $' + rec.balance : ''})`);
         jsonRes(res, 200, {
             ok: true,
             id,
@@ -25069,6 +25620,36 @@ async function handleKkAdd(req, res) {
         jsonRes(res, 200, { ok: true, id, noKey, ghId: link.ghId || null });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleMbAdd(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const { email, api_key, name } = body;
+        const mail = String(email || '').trim();
+        if (!mail) return jsonRes(res, 400, { error: 'email обязателен' });
+        // Ключ можно не давать: свежий аккаунт получит его только после регистрации.
+        const key = String(api_key || '').trim() || makeNoKeyStub();
+        const noKey = !isRealKey(key);
+        const sessions = mbLoad();
+        if (!noKey && sessions.some(s => s.api_key === key)) return jsonRes(res, 400, { error: 'такой ключ уже есть' });
+        const id = 'mb_' + Date.now() + '_' + sessions.length;
+        const nick = String(name || '').trim() || mail.split('@')[0];
+        const link = ghLinkForNew(body, mail, nick);
+        sessions.push({
+            id,
+            email: mail,
+            name: nick,
+            api_key: key,
+            active: false,
+            status: noKey ? 'no_key' : 'unknown',
+            created: new Date().toISOString(),
+            ...(link.ghId ? { ghId: link.ghId } : {}),
+        });
+        mbSave(sessions);
+        logLine(`malibu add: ${mail} (${noKey ? 'без ключа — регистрация по рефке' : '***' + key.slice(-6)})`
+            + (link.how ? ` · ${link.how}` : ''));
+        jsonRes(res, 200, { ok: true, id, noKey, ghId: link.ghId || null });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleTqAdd(req, res) {
     try {
         const body = await readJsonBody(req);
@@ -25736,6 +26317,30 @@ async function handleKkSetKey(req, res) {
         jsonRes(res, 200, { ok: true, email: target.email, wasActive });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleMbSetKey(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        const newKey = String(body.api_key || '').trim();
+        if (!id || !newKey) return jsonRes(res, 400, { error: 'id и api_key обязательны' });
+        const sessions = mbLoad();
+        const target = sessions.find(s => s.id === id);
+        if (!target) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        if (sessions.some(s => s.api_key === newKey && s.id !== id)) {
+            return jsonRes(res, 400, { error: 'такой ключ уже занят другим аккаунтом' });
+        }
+        const wasActive = !!target.active;
+        target.api_key = newKey;
+        // Был аккаунт-заглушка, вписали настоящий ключ → снимаем 'no_key'.
+        if (target.status === 'no_key' && isRealKey(newKey)) target.status = 'unknown';
+        if (wasActive) {
+            fs.writeFileSync(MB_ACTIVE_KEY_FILE, newKey, { encoding: 'utf-8', flag: 'w' });
+        }
+        mbSave(sessions);
+        logLine(`malibu set-key: ${target.email} → ***${newKey.slice(-6)}${wasActive ? ' (был активен, обновили активный ключ)' : ''}`);
+        jsonRes(res, 200, { ok: true, email: target.email, wasActive });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleTqSetKey(req, res) {
     try {
         const body = await readJsonBody(req);
@@ -26200,6 +26805,29 @@ async function handleKkRename(req, res) {
         jsonRes(res, 200, { ok: true, email: target.email, name: target.name });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleMbRename(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = mbLoad();
+        const target = sessions.find(s => s.id === id);
+        if (!target) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        if (body.name !== undefined && body.name !== null) {
+            const n = String(body.name).trim();
+            if (!n) return jsonRes(res, 400, { error: 'name не может быть пустым' });
+            target.name = n;
+        }
+        if (body.email !== undefined && body.email !== null) {
+            const e = String(body.email).trim();
+            if (!e) return jsonRes(res, 400, { error: 'email не может быть пустым' });
+            target.email = e;
+        }
+        mbSave(sessions);
+        logLine(`malibu rename: ${target.email} (${target.name})`);
+        jsonRes(res, 200, { ok: true, email: target.email, name: target.name });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleTqRename(req, res) {
     try {
         const body = await readJsonBody(req);
@@ -26638,6 +27266,22 @@ async function handleKkDelete(req, res) {
         jsonRes(res, 200, { ok: true });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleMbDelete(req, res) {
+    try {
+        const { id } = await readJsonBody(req);
+        const idKey = String(id || '').trim();
+        if (!idKey) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = mbLoad();
+        const target = sessions.find(s => s.id === idKey);
+        mbSave(sessions.filter(s => s.id !== idKey));
+        if (target && target.api_key === mbReadActiveKey()) {
+            try { fs.rmSync(MB_ACTIVE_KEY_FILE, { force: true }); } catch {}
+            try { fs.rmSync(MB_ACTIVE_MODEL_FILE, { force: true }); } catch {}
+        }
+        logLine(`malibu delete: ${target ? target.email : '?'}`);
+        jsonRes(res, 200, { ok: true });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleTqDelete(req, res) {
     try {
         const { id } = await readJsonBody(req);
@@ -26980,6 +27624,59 @@ async function handleKkActivate(req, res) {
         jsonRes(res, 200, {
             ok: true, email: target.email, mask: '***' + key.slice(-6), settingsUpdated: settingsOk, viaProxy: true,
             keepalive: { up: kkKa.ok, port: KK_KEEPALIVE_PORT, error: kkKa.ok ? null : (kkKa.error || null) },
+        });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleMbActivate(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const key = String(body.api_key || '').trim();
+        if (!key) return jsonRes(res, 400, { error: 'api_key обязателен' });
+        // Заглушка вместо ключа: активировать нечего (иначе уедет в malibu-active-key.txt).
+        if (!isRealKey(key)) return jsonRes(res, 400, { error: 'у аккаунта ещё нет ключа — зарегистрируйся (🌐) и вставь ключ кнопкой 🔑' });
+        const sessions = mbLoad();
+        const target = sessions.find(s => s.api_key === key);
+        if (!target) return jsonRes(res, 404, { error: 'ключ не найден' });
+
+        fs.writeFileSync(MB_ACTIVE_KEY_FILE, key, { encoding: 'utf-8', flag: 'w' });
+        sessions.forEach(s => { s.active = s.api_key === key; });
+        mbSave(sessions);
+
+        let settingsOk = false;
+        try {
+            const raw = fs.readFileSync(SETTINGS_FILE, 'utf-8');
+            const settings = JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+            makeSettingsBackup('settings-mb');
+            settings.env = settings.env || {};
+            settings.env.ANTHROPIC_BASE_URL = MB_KEEPALIVE_URL;   // keepalive :20195 → malibu.tech напрямую
+            delete settings.apiKeyHelper;
+            // Модель НЕ удаляем, если есть выбранная: delete = дефолт Claude Code, а он
+            // без [1m] → окно 200k. Источник правды — malibu-active-model.txt (образец —
+            // handleArActivate). Суффикс дотянет writeSettings(). Если модель не выбрана,
+            // пинить claude-opus-5 нельзя: в каталоге шлюза её может не быть.
+            const mbCurModel = mbReadActiveModel() || '';
+            if (mbCurModel) settings.model = mbCurModel;
+            else { delete settings.model; logLine('malibu activate: активной модели нет → settings.model снят, Claude Code поедет на 200k'); }
+            delete settings.env.CLAUDE_CODE_API_KEY_HELPER_TTL_MS;
+            delete settings.env.ANTHROPIC_API_KEY;
+            clearOtEnv(settings);
+            settings.env.ANTHROPIC_AUTH_TOKEN = 'dummy';   // реальный ключ берёт keepalive из malibu-active-key.txt
+            writeSettings(settings);
+            settingsOk = true;
+        } catch (e) {
+            logLine(`malibu activate: settings.json FAILED: ${e.message}`);
+        }
+        // Ждём, что keepalive РЕАЛЬНО ответил. Раньше здесь был голый спавн: он
+        // возвращал ok сразу и считал занятый зомби-порт живым прокси, поэтому
+        // активация «успешно» завершалась на мёртвом :20195, а Claude Code получал 502
+        // на каждый запрос, пока человек не нажмёт «перезапустить» в Health.
+        const mbKa = await keepaliveBring(MB_KEEPALIVE_PORT, { waitMs: 8000 });
+        if (!mbKa.ok) logLine(`malibu activate: keepalive :${MB_KEEPALIVE_PORT} НЕ поднялся — ${mbKa.error || '?'}`);
+        if (target.ghId) ghReviveIfNeeded(target.ghId);
+        logLine(`malibu activate: ${target.email} → ***${key.slice(-6)} (token dummy, base ${MB_KEEPALIVE_URL})`);
+        jsonRes(res, 200, {
+            ok: true, email: target.email, mask: '***' + key.slice(-6), settingsUpdated: settingsOk, viaProxy: true,
+            keepalive: { up: mbKa.ok, port: MB_KEEPALIVE_PORT, error: mbKa.ok ? null : (mbKa.error || null) },
         });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
@@ -28452,27 +29149,31 @@ async function handleKkModels(req, res) {
         }));
         KK_MODELS_CACHE.data = models;
         KK_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'kktoken', data);
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (KK_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: KK_MODELS_CACHE.data, cached: true, note: e.message });
         else jsonRes(res, 200, { ok: true, models: [], note: e.message });
     }
 }
-async function handleTqModels(req, res) {
+async function handleMbModels(req, res) {
     try {
         const url = new URL(req.url, `http://${req.headers.host}`);
         const api_key = url.searchParams.get('api_key');
         const force = url.searchParams.get('force') === '1';
         if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
 
-        if (TQ_MODELS_CACHE.data && Date.now() - TQ_MODELS_CACHE.ts < TQ_MODELS_CACHE.TTL && !force) {
-            return jsonRes(res, 200, { ok: true, models: TQ_MODELS_CACHE.data, cached: true });
+        if (MB_MODELS_CACHE.data && Date.now() - MB_MODELS_CACHE.ts < MB_MODELS_CACHE.TTL && !force) {
+            return jsonRes(res, 200, { ok: true, models: MB_MODELS_CACHE.data, cached: true });
         }
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 10000);
-        const resp = await fetch(`${TQ_BASE_URL}/models`, {
+        // Каталог с `available`/`aliases`/`context_length` живёт на ПАНЕЛИ, а не на
+        // инференс-хосте: `api.malibu.tech/v1/models` отдаёт только id (без available),
+        // поэтому проба «модель готова» строится по `malibu.tech/api/mp/v1/models`.
+        const resp = await fetch(`${MB_PANEL_URL}/models`, {
             signal: controller.signal,
-            headers: { ...TQ_CC_HEADERS, 'Authorization': `Bearer ${api_key}` },
+            headers: { ...MB_CC_HEADERS, 'Authorization': `Bearer ${api_key}` },
         });
         clearTimeout(timeout);
         if (!resp.ok) {
@@ -28481,14 +29182,26 @@ async function handleTqModels(req, res) {
         const data = await resp.json();
         const models = (data.data || []).map(m => ({
             id: m.id,
-            owned_by: m.owned_by,
+            owned_by: m.owned_by || 'malibu',
+            // `available` и контекст — то, что дашборд рисует бейджем «готов/занят».
+            available: m.available === true,
+            aliases: Array.isArray(m.aliases) ? m.aliases : [],
+            context_length: (m.capabilities && (m.capabilities.context_length || m.capabilities.max_context_tokens)) || null,
             supported_endpoint_types: m.supported_endpoint_types || [],
+            // 🔴 free — считать только по замеру, а не по каталогу: у площадки нет ни
+            // флага цены, ни `free/`-префикса (в отличие от APINEX), а `available`
+            // означает лишь «есть слот», не «не спишет баланс». Список ниже — живой
+            // прогон `tools/probe-malibu-free-tier.js` 12.12.2026 на бесплатной квоте.
+            // Всё остальное на бесплатном аккаунте отвечает 403
+            // `routed_model_billing_unsupported`, то есть требует депозита.
+            free: MB_FREE_MODELS.has(m.id),
         }));
-        TQ_MODELS_CACHE.data = models;
-        TQ_MODELS_CACHE.ts = Date.now();
+        MB_MODELS_CACHE.data = models;
+        MB_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'malibu', data);
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
-        if (TQ_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: TQ_MODELS_CACHE.data, cached: true, note: e.message });
+        if (MB_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: MB_MODELS_CACHE.data, cached: true, note: e.message });
         else jsonRes(res, 200, { ok: true, models: [], note: e.message });
     }
 }
@@ -28524,6 +29237,7 @@ async function handleUcModels(req, res) {
         }));
         UC_MODELS_CACHE.data = models;
         UC_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'uncensoredlabs', data);
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (UC_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: UC_MODELS_CACHE.data, cached: true, note: e.message });
@@ -28581,6 +29295,7 @@ async function handleXcModels(req, res) {
         }));
         XC_MODELS_CACHE.data = models;
         XC_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'xingchi', data);
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (XC_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: XC_MODELS_CACHE.data, cached: true, note: e.message });
@@ -28615,6 +29330,7 @@ async function handleFgModels(req, res) {
         }));
         FG_MODELS_CACHE.data = models;
         FG_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'freegg', data);
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (FG_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: FG_MODELS_CACHE.data, cached: true, note: e.message });
@@ -28649,6 +29365,7 @@ async function handleAxModels(req, res) {
         }));
         AX_MODELS_CACHE.data = models;
         AX_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'apinex', data);
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (AX_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: AX_MODELS_CACHE.data, cached: true, note: e.message });
@@ -28683,6 +29400,7 @@ async function handleKvModels(req, res) {
         }));
         KV_MODELS_CACHE.data = models;
         KV_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'kvotum', data);
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (KV_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: KV_MODELS_CACHE.data, cached: true, note: e.message });
@@ -28717,6 +29435,7 @@ async function handleTrModels(req, res) {
         }));
         TR_MODELS_CACHE.data = models;
         TR_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'threerouter', data);
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (TR_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: TR_MODELS_CACHE.data, cached: true, note: e.message });
@@ -28751,6 +29470,7 @@ async function handleVnModels(req, res) {
         }));
         VN_MODELS_CACHE.data = models;
         VN_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'vani', data);
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (VN_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: VN_MODELS_CACHE.data, cached: true, note: e.message });
@@ -28785,6 +29505,7 @@ async function handleDcModels(req, res) {
         }));
         DC_MODELS_CACHE.data = models;
         DC_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'dacall', data);
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (DC_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: DC_MODELS_CACHE.data, cached: true, note: e.message });
@@ -28819,6 +29540,7 @@ async function handleCpModels(req, res) {
         }));
         CP_MODELS_CACHE.data = models;
         CP_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'cleanapis', data);
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (CP_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: CP_MODELS_CACHE.data, cached: true, note: e.message });
@@ -28853,6 +29575,7 @@ async function handleAbModels(req, res) {
         }));
         AB_MODELS_CACHE.data = models;
         AB_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'artbloom', data);
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (AB_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: AB_MODELS_CACHE.data, cached: true, note: e.message });
@@ -28870,7 +29593,7 @@ const FX_MODELS_PROBE = { data: new Map(), TTL: 600_000, WORKERS: 4 };
 const FX_MODELS_DEAD = new Map();
 async function probeFxModelAlive(model, api_key) {
     const hit = FX_MODELS_PROBE.data.get(model);
-    if (hit && Date.now() - hit.ts < FX_MODELS_PROBE.TTL) return hit;
+    if (hit && Date.now() - hit.ts < FX_MODELS_PROBE.TTL) return { ...hit, cached: true };
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 12000);
     let out;
@@ -28892,13 +29615,14 @@ async function probeFxModelAlive(model, api_key) {
     FX_MODELS_PROBE.data.set(model, out);
     return out;
 }
-async function probeFxModels(models, api_key) {
+async function probeFxModels(models, api_key, freshListed) {
     const out = models.slice();
     let next = 0;
     const worker = async () => {
         while (next < out.length) {
             const i = next++;
             const p = await probeFxModelAlive(out[i].id, api_key);
+            if (p.alive && !p.cached) freshListed?.add(out[i].id);
             if (p.alive) FX_MODELS_DEAD.delete(out[i].id);
             else FX_MODELS_DEAD.set(out[i].id, { probeStatus: p.status, probeReason: p.reason });
             out[i] = { ...out[i], alive: p.alive, probeStatus: p.status, probeReason: p.reason };
@@ -28939,7 +29663,13 @@ async function handleFxModels(req, res) {
         FX_MODELS_CACHE.ts = Date.now();
         // force = человек нажал «Обновить»: каталог врёт, проверяем каждую модель живым
         // минимальным запросом. Результат (и метки мёртвых) уходит в ответ.
-        if (force) models = await probeFxModels(models, api_key);
+        if (force) {
+            const freshListed = new Set();
+            models = await probeFxModels(models, api_key, freshListed);
+            // Never schedule this paid tab action. Its historical list alone is
+            // not a usable catalog; observe only rows it already confirmed.
+            if (freshListed.size) observePickerTab(req, 'fxqidian', data, { rows: models.filter(m => freshListed.has(m.id)) });
+        }
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (FX_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: FX_MODELS_CACHE.data, cached: true, note: e.message });
@@ -28974,6 +29704,7 @@ async function handleLsModels(req, res) {
         }));
         LS_MODELS_CACHE.data = models;
         LS_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'lsapi', data);
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (LS_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: LS_MODELS_CACHE.data, cached: true, note: e.message });
@@ -29008,6 +29739,7 @@ async function handleBdModels(req, res) {
         }));
         BD_MODELS_CACHE.data = models;
         BD_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'budsin', data);
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (BD_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: BD_MODELS_CACHE.data, cached: true, note: e.message });
@@ -29042,6 +29774,7 @@ async function handleNvModels(req, res) {
         }));
         NV_MODELS_CACHE.data = models;
         NV_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'nova', data);
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (NV_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: NV_MODELS_CACHE.data, cached: true, note: e.message });
@@ -29076,6 +29809,7 @@ async function handleOdModels(req, res) {
         }));
         OD_MODELS_CACHE.data = models;
         OD_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'odyssey', data);
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (OD_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: OD_MODELS_CACHE.data, cached: true, note: e.message });
@@ -29110,6 +29844,7 @@ async function handleBaiModels(req, res) {
         }));
         BAI_MODELS_CACHE.data = models;
         BAI_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'bai', data);
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (BAI_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: BAI_MODELS_CACHE.data, cached: true, note: e.message });
@@ -29148,6 +29883,55 @@ async function handleKkSetModel(req, res) {
         if (!kkKaM.ok) logLine(`kktoken set-model: keepalive :${KK_KEEPALIVE_PORT} НЕ поднялся — ${kkKaM.error || '?'}`);
         logLine(`kktoken set-model: ${m} (base ${KK_KEEPALIVE_URL})`);
         jsonRes(res, 200, { ok: true, model: m, settingsModel, settingsUpdated: settingsOk, modelFile: KK_ACTIVE_MODEL_FILE, base: KK_KEEPALIVE_URL, needRestart: true, keepalive: { up: kkKaM.ok, port: KK_KEEPALIVE_PORT, error: kkKaM.ok ? null : (kkKaM.error || null) } });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleMbSetModel(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const m = String(body.model || '').trim();
+        if (!m) return jsonRes(res, 400, { error: 'model обязателен' });
+        // 🔴 Платную модель не применяем и через API, а не только кликом (схема APINEX).
+        // На бесплатной квоте такая модель гарантированно ответит 403
+        // `routed_model_billing_unsupported`, поэтому запись её в settings.json — это
+        // мёртвый агент, причину которого человек ищет в клиенте. Обход — явный
+        // `allowPaid: true`: владелец, который внёс депозит, должен уметь это сделать.
+        if (MB_FREE_MODELS.size && !MB_FREE_MODELS.has(m) && body.allowPaid !== true) {
+            return jsonRes(res, 409, {
+                error: `${m} — платная модель: на бесплатной квоте нужен депозит (403 routed_model_billing_unsupported). `
+                    + 'Бесплатные: ' + [...MB_FREE_MODELS].join(', '),
+                paid: true,
+                freeModels: [...MB_FREE_MODELS],
+                allowPaidRequired: true,
+            });
+        }
+        // 🪤 У Malibu `[1m]`-суффикс — НЕ окно клиента, а мусор в имени модели: инференс
+        // принимает `claude-opus-5.5`, а `claude-opus-5.5[1m]` уже нет (это соглашение
+        // AgentRouter/эталона, клон его притащил). Пишем имя как есть.
+        const settingsModel = m;
+        fs.writeFileSync(MB_ACTIVE_MODEL_FILE, m + '\n', { encoding: 'utf-8', flag: 'w' });
+        let settingsOk = false;
+        try {
+            const raw = fs.readFileSync(SETTINGS_FILE, 'utf-8');
+            const settings = JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+            makeSettingsBackup('settings-mb-model');
+            const mm = (body.modelMap || {});
+            settings.model = mm[m] || settingsModel;
+            settings.env = settings.env || {};
+            settings.env.ANTHROPIC_BASE_URL = MB_KEEPALIVE_URL;
+            delete settings.apiKeyHelper;
+            delete settings.env.CLAUDE_CODE_API_KEY_HELPER_TTL_MS;
+            delete settings.env.ANTHROPIC_API_KEY;
+            clearOtEnv(settings);
+            settings.env.ANTHROPIC_AUTH_TOKEN = 'dummy';
+            writeSettings(settings);
+            settingsOk = true;
+        } catch (e) {
+            logLine(`malibu set-model: settings.json FAILED: ${e.message}`);
+        }
+        const mbKaM = await keepaliveBring(MB_KEEPALIVE_PORT, { waitMs: 8000 });
+        if (!mbKaM.ok) logLine(`malibu set-model: keepalive :${MB_KEEPALIVE_PORT} НЕ поднялся — ${mbKaM.error || '?'}`);
+        logLine(`malibu set-model: ${m} (base ${MB_KEEPALIVE_URL})`);
+        jsonRes(res, 200, { ok: true, model: m, settingsModel, settingsUpdated: settingsOk, modelFile: MB_ACTIVE_MODEL_FILE, base: MB_KEEPALIVE_URL, needRestart: true, keepalive: { up: mbKaM.ok, port: MB_KEEPALIVE_PORT, error: mbKaM.ok ? null : (mbKaM.error || null) } });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
 async function handleTqSetModel(req, res) {
@@ -29741,6 +30525,18 @@ async function handleKkModelMap(req, res) {
         jsonRes(res, 200, { ok: true, modelMap: mm });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleMbModelMap(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        // 🪤 Слияние, а не перезапись: ручка управляет тремя тирами, а в файле
+        // может лежать `gpt` из вкладки «Маршруты» — полная перезапись стирала его молча.
+        const mm = writeTierMap(MB_MODELMAP_FILE, {
+            opus: body.opus, sonnet: body.sonnet, haiku: body.haiku,
+        }, null);
+        logLine(`malibu modelmap: opus→${mm.opus || '-'} sonnet→${mm.sonnet || '-'} haiku→${mm.haiku || '-'}${mm.gpt ? ` gpt→${mm.gpt} (сохранён)` : ''}`);
+        jsonRes(res, 200, { ok: true, modelMap: mm });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleTqModelMap(req, res) {
     try {
         const body = await readJsonBody(req);
@@ -29961,6 +30757,12 @@ async function handleBaiModelMap(req, res) {
 function kkReadModelMap() {
     try {
         const raw = fs.readFileSync(KK_MODELMAP_FILE, 'utf8');
+        return JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+    } catch { return {}; }
+}
+function mbReadModelMap() {
+    try {
+        const raw = fs.readFileSync(MB_MODELMAP_FILE, 'utf8');
         return JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
     } catch { return {}; }
 }
@@ -30516,6 +31318,7 @@ async function handleUkModels(req, res) {
         }));
         UK_MODELS_CACHE.data = models;
         UK_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'getunikey', data);
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (UK_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: UK_MODELS_CACHE.data, cached: true, note: e.message });
@@ -31036,6 +31839,7 @@ async function handleApModels(req, res) {
         }));
         AP_MODELS_CACHE.data = models;
         AP_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'aipm', data);
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (AP_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: AP_MODELS_CACHE.data, cached: true, note: e.message });
@@ -31742,6 +32546,7 @@ async function handleHnModels(req, res) {
         }));
         HN_MODELS_CACHE.data = models;
         HN_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'hcnsec', data);
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (HN_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: HN_MODELS_CACHE.data, cached: true, note: e.message });
@@ -33825,6 +34630,7 @@ async function handleAkModels(req, res) {
         if (!resp.ok) return jsonRes(res, 200, { ok: true, models: [], note: `HTTP ${resp.status}` });
         const data = await resp.json(); const models = (data.data || []).map(m => ({ id: m.id, owned_by: m.owned_by, supported_endpoint_types: m.supported_endpoint_types || [] }));
         AK_MODELS_CACHE.data = models; AK_MODELS_CACHE.ts = Date.now(); jsonRes(res, 200, { ok: true, models, cached: false });
+        observePickerTab(req, 'aikeysapi', data);
     } catch (e) { jsonRes(res, 200, { ok: true, models: AK_MODELS_CACHE.data || [], cached: !!AK_MODELS_CACHE.data, note: e.message }); }
 }
 async function handleAkSetModel(req, res) {
@@ -35357,6 +36163,7 @@ async function handleRmModels(req, res) {
         if (!resp.ok) return jsonRes(res, 200, { ok: true, models: [], note: `HTTP ${resp.status}` });
         const data = await resp.json(); const models = (data.data || []).map(m => ({ id: m.id, owned_by: m.owned_by, supported_endpoint_types: m.supported_endpoint_types || [] }));
         RM_MODELS_CACHE.data = models; RM_MODELS_CACHE.ts = Date.now(); jsonRes(res, 200, { ok: true, models, cached: false });
+        observePickerTab(req, 'rumeng', data);
     } catch (e) { jsonRes(res, 200, { ok: true, models: RM_MODELS_CACHE.data || [], cached: !!RM_MODELS_CACHE.data, note: e.message }); }
 }
 async function handleRmSetModel(req, res) {
@@ -36214,6 +37021,7 @@ async function handleJwModels(req, res) {
         }));
         JW_MODELS_CACHE.data = models;
         JW_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'justwoker', data);
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (JW_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: JW_MODELS_CACHE.data, cached: true, note: e.message });
@@ -36871,6 +37679,7 @@ async function handleSkModels(req, res) {
         }));
         SK_MODELS_CACHE.data = models;
         SK_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'seekai', data);
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (SK_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: SK_MODELS_CACHE.data, cached: true, note: e.message });
@@ -37608,6 +38417,7 @@ async function handleTsModels(req, res) {
         }));
         TS_MODELS_CACHE.data = models;
         TS_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'truesota', data);
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (TS_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: TS_MODELS_CACHE.data, cached: true, note: e.message });
@@ -37903,6 +38713,7 @@ function keepaliveInstances() {
         [SK_KEEPALIVE_PORT]: { name: 'SeekAi', spawn: skKeepaliveSpawn },
         [TS_KEEPALIVE_PORT]: { name: 'TrueSOTA', spawn: tsKeepaliveSpawn },
         [KK_KEEPALIVE_PORT]: { name: 'KKtoken', spawn: kkKeepaliveSpawn },
+        [MB_KEEPALIVE_PORT]: { name: 'Malibu', spawn: mbKeepaliveSpawn },
         [TQ_KEEPALIVE_PORT]: { name: 'TalosAPI', spawn: tqKeepaliveSpawn },
         [UC_KEEPALIVE_PORT]: { name: 'UncensoredLabs', spawn: ucKeepaliveSpawn },
         [XC_KEEPALIVE_PORT]: { name: 'Xingchi', spawn: xcKeepaliveSpawn },
@@ -38459,6 +39270,7 @@ async function handleTbModels(req, res) {
         }));
         TB_MODELS_CACHE.data = models;
         TB_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'tabi', data);
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (TB_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: TB_MODELS_CACHE.data, cached: true, note: e.message });
@@ -39082,6 +39894,7 @@ async function handleXpModels(req, res) {
         }));
         XP_MODELS_CACHE.data = models;
         XP_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'xpeach', data);
         jsonRes(res, 200, { ok: true, models, cached: false });
     } catch (e) {
         if (XP_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: XP_MODELS_CACHE.data, cached: true, note: e.message });
@@ -39369,6 +40182,12 @@ const MONEY_GW = {
     // 🪤 У kktoken host — сам домен: панель и API на одном `kktoken.cc`. Эту же строку
     // keepalive-proxy ищет в GW_BY_HOST по Host апстрима, поэтому байт в байт.
     kk: { tag: 'kktoken',     label: 'KKtoken',     host: 'kktoken.cc',     keyFile: KK_ACTIVE_KEY_FILE, load: kkLoad, save: kkSave, balanceFn: kkBalance, applyFn: kkApplyBalance },
+    // Malibu ротируется по дневной бесплатной квоте токенов, а не по предоплате:
+    // у donation-аккаунта `available` всегда $0.000000, и денежный порог объявлял
+    // живой ключ пустым (найдено 12.12.2026: `unit: usd`, `poolReady: 0` при
+    // `daily_tokens_remaining: 867841`). Деньги остаются в записи пула для платных
+    // моделей, но кандидата отбирает квота - так же, как у Premier сообщения.
+    mb: { tag: 'malibu',     label: 'Malibu',     host: 'malibu.tech',     keyFile: MB_ACTIVE_KEY_FILE, load: mbLoad, save: mbSave, balanceFn: mbBalance, applyFn: mbApplyBalance, quotaMode: true },
     tq: { tag: 'talos',     label: 'TalosAPI',     host: 'talosapi.com',     keyFile: TQ_ACTIVE_KEY_FILE, load: tqLoad, save: tqSave, balanceFn: tqBalance, applyFn: tqApplyBalance },
     // 🪤 `minBal`: у площадки аккаунты по $0.10 — это норма её онбординга, а общая планка
     // MONEY_MIN_BAL = $2.0 объявляла их непригодными («pool-dry» при пяти живых аккаунтах,
@@ -39520,6 +40339,9 @@ function moneyLeft(s, p) {
         if (!q || q.unlimited) return null;
         if (q.unit === 'percent') return Number.isFinite(q.remainingPct) ? q.remainingPct : null;
         if (q.unit === 'messages' && Number.isFinite(q.remaining)) return q.limit > 0 ? q.remaining / q.limit * 100 : 0;
+        // Malibu: дневные бесплатные токены. Шкала - доля остатка, чтобы пул
+        // сравнивался одним числом независимо от размера суточного лимита.
+        if (q.unit === 'tokens' && Number.isFinite(q.remaining)) return q.limit > 0 ? q.remaining / q.limit * 100 : 0;
         return null;
     }
     return typeof (s && s.balance) === 'number' ? s.balance : null;
@@ -39608,6 +40430,9 @@ async function moneyRotate(p, opts = {}) {
                 if (from.quota?.unit === 'percent' && !from.quota.unlimited) {
                     from.quota = { ...from.quota, remainingPct: 0, usedPct: Math.max(100, from.quota.usedPct || 0) };
                 } else if (from.quota?.unit === 'messages') {
+                    from.quota = { ...from.quota, remaining: 0, used: from.quota.limit ?? from.quota.used };
+                } else if (from.quota?.unit === 'tokens') {
+                    // Malibu: шлюз отказал по дневной квоте - остаток 0 до сброса.
                     from.quota = { ...from.quota, remaining: 0, used: from.quota.limit ?? from.quota.used };
                 } else from.quota = null;
             } else {
@@ -39864,6 +40689,7 @@ async function handleVyceaiModels(req, res) {
         if (!upstream.ok) return jsonRes(res, upstream.status, { error: 'upstream ' + upstream.status });
         const data = await upstream.json();
         const models = (data.data || []).map(m => m.id || m).sort();
+        observePickerTab(req, 'vyce_openai', data);
         jsonRes(res, 200, { models });
     } catch (e) { jsonRes(res, 502, { error: e.message }); }
 }
@@ -40176,9 +41002,15 @@ const apiGatewayProduction = createProductionApiGateway({
     opencodeJournalPath: process.env.API_GATEWAY_OPENCODE_JOURNAL || undefined,
     canWrite: a6Routes.canWrite,
     validatePublication: input => a6Gateway.validatePublication(input),
+    pickerCatalogProviders: () => ['premier', 'talos', ...pickerCatalogs.providers()],
+    getPickerCatalog: p => p === 'premier' ? PM_MODEL_CATALOG.snapshot()
+        : p === 'talos' ? TQ_MODEL_CATALOG.snapshot() : pickerCatalogs.snapshot(p),
+    onAutoAddEnabled: provider => schedulePickerCatalogRefresh(provider),
     getModelAvailability: () => {
-        const premier = PM_MODEL_CATALOG.availability();
-        return id => id.startsWith('premier/') ? premier(id.slice('premier/'.length)) : undefined;
+        let premier, talos;
+        const passive = pickerCatalogs.availability();
+        return id => id.startsWith('premier/') ? (premier ??= PM_MODEL_CATALOG.availability())(id.slice('premier/'.length))
+            : id.startsWith('talos/') ? (talos ??= TQ_MODEL_CATALOG.availability())(id.slice('talos/'.length)) : passive(id);
     },
     candidateOptions: {
         providers: [],
@@ -41203,6 +42035,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/ar/set-github') return handleArSetGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/go/set-github') return handleGoSetGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/set-github') return handleKkSetGithub(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/mb/set-github') return handleMbSetGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/tq/set-github') return handleTqSetGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/fg/set-github') return handleFgSetGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kv/set-github') return handleKvSetGithub(req, res);
@@ -41278,6 +42111,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url === '/__switch/api/go/keepalive/state')  return keepaliveGo.state(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/go/keepalive/config') return keepaliveGo.config(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/kk/keepalive/state')  return keepaliveKk.state(req, res);
+    if (req.method === 'GET'  && req.url === '/__switch/api/mb/keepalive/state')  return keepaliveMb.state(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/tq/keepalive/state')  return keepaliveTq.state(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/uc/keepalive/state')  return keepaliveUc.state(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/xc/keepalive/state')  return keepaliveXc.state(req, res);
@@ -41299,6 +42133,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url === '/__switch/api/uk/keepalive/state')  return keepaliveUk.state(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/ap/keepalive/state')  return keepaliveAp.state(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/keepalive/config') return keepaliveKk.config(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/mb/keepalive/config') return keepaliveMb.config(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/tq/keepalive/config') return keepaliveTq.config(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/keepalive/config') return keepaliveUc.config(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/xc/keepalive/config') return keepaliveXc.config(req, res);
@@ -41338,6 +42173,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/tb/keepalive/latency')) return keepaliveTb.latency(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/go/keepalive/latency')) return keepaliveGo.latency(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/keepalive/latency')) return keepaliveKk.latency(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/mb/keepalive/latency')) return keepaliveMb.latency(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/tq/keepalive/latency')) return keepaliveTq.latency(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uc/keepalive/latency')) return keepaliveUc.latency(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/xc/keepalive/latency')) return keepaliveXc.latency(req, res);
@@ -41403,6 +42239,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/go/import')   return handleGoImport(req, res);
     // ── KKtoken (восьмая вкладка) — те же 22 роута, что у go ───────────────
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/sessions')) return handleKkSessions(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/mb/sessions')) return handleMbSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/tq/sessions')) return handleTqSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uc/sessions')) return handleUcSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/xc/sessions')) return handleXcSessions(req, res);
@@ -41423,6 +42260,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/bai/sessions')) return handleBaiSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uk/sessions')) return handleUkSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/ping'))     return handleKkPing(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/mb/ping'))     return handleMbPing(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/tq/ping'))     return handleTqPing(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uc/ping'))     return handleUcPing(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/xc/ping'))     return handleXcPing(req, res);
@@ -41443,6 +42281,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/bai/ping'))     return handleBaiPing(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uk/ping'))     return handleUkPing(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/balance'))  return handleKkBalance(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/mb/balance'))  return handleMbBalance(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/tq/balance'))  return handleTqBalance(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uc/balance'))  return handleUcBalance(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/xc/balance'))  return handleXcBalance(req, res);
@@ -41463,6 +42302,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/bai/balance'))  return handleBaiBalance(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uk/balance'))  return handleUkBalance(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/models'))   return handleKkModels(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/mb/models'))   return handleMbModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/tq/models'))   return handleTqModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uc/models'))   return handleUcModels(req, res);
     if (['GET', 'POST'].includes(req.method) && req.url.split('?')[0] === '/__switch/api/xc/model-tests') return handleXcModelTests(req, res);
@@ -41484,6 +42324,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/bai/models'))   return handleBaiModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uk/models'))   return handleUkModels(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/kk/active-model') return jsonRes(res, 200, { model: kkReadActiveModel() || null });
+    if (req.method === 'GET'  && req.url === '/__switch/api/mb/active-model') return jsonRes(res, 200, { model: mbReadActiveModel() || null });
     if (req.method === 'GET'  && req.url === '/__switch/api/tq/active-model') return jsonRes(res, 200, { model: tqReadActiveModel() || null });
     if (req.method === 'GET'  && req.url === '/__switch/api/uc/active-model') return jsonRes(res, 200, { model: ucReadActiveModel() || null });
     if (req.method === 'GET'  && req.url === '/__switch/api/xc/active-model') return jsonRes(res, 200, { model: xcReadActiveModel() || null });
@@ -41504,6 +42345,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url === '/__switch/api/bai/active-model') return jsonRes(res, 200, { model: baiReadActiveModel() || null });
     if (req.method === 'GET'  && req.url === '/__switch/api/uk/active-model') return jsonRes(res, 200, { model: ukReadActiveModel() || null });
     if (req.method === 'GET'  && req.url === '/__switch/api/kk/modelmap') return jsonRes(res, 200, { ok: true, modelMap: kkReadModelMap() });
+    if (req.method === 'GET'  && req.url === '/__switch/api/mb/modelmap') return jsonRes(res, 200, { ok: true, modelMap: mbReadModelMap() });
     if (req.method === 'GET'  && req.url === '/__switch/api/tq/modelmap') return jsonRes(res, 200, { ok: true, modelMap: tqReadModelMap() });
     if (req.method === 'GET'  && req.url === '/__switch/api/uc/modelmap') return jsonRes(res, 200, { ok: true, modelMap: ucReadModelMap() });
     if (req.method === 'GET'  && req.url === '/__switch/api/xc/modelmap') return jsonRes(res, 200, { ok: true, modelMap: xcReadModelMap() });
@@ -41525,6 +42367,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url === '/__switch/api/bai/modelmap') return jsonRes(res, 200, { ok: true, modelMap: baiReadModelMap() });
     if (req.method === 'GET'  && req.url === '/__switch/api/uk/modelmap') return jsonRes(res, 200, { ok: true, modelMap: ukReadModelMap() });
     if (req.method === 'POST' && req.url === '/__switch/api/kk/add')       return handleKkAdd(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/mb/add')       return handleMbAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/tq/add')       return handleTqAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/add')       return handleUcAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/xc/add')       return handleXcAdd(req, res);
@@ -41545,6 +42388,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/add')       return handleBaiAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/add')       return handleUkAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/key')       return handleKkSetKey(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/mb/key')       return handleMbSetKey(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/tq/key')       return handleTqSetKey(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/key')       return handleUcSetKey(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/xc/key')       return handleXcSetKey(req, res);
@@ -41566,6 +42410,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/key')       return handleBaiSetKey(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/key')       return handleUkSetKey(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/rename')    return handleKkRename(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/mb/rename')    return handleMbRename(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/tq/rename')    return handleTqRename(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/rename')    return handleUcRename(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/xc/rename')    return handleXcRename(req, res);
@@ -41586,6 +42431,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/rename')    return handleBaiRename(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/rename')    return handleUkRename(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/delete')    return handleKkDelete(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/mb/delete')    return handleMbDelete(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/tq/delete')    return handleTqDelete(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/delete')    return handleUcDelete(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/xc/delete')    return handleXcDelete(req, res);
@@ -41606,6 +42452,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/delete')    return handleBaiDelete(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/delete')    return handleUkDelete(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/activate')  return handleKkActivate(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/mb/activate')  return handleMbActivate(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/tq/activate')  return handleTqActivate(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/activate')  return handleUcActivate(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/xc/activate')  return handleXcActivate(req, res);
@@ -41626,6 +42473,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/activate')  return handleBaiActivate(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/activate')  return handleUkActivate(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/set-model') return handleKkSetModel(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/mb/set-model') return handleMbSetModel(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/tq/set-model') return handleTqSetModel(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/set-model') return handleUcSetModel(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/xc/set-model') return handleXcSetModel(req, res);
@@ -41646,6 +42494,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/set-model') return handleBaiSetModel(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/set-model') return handleUkSetModel(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/set-balance') return handleKkSetBalance(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/mb/set-balance') return handleMbSetBalance(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/tq/set-balance') return handleTqSetBalance(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/set-balance') return handleUcSetBalance(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/xc/set-balance') return handleXcSetBalance(req, res);
@@ -41666,6 +42515,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/set-balance') return handleBaiSetBalance(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/set-balance') return handleUkSetBalance(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/map-profiles') return handleKkMapProfiles(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/mb/map-profiles') return handleMbMapProfiles(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/tq/map-profiles') return handleTqMapProfiles(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/fg/map-profiles') return handleFgMapProfiles(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kv/map-profiles') return handleKvMapProfiles(req, res);
@@ -41676,6 +42526,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bd/map-profiles') return handleBdMapProfiles(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/nv/map-profiles') return handleNvMapProfiles(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/modelmap')  return handleKkModelMap(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/mb/modelmap')  return handleMbModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/tq/modelmap')  return handleTqModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/modelmap')  return handleUcModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/xc/modelmap')  return handleXcModelMap(req, res);
@@ -41688,6 +42539,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/dc/modelmap')  return handleDcModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/cp/modelmap')  return handleCpModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/session/open') return handleKkSessionOpen(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/mb/session/open') return handleMbSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/tq/session/open') return handleTqSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/session/open') return handleUcSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/xc/session/open') return handleXcSessionOpen(req, res);
@@ -41712,6 +42564,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/session/open') return handleBaiSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/session/open') return handleUkSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/share')    return handleKkShare(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/mb/share')    return handleMbShare(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/tq/share')    return handleTqShare(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/share')    return handleUcShare(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/xc/share')    return handleXcShare(req, res);
@@ -41732,6 +42585,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/share')    return handleBaiShare(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/share')    return handleUkShare(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/import')   return handleKkImport(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/mb/import')   return handleMbImport(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/tq/import')   return handleTqImport(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/import')   return handleUcImport(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/xc/import')   return handleXcImport(req, res);
@@ -42043,6 +42897,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/ar/add-github')       return handleArAddGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/go/add-github')       return handleGoAddGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/add-github')       return handleKkAddGithub(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/mb/add-github')       return handleMbAddGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/tq/add-github')       return handleTqAddGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/fg/add-github')       return handleFgAddGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kv/add-github')       return handleKvAddGithub(req, res);
@@ -42157,7 +43012,7 @@ if (req.method === 'POST' && req.url === '/__switch/api/custom/scan')           
     // в этой строке (nova - с 17.09). Добавлены обе; класс закрыт утверждением в
     // `tools/check-autorotate.js` §18, которое сверяет ВЕСЬ реестр, а не одну `od`.
     {
-        const m = /^\/__switch\/api\/(ar|go|tb|xp|jw|sk|ts|kk|tq|uc|xc|fg|kv|tr|pm|vn|dc|cp|ab|fx|ls|nv|ap|hn|ak|rm|od|bd)\/(rotate|auto\/status|auto\/start|auto\/stop)$/.exec(req.url || '');
+        const m = /^\/__switch\/api\/(ar|go|tb|xp|jw|sk|ts|kk|mb|tq|uc|xc|fg|kv|tr|pm|vn|dc|cp|ab|fx|ls|nv|ap|hn|ak|rm|od|bd)\/(rotate|auto\/status|auto\/start|auto\/stop)$/.exec(req.url || '');
         if (m) {
             const [, p, what] = m;
             if (what === 'rotate') {
@@ -42934,6 +43789,9 @@ process.on('unhandledRejection', (err) => {
 });
 
 const skipBootChildren = process.env.SWITCHER_NO_BOOT_CHILDREN === '1';
+// A dashboard-only restart keeps the existing child listeners. Unlike fixture
+// mode it must still restore dashboard state and refresh the model pickers.
+const launchBootChildren = !skipBootChildren && !process.argv.includes('--preserve-boot-children');
 server.listen(LISTEN_PORT, () => {
     console.log(`ABUSE HUB on http://localhost:${LISTEN_PORT}/__switch`);
     if (!skipBootChildren) {
@@ -42948,8 +43806,10 @@ server.listen(LISTEN_PORT, () => {
     console.log(`  edits ${SETTINGS_FILE}`);
     console.log(`  current target: ${currentTarget()}`);
     console.log(`  API Gateway OpenCode recovery: ${apiGatewayOpenCodeRecovery.recovered || 'none'}`);
-    // Catalog evidence is in-memory. Do not leave last run's missing labels after restart.
-    refreshPmPickerAvailability();
+    // Keep previous visibility until fresh evidence, even with no dashboard tab open.
+    const checkPickerCatalogs = () => refreshPublishedCatalogs().catch(() => logLine('Picker: не удалось проверить каталог'));
+    checkPickerCatalogs();
+    setInterval(checkPickerCatalogs, 60_000).unref();
     console.log(`  backends: ${Object.keys(BACKENDS).join(', ')}`);
 
     // Громко про нативный модуль: без собранного better-sqlite3 куки профилей не
@@ -43011,7 +43871,9 @@ server.listen(LISTEN_PORT, () => {
     // показывала «данные устарели» на живых аккаунтах. Чтение квоты сообщений не тратит
     // (замер 25.10), поэтому обновляем фоном, как баланс у денежных шлюзов.
     pmQuotaStart();
+    }
 
+    if (launchBootChildren) {
     // Автостарт Grok launcher — чтобы UI-вкладка «Grok Cookie Sessions» работала
     // сразу после запуска дашборда, без ручного `python launcher.py`.
     grokLauncherStart().catch(e => console.log('  Grok launcher start error:', e.message));
@@ -43070,14 +43932,14 @@ server.listen(LISTEN_PORT, () => {
     // Front-door (:20100) — единый вход Claude Code. Поднимаем всегда: с включённым
     // тумблером это единственный бэкенд CC, а с выключенным просто ждёт наготове,
     // чтобы включение не требовало рестарта дашборда.
-    if (!skipBootChildren) {
+    if (launchBootChildren) {
         keepaliveBring(frontdoorPort(), { force: true }).then(r => {
             if (!r.ok) console.log('  front-door spawn error:', r.error || '?');
             else console.log(`  front-door recreated on :${frontdoorPort()}`);
             if (frontdoorConfig().enabled) console.log(`  front-door: ВКЛЮЧЁН, активный бэкенд ${currentTarget()}`);
         }).catch(e => console.log('  front-door spawn error:', e.message));
     } else {
-        console.log('  boot children: пропущены (SWITCHER_NO_BOOT_CHILDREN=1)');
+        console.log(skipBootChildren ? '  boot children: пропущены (SWITCHER_NO_BOOT_CHILDREN=1)' : '  boot children: existing processes preserved');
     }
 });
 

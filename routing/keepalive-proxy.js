@@ -392,6 +392,58 @@ function stripClaudeOnlyFields(body) {
         return Buffer.from(JSON.stringify(j), 'utf8');
     } catch (e) { return null; }
 }
+// ── mid-conversation system в messages[] (12.12.2026) ────────────────────────
+// 🔴 Живой случай: владелец переключил Claude Code на Malibu и получил
+//   `400 messages[1].role must be user or assistant`.
+// Причина — новая beta самого клиента. Claude Code 2.1.270 (проверено по снимку
+// заголовков `runtime/faildump/reqhdr-*.json`) шлёт в `anthropic-beta` набор
+// `mid-conversation-system-2026-04-07` и `mid-conversation-tool-changes-2026-07-01`,
+// и по этому контракту инструкции посреди диалога живут ВНУТРИ `messages[]`
+// элементами `{role:"system"}`. Настоящий Anthropic это принимает, сторонние шлюзы
+// (Malibu — замер: `messages[1].role must be user or assistant`, `unsupported_content_shape`)
+// — нет, и сессия умирает на каждом ходу, потому что история едет с собой.
+//
+// Лечение: для НЕ-claude цели вынимаем такие элементы из `messages[]` и приклеиваем
+// их текст в конец top-level `system`. Семантика mid-conversation чуть теряется
+// (инструкция начинает действовать с начала, а не с середины), зато запрос живёт.
+// Обратная сторона важнее: альтернативой был полный отказ канала.
+//
+// 🪤 Порядок и роли. Вынутый элемент НЕЛЬЗЯ оставлять дыркой: `messages[]` обязан
+// остаться строгим чередованием user/assistant, иначе следующий же шлюз ругнётся на
+// «два user подряд». Поэтому соседние однотипные ходы после вынимания склеиваем.
+// Пустой `messages[]` не отдаём — такой запрос бессмысленен для любой модели.
+function hoistMidConversationSystem(body) {
+    let j;
+    try { j = JSON.parse(body.toString('utf8') || '{}'); } catch (e) { return null; }
+    if (!Array.isArray(j.messages) || !j.messages.length) return null;
+    if (!j.messages.some(m => m && m.role === 'system')) return null;
+
+    const sysText = c => (typeof c === 'string' ? c
+        : Array.isArray(c) ? c.map(b => (b && b.text) || '').join('\n') : '').trim();
+    const lifted = [];
+    const kept = [];
+    for (const m of j.messages) {
+        if (m && m.role === 'system') { const t = sysText(m.content); if (t) lifted.push(t); continue; }
+        // Склейка однотипных соседей: «два user подряд» отвергают и New-API-шлюзы.
+        const prev = kept[kept.length - 1];
+        if (prev && m && prev.role === m.role && m.role === 'user') {
+            const a = typeof prev.content === 'string' ? [{ type: 'text', text: prev.content }] : prev.content;
+            const b = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content;
+            prev.content = [...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])];
+            continue;
+        }
+        kept.push(m);
+    }
+    if (!lifted.length) return null;
+    if (!kept.length) return null;
+
+    const joined = lifted.join('\n\n');
+    if (typeof j.system === 'string') j.system = j.system.trim() ? `${j.system}\n\n${joined}` : joined;
+    else if (Array.isArray(j.system)) j.system = [...j.system, { type: 'text', text: joined }];
+    else j.system = joined;
+    j.messages = kept;
+    return { body: Buffer.from(JSON.stringify(j), 'utf8'), lifted: lifted.length };
+}
 // ── Поддельные подписи thinking-блоков (2026-09-21) ──────────────────────────
 // В телах, упавших с `400 ... Invalid \`signature\` in \`thinking\` block`, ВСЕ подписи
 // оказались обычными UUID — 117 из 117, вида `8445635e-7434-4ebe-ba00-6f2113768f60`,
@@ -2155,6 +2207,12 @@ const GW_BY_HOST = {
   'seekai.cc': 'sk',
   'true-sota.com': 'ts',
   'kktoken.cc': 'kk',
+  // api.malibu.tech - РОВНО хост апстрима: панель и API у Malibu на разных хостах
+  // (`malibu.tech` отдаёт /api/mp/v1/*, `api.malibu.tech` - инференс /v1/messages),
+  // а keepalive выводит шлюз из `upstream.hostname`. Строка `malibu.tech` здесь
+  // не срабатывала, и авторотация была выключена молча (найдено 12.12.2026).
+  'api.malibu.tech': 'mb',
+  'malibu.tech': 'mb',
   'talosapi.com': 'tq',
   'uncensoredlabs.dev': 'uc',
   'api.xingchiapi.com': 'xc',
@@ -4148,6 +4206,39 @@ const server = http.createServer((req, res) => {
         if (stripped) { reqBody = stripped; stats.remaps += 1; }
       }
     } catch (e) { /* не-JSON тело — срезать нечего */ }
+    // mid-conversation system (12.12.2026): Claude Code 2.1.270 по beta
+    // `mid-conversation-system-2026-04-07` кладёт инструкции внутрь `messages[]` с
+    // `role:"system"`, а сторонние шлюзы это отвергают (`400 messages[N].role must be
+    // user or assistant`, живой случай с Malibu).
+    // 🪤 Гейт — по ХОСТУ апстрима, а НЕ по имени модели. Первая редакция проверяла
+    // `/^claude[-_]/`, и это оказалось дырой: у Malibu В КАТАЛОГЕ есть свои `claude-opus-5.5`
+    // и `claude-sonnet-5.5` (замер 12.12: тот же `400 messages[1].role must be user or
+    // assistant`), то есть «модель зовётся claude» не значит «API принадлежит Anthropic».
+    // Настоящий Anthropic такой элемент принимает нативно — ему конвертация не нужна.
+    // 🪤 БЕЗ гейта `!exactMode`, и это ловилось живьём 12.12: front door на локальный
+    // бэкенд ставит `x-route-final:1` + `x-route-exact:1` (см. `exactBackendHeaders`), из
+    // них `exactMode=true` — и первая редакция с `!exactMode` молча пропускала ИМЕННО
+    // боевой путь Claude Code. Мои же пробы шли без этих заголовков, поэтому «работало»
+    // в тестах и не работало у владельца. `exactMode` — про РЕМАП МОДЕЛИ, а не про форму
+    // `messages[]`: конвертация обязана работать на любом пути.
+    if (!/(^|\.)anthropic\.com$/i.test(upstream.hostname)) {
+      try {
+        const hoisted = hoistMidConversationSystem(reqBody);
+        if (hoisted) {
+          log(`${req.method} ${reqPath} mid-conversation system: вынул ${hoisted.lifted} блок(ов) `
+            + `из messages[] в top-level system (${reqBody.length}Б → ${hoisted.body.length}Б)`);
+          reqBody = hoisted.body;
+          // 🪤 В exact-режиме (front door на локальный бэкенд) отправляется НЕ `reqBody`,
+          // а замороженная копия `exactBody` (см. `const body = exactMode ? exactBody :
+          // reqBody` перед forward). Правка одного `reqBody` там не доезжает до апстрима:
+          // живой symptom — `inBytes === outBytes` в снимке заголовков, то есть тело ушло
+          // байт в байт. Держим копию в синхроне; модель не трогаем, поэтому проверка
+          // `assertExactAttemptModel`, уже прошедшая выше, остаётся в силе.
+          if (exactMode) exactBody = reqBody;
+          stats.remaps += 1;
+        }
+      } catch (e) { /* не-JSON — вынимать нечего */ }
+    }
     // Блоки рассуждений с поддельной подписью — вон из истории, но ТОЛЬКО на claude-цель (21.09).
     // 🪤 Срезать всем целям нельзя, и это поймано пробой сразу после первой выкатки: сервер
     // рассуждений (deepseek-v4-flash, куда уходит подмена при пустом пуле) поддельные подписи
@@ -4754,6 +4845,7 @@ if (process.argv[2] === 'selftest') {
   assert.strictEqual(GW_BY_HOST['agentrouter.org'], 'ar', 'agentrouter.org → пул ar');
   assert.strictEqual(GW_BY_HOST['api.justwoker.icu'], 'jw', 'api.justwoker.icu (с поддоменом!) → пул jw');
   assert.strictEqual(GW_BY_HOST['seekai.cc'], 'sk', 'seekai.cc → пул sk');
+  assert.strictEqual(GW_BY_HOST['api.malibu.tech'], 'mb', 'api.malibu.tech → пул mb (инференс-хост, не витрина)');
   assert.ok(FLAT_RATE_HOSTS.has('seekai.cc'), 'seekai.cc в плоских тарифах — мульти-запрос выключен (замер 24.08: ~3.2¢ за вызов)');
   assert.strictEqual(GW_BY_HOST['api.hcnsec.cn'], 'hn', 'api.hcnsec.cn (с поддоменом!) → пул hn');
   assert.ok(!FLAT_RATE_HOSTS.has('api.hcnsec.cn'), 'hcnsec тарифицируется по токенам, не за запрос — в плоских его быть не должно');

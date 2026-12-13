@@ -714,55 +714,80 @@ function handleMessages(req, res, body) {
         return handleResponsesStreaming(res, claudeReq, makeRequest);
     }
 
-    const activeRequest = makeRequest((upRes) => {
-        upRes.setEncoding('utf8');
-        upRes.on('error', () => claudeError(res, 502, 'upstream response interrupted', 'api_error'));
-        if (upRes.statusCode !== 200) {
-            let errBody = '';
-            upRes.on('data', c => errBody += c);
-            upRes.on('end', () => {
-                let message = errBody.slice(0, 500);
-                let code = '';
-                try {
-                    const parsed = JSON.parse(errBody);
-                    message = (parsed.error && (parsed.error.message || parsed.error.type)) || parsed.message || message;
-                    code = (parsed.error && parsed.error.code) || parsed.code || '';
-                } catch {}
-                logLine(`upstream ${upRes.statusCode}: ${String(message).slice(0, 200)}`);
-                const errType = upRes.statusCode === 401 ? 'authentication_error'
-                    : upRes.statusCode === 429 ? 'rate_limit_error'
-                    : upRes.statusCode >= 500 ? 'api_error' : 'invalid_request_error';
-                const groupClosed = /group does not allow|chat_completions_disabled/.test(message);
-                claudeError(res, upRes.statusCode,
-                    groupClosed ? 'xingchi закрыл прямой путь: площадка обслуживает только /v1/responses (и только для харнесс-клиентов по User-Agent)' : message,
-                    errType);
+    // 🔴 Площадка принимает ТОЛЬКО стрим: «本站仅支持流式交互编程 (stream=true)».
+    // 13.12 Hermes на одном ходе прислал не-стрим (`stream=false items=18 tools=22`)
+    // и получил «HTTP 400 Invalid request». Поэтому не-стрим клиента обслуживаем
+    // стримом у апстрима, а ответ собираем сами из события `response.completed`.
+    respReq.stream = true;
+    let activeRequest = null;
+    const runAggregate = () => {
+        let final = null;
+        activeRequest = upstreamRequest('/responses', apiKey, respReq, (upRes) => {
+            upRes.setEncoding('utf8');
+            if (upRes.statusCode !== 200) {
+                let errBody = '';
+                upRes.on('data', c => errBody += c);
+                upRes.on('end', () => {
+                    let message = errBody.slice(0, 500);
+                    let code = '';
+                    try {
+                        const parsed = JSON.parse(errBody);
+                        message = (parsed.error && (parsed.error.message || parsed.error.type)) || parsed.message || message;
+                        code = (parsed.error && parsed.error.code) || parsed.code || '';
+                    } catch {}
+                    logLine(`upstream ${upRes.statusCode}: ${String(message).slice(0, 200)}`);
+                    const errType = upRes.statusCode === 401 ? 'authentication_error'
+                        : upRes.statusCode === 429 ? 'rate_limit_error'
+                        : upRes.statusCode >= 500 ? 'api_error' : 'invalid_request_error';
+                    const groupClosed = /group does not allow|chat_completions_disabled/.test(message);
+                    claudeError(res, upRes.statusCode,
+                        groupClosed ? 'xingchi закрыл прямой путь: площадка обслуживает только /v1/responses (и только для харнесс-клиентов по User-Agent)' : message,
+                        errType);
+                });
+                return;
+            }
+            let buf = '';
+            upRes.on('data', d => {
+                buf += d;
+                let i;
+                while ((i = buf.indexOf('\n\n')) >= 0) {
+                    const chunk = buf.slice(0, i);
+                    buf = buf.slice(i + 2);
+                    for (const line of chunk.split('\n')) {
+                        const m = /^data:\s?(.*)$/.exec(line);
+                        if (!m) continue;
+                        const payload = m[1].trim();
+                        if (!payload || payload === '[DONE]') continue;
+                        let ev;
+                        try { ev = JSON.parse(payload); } catch { continue; }
+                        if (ev.type === 'response.completed' || ev.type === 'response.incomplete' || ev.type === 'response.failed') {
+                            final = ev.response || ev;
+                        }
+                    }
+                }
             });
-            return;
-        }
-        let b = '';
-        upRes.on('data', c => b += c);
-        upRes.on('end', () => {
-            try {
-                const parsed = JSON.parse(b);
-                // Отказ может приехать телом с кодом 200 — та же семья, что ловится в стриме.
-                const failed = parsed.error || !['completed', 'incomplete'].includes(parsed.status);
+            upRes.on('end', () => {
+                if (!final) return claudeError(res, 502, 'upstream не прислал response.completed', 'api_error');
+                const failed = final.error || !['completed', 'incomplete'].includes(final.status);
                 if (failed) {
-                    const info = responsesErrorInfo(parsed) || { code: 'failed', message: 'upstream вернул отказ', transient: false };
-                    logLine(`responses (non-stream) отказ: ${info.code} — ${String(info.message).slice(0, 160)}`);
+                    const info = responsesErrorInfo(final) || { code: 'failed', message: 'upstream вернул отказ', transient: false };
+                    logLine(`responses (aggregated) отказ: ${info.code} — ${String(info.message).slice(0, 160)}`);
                     return claudeError(res, info.transient ? 429 : 502, info.message,
                         info.transient ? 'rate_limit_error' : 'api_error');
                 }
-                writeJSON(res, 200, convertResponsesToClaude(parsed, claudeReq));
-            } catch (e) {
-                logLine(`responses (non-stream) parse failed: ${e.message}`);
-                claudeError(res, 502, 'upstream ответ не разобрался: ' + e.message, 'api_error');
-            }
+                try { writeJSON(res, 200, convertResponsesToClaude(final, claudeReq)); }
+                catch (e) {
+                    logLine(`responses (aggregated) convert failed: ${e.message}`);
+                    claudeError(res, 502, 'upstream ответ не разобрался: ' + e.message, 'api_error');
+                }
+            });
+        }, (err) => {
+            logLine(`responses upstream error: ${err.message}`);
+            claudeError(res, 502, 'upstream: ' + err.message);
         });
-    }, (err) => {
-        logLine(`responses upstream error: ${err.message}`);
-        claudeError(res, 502, 'upstream: ' + err.message);
-    });
-    const cancelUpstream = () => activeRequest.destroy();
+    };
+    runAggregate();
+    const cancelUpstream = () => { if (activeRequest && !activeRequest.destroyed) activeRequest.destroy(); };
     res.on('close', cancelUpstream);
     res.on('error', cancelUpstream);
 }

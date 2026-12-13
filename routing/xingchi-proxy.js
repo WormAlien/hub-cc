@@ -292,59 +292,71 @@ function reasoningEffortForResponses(claudeReq) {
     return 'xhigh';
 }
 
-// Сколько assistant-сообщений максимум отправлять наверх. Площадка отклоняет тело,
-// где их 100 и больше (замер 13.12.2026 на живом ключе: 99 -> 200, 100 -> 400
-// «已回复 100 轮»). Берём 90 - запас на служебные ходы, которые конвертер добавляет сам.
+// Потолки истории для площадки Xingchi. Она отклоняет запрос 400 «已回复 N 轮» не по
+// сессии и не накопительно, а по содержимому ТЕЛА. Замеры 13.12.2026 (живой ключ):
+//   • 99 assistant-сообщений -> 200, 100 -> 400;
+//   • одни вызовы инструментов: 90 -> 200, 100 -> 400;
+//   • смесь: 14 ходов + 98 вызовов (112) -> 200, 14 + 112 (126) -> 400;
+//   • 30 ходов + 90 вызовов (120) -> 200, а 20 + 100 (120) -> 400.
+// Точное правило нелинейное, поэтому держим запас по ВСЕМ трём измерениям сразу:
+// ходы модели, вызовы инструментов и общее число элементов истории.
 const TURNS_LIMIT = 100;
-const TURNS_SAFE = Number(process.env.XC_TURNS_SAFE || 90);
+const TURNS_SAFE = Number(process.env.XC_TURNS_SAFE || 45);
+const CALLS_SAFE = Number(process.env.XC_CALLS_SAFE || 45);
+const ITEMS_SAFE = Number(process.env.XC_ITEMS_SAFE || 140);
 
-// Обрезка истории под лимит ходов площадки.
-//
-// 🔴 Что измерено (13.12.2026, живой ключ): лимит считается по ТЕЛУ запроса, а не по
-// сессии и не накопительно. 99 assistant-сообщений -> 200, 100 -> 400; размер роли не
-// играет (99 сообщений по 4 КБ проходят); шесть запросов подряд по одному сообщению -
-// все 200. Поэтому обход честный: не отправлять больше TURNS_SAFE ходов, а старые
-// выкидывать. Модель при этом помнит начало диалога - проверено: кодовое слово из
-// первого сообщения на 90 ходах всё равно вспомнила.
+// Обрезка истории под потолки площадки.
 //
 // Режем ЦЕЛЫМИ ходами от начала: до первого оставленного хода не должно остаться
 // висящих `function_call_output` (без своего `function_call` площадка отвечает 400
 // «No tool call found») и ответов пользователя без вопроса.
+//
+// 🪤 Плата: старые ходы до модели не доезжают. Проверено, что модель всё равно помнит
+// начало диалога (кодовое слово из первого сообщения на 90 ходах вспомнила) - но
+// рассчитывать на это нельзя, это поведение модели, а не гарантия контракта.
 function trimHistory(respReq) {
     const input = Array.isArray(respReq && respReq.input) ? respReq.input : [];
-    const total = input.filter(item => item && item.role === 'assistant').length;
-    if (total <= TURNS_SAFE) return { assistant: total, dropped: 0 };
+    const count = (list, pred) => list.filter(pred).length;
+    const isAssistant = item => item && item.role === 'assistant';
+    const isCall = item => item && item.type === 'function_call';
+    const over = list => count(list, isAssistant) > TURNS_SAFE
+        || count(list, isCall) > CALLS_SAFE
+        || list.length > ITEMS_SAFE;
+    if (!over(input)) {
+        return { assistant: count(input, isAssistant), calls: count(input, isCall), dropped: 0 };
+    }
 
-    // Индекс assistant-сообщения, с которого начинается разрешённый хвост.
-    let seen = 0;
-    let cut = 0;
-    for (let i = 0; i < input.length; i += 1) {
-        if (!input[i] || input[i].role !== 'assistant') continue;
-        seen += 1;
-        if (seen === total - TURNS_SAFE) { cut = i; break; }
+    // Минимальный хвост, который точно влезает: идём с конца, набирая элементы, пока ни
+    // один из трёх лимитов не превышен. Так отбрасываются ровно самые старые ходы.
+    let keepFrom = input.length;
+    let turns = 0, calls = 0;
+    for (let i = input.length - 1; i >= 0; i -= 1) {
+        const item = input[i];
+        if (isAssistant(item)) turns += 1;
+        if (isCall(item)) calls += 1;
+        const items = input.length - i;
+        if (turns > TURNS_SAFE || calls > CALLS_SAFE || items > ITEMS_SAFE) break;
+        keepFrom = i;
     }
-    // Отступаем назад до ближайшего пользовательского сообщения или вызова инструмента,
-    // чтобы хвост начинался с полноценного хода.
-    while (cut > 0) {
-        const item = input[cut - 1];
-        if (!item) { cut -= 1; continue; }
-        if (item.role === 'user' || item.type === 'function_call') break;
-        cut -= 1;
+    // Хвост обязан начинаться с полноценного хода: не с `function_call_output` и не с
+    // ответа пользователя на выброшенный вопрос. Отступаем вперёд до такого места.
+    while (keepFrom < input.length) {
+        const item = input[keepFrom];
+        const orphanOutput = item && item.type === 'function_call_output'
+            && !input.slice(keepFrom).some(x => x && x.type === 'function_call' && x.call_id === item.call_id);
+        if (!orphanOutput && !(item && item.role === 'user' && keepFrom > 0 && isAssistant(input[keepFrom - 1]))) break;
+        keepFrom += 1;
     }
-    // Собираем хвост, выбрасывая осиротевшие результаты вызовов: площадка на такой
-    // истории отвечает 400 «No tool call found», и запрос падал бы целиком.
     const kept = [];
-    const callIds = new Set();
-    for (const item of input.slice(cut)) {
-        if (item && item.type === 'function_call') callIds.add(item.call_id);
-    }
-    for (const item of input.slice(cut)) {
+    const callIds = new Set(input.slice(keepFrom).filter(isCall).map(item => item.call_id));
+    for (const item of input.slice(keepFrom)) {
         if (item && item.type === 'function_call_output' && !callIds.has(item.call_id)) continue;
         kept.push(item);
     }
     respReq.input = kept;
     return {
-        assistant: kept.filter(item => item && item.role === 'assistant').length,
+        assistant: count(kept, isAssistant),
+        calls: count(kept, isCall),
         dropped: input.length - kept.length,
     };
 }
@@ -847,7 +859,7 @@ function handleMessages(req, res, body) {
     noteTurns(req, respReq, trimmed);
     // Заголовок с текущим счётом: видно в логах и удобно для троттлинга.
     try { res.setHeader('x-xingchi-turns', `${assistantItems}/${TURNS_LIMIT}`); } catch { /* заголовки уже отправлены */ }
-    logLine(`/v1/messages ${claudeReq.model} → /v1/responses stream=${!!claudeReq.stream} items=${respReq.input.length} tools=${(respReq.tools || []).length} turns=${assistantItems}/${TURNS_LIMIT}${trimmed.dropped ? ` trimmed=${trimmed.dropped}` : ''}${effort ? ` effort=${effort}` : ''}`);
+    logLine(`/v1/messages ${claudeReq.model} → /v1/responses stream=${!!claudeReq.stream} items=${respReq.input.length} tools=${(respReq.tools || []).length} turns=${assistantItems}/${TURNS_LIMIT}${Number.isFinite(trimmed.calls) ? ` calls=${trimmed.calls}` : ''}${trimmed.dropped ? ` trimmed=${trimmed.dropped}` : ''}${effort ? ` effort=${effort}` : ''}`);
 
     const makeRequest = (onResponse, onError) =>
         upstreamRequest('/responses', apiKey, respReq, onResponse, onError);

@@ -20,10 +20,20 @@ const http = require('node:http');
         let raw = ''; for await (const c of req) raw += c;
         const body = JSON.parse(raw);
         assert.equal(body.model, 'gpt-6.1-sol');
-        assert.equal(body.stream, false);
+        // 🔴 Проба идёт СТРИМОМ: не-стрим площадка режет 403 «только стриминг»
+        // (замер 13.12.2026). Фикстура отвечает как настоящий апстрим - SSE с
+        // финальным событием response.completed.
+        assert.equal(body.stream, true);
         if (mode === 'slow') await new Promise(r => setTimeout(r, 800));
         if (mode === 'fail') { res.writeHead(503); res.end(JSON.stringify({ error: { message: 'Service unavailable secret-A' } })); }
-        else res.end(JSON.stringify({ status: 'completed', output: mode === 'empty' ? [] : [{ type: 'message', content: [{ type: 'output_text', text: 'OK' }] }] }));
+        else {
+            const frame = payload => `data: ${JSON.stringify(payload)}\n\n`;
+            const completed = mode === 'empty'
+                ? { type: 'response.completed', response: { status: 'completed', output: [] } }
+                : { type: 'response.completed', response: { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'OK' }] }] } };
+            res.writeHead(200, { 'content-type': 'text/event-stream' });
+            res.end(frame({ type: 'response.created', response: { status: 'in_progress' } }) + frame(completed));
+        }
     });
     await new Promise(r => server.listen(0, '127.0.0.1', r));
     const options = { accounts: () => accounts, cacheFile, now: () => now,

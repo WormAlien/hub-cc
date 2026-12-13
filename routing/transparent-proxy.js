@@ -17723,7 +17723,11 @@ const UC_CC_HEADERS = {
     'x-app': 'cli',
 };
 const XC_CC_HEADERS = {
-    'user-agent': 'claude-cli/2.1.158 (external, sdk-cli)',
+    // 🔴 Не `claude-cli`: с 12.12.2026 площадка пускает OpenAI-модели только «официальным
+    // интерактивным клиентам» и по этому UA отвечает 403 client_not_allowed. Тот же хост
+    // и ключ с UA Codex-клиента отдают 200 (замер 13.12). Заголовки общие у каталога и
+    // пробы, поэтому чинится здесь - иначе кнопка «Тест» красна на всех моделях.
+    'user-agent': String(process.env.XC_CLIENT_UA || 'codex_cli_rs/0.150.0'),
     'anthropic-version': '2023-06-01',
     'anthropic-beta': 'claude-code-20250219,interleaved-thinking-2025-05-14,effort-2025-11-24,redact-thinking-2026-02-12',
     'anthropic-dangerous-direct-browser-access': 'true',

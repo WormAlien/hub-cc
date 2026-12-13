@@ -33,17 +33,34 @@ function createXingchiModelTest({ accounts, cacheFile, baseUrl = 'https://api.xi
             const controller = new AbortController();
             const timer = setTimeout(() => controller.abort(), timeoutMs);
             try {
+                // 🔴 Площадка принимает ТОЛЬКО стрим: не-стрим отвечает 403 «本站仅支持流式
+                // 交互编程 (stream=true)». Поэтому проба идёт стримом и собирает финальное
+                // событие сама - иначе кнопка «Тест» красна на всех моделях (13.12.2026).
                 const response = await fetchImpl(`${baseUrl}/responses`, {
                     method: 'POST', signal: controller.signal,
                     headers: { ...headers, 'Content-Type': 'application/json', Authorization: `Bearer ${row.api_key}` },
-                    body: JSON.stringify({ model, input: 'Reply only OK.', max_output_tokens: 64, stream: false }),
+                    body: JSON.stringify({ model, input: 'Reply only OK.', max_output_tokens: 64, stream: true }),
                 });
                 httpStatus = response.status;
-                const body = await response.json();
-                const text = (body.output || []).filter(o => o.type === 'message')
-                    .flatMap(o => o.content || []).filter(c => c.type === 'output_text').map(c => c.text || '').join('').trim();
-                if (response.ok && body.status === 'completed' && text && !body.error) status = 'ok';
-                else error = String(body.error?.message || (!response.ok ? `HTTP ${httpStatus}` : 'no completed text response'));
+                const raw = await response.text();
+                let body = null;
+                for (const line of raw.split('\n')) {
+                    const m = /^data:\s?(.*)$/.exec(line);
+                    if (!m || !m[1].trim() || m[1].trim() === '[DONE]') continue;
+                    let ev;
+                    try { ev = JSON.parse(m[1]); } catch { continue; }
+                    if (ev.type === 'response.completed' || ev.type === 'response.incomplete' || ev.type === 'response.failed') {
+                        body = ev.response || ev;
+                    }
+                }
+                if (!body) {
+                    // Не стрим? Тогда тело могло прийти обычным JSON (старый режим площадки).
+                    try { body = JSON.parse(raw); } catch { body = null; }
+                }
+                const text = body ? (body.output || []).filter(o => o.type === 'message')
+                    .flatMap(o => o.content || []).filter(c => c.type === 'output_text').map(c => c.text || '').join('').trim() : '';
+                if (response.ok && body && body.status === 'completed' && text && !body.error) status = 'ok';
+                else error = String((body && body.error && body.error.message) || (!response.ok ? `HTTP ${httpStatus}` : 'no completed text response'));
             } catch (e) { error = controller.signal.aborted ? 'timeout' : String(e.message); }
             finally { clearTimeout(timer); }
             // Do not persist upstream bodies, credentials or request headers.

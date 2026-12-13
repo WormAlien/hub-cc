@@ -215,5 +215,33 @@ t('статусбар считает ходы Xingchi из подсказки к
     return true;
 });
 
+t('ходы считаются отдельно по клиентам, а не одной цифрой на всех', () => {
+    const proxy = fs.readFileSync(path.join(ROOT, 'routing', 'xingchi-proxy.js'), 'utf8');
+    // Один файл на Claude Code и Hermes врал: бар показывал ходы соседнего диалога.
+    if (!/v: 2, sessions/.test(proxy)) return 'конвертер не ведёт карту сессий';
+    if (!/x-session-id/.test(proxy)) return 'ключ сессии из x-session-id не читается';
+    if (!/claude-cli/.test(proxy) || !/hermes/.test(proxy)) return 'клиенты не разводятся по User-Agent';
+    if (!/x-xingchi-turns/.test(proxy)) return 'нет заголовка с текущим счётом';
+    const rd = fs.readFileSync(path.join(ROOT, 'routing', 'statusline-xingchi-turns.js'), 'utf8');
+    if (!/--key|wantKey/.test(rd)) return 'читатель не умеет выбирать запись по ключу';
+    return true;
+});
+
+t('обновление доставляет статусбар: install.sh зовёт enable-statusline', () => {
+    // doPostUpdate выполняет install.sh/install-mac.sh, поэтому если установщик зовёт
+    // enable-statusline.js, новый бар доезжает и при обновлении, а не только при первой
+    // установке. Рабочий скрипт живёт в репо, шим лишь читает оттуда путь - значит
+    // git pull обновляет сам бар без переустановки.
+    for (const installer of ['install.sh', 'install-mac.sh']) {
+        const src = fs.readFileSync(path.join(ROOT, installer), 'utf8');
+        if (!/tools\/enable-statusline\.js/.test(src)) return `${installer} не подключает статусбар`;
+    }
+    const hub = fs.readFileSync(path.join(ROOT, 'hub.js'), 'utf8');
+    if (!/install\.sh|install-mac\.sh/.test(hub)) return 'post-update не зовёт установщик';
+    const enabler = fs.readFileSync(path.join(ROOT, 'tools', 'enable-statusline.js'), 'utf8');
+    if (!/statusline-shim\.sh/.test(enabler)) return 'enable-statusline не копирует шим';
+    return true;
+});
+
 console.log(`\ncheck-malibu-free-tier-guard: ${pass} passed, ${fails.length} failed`);
 if (fails.length) process.exitCode = 1;

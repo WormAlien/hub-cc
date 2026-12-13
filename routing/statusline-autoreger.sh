@@ -527,7 +527,17 @@ turns_now=""; turns_limit=""
 if [ "$provider" = "xingchi" ] && [ -f "$ROUTING/statusline-xingchi-turns.js" ]; then
     # Лимит - 105 (замер 12.12.2026), переопределяется env XGATE_XINGCHI_TURNS.
     turns_limit="${XGATE_XINGCHI_TURNS:-105}"
-    turns_raw="$(node "$ROUTING/statusline-xingchi-turns.js" "$ROUTING/xingchi-turns.json" "$turns_limit" 2>/dev/null)"
+    # Файл общий на несколько клиентов (Claude Code, Hermes). Ключ - `sid:<id>` из
+    # payload, если клиент его присылает; Claude Code не присылает, и тогда конвертер
+    # развёл записи по UA: для него ключ `cc`.
+    turns_key=""
+    if [[ "$payload" =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]]; then
+        turns_key="sid:${BASH_REMATCH[1]}"
+    else
+        turns_key="cc"
+    fi
+    turns_raw="$(node "$ROUTING/statusline-xingchi-turns.js" "$ROUTING/xingchi-turns.json" \
+        --limit="$turns_limit" --key="$turns_key" 2>/dev/null)"
     case "$turns_raw" in
         v1*) IFS=$'\t' read -r _turns_v turns_now turns_limit <<< "$turns_raw" ;;
     esac

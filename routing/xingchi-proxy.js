@@ -47,9 +47,71 @@ const { logLine } = createLogger('xingchi');
 const LISTEN_PORT = Number(process.env.XC_LISTEN_PORT || 20187);
 const UPSTREAM_BASE = String(process.env.XC_UPSTREAM_BASE || 'https://api.xingchiapi.com/v1').replace(/\/+$/, '');
 const ACTIVE_KEY_FILE = process.env.XC_KEY_FILE || path.join(os.homedir(), '.claude', 'xingchi-active-key.txt');
-// Подсказка для статусбара: сколько ходов модели площадка считает в текущем диалоге.
+// Подсказка для статусбара: сколько ходов модели площадка считает в диалоге.
 // Пишет конвертер (он видит историю запроса), читает statusline-autoreger.sh.
+//
+// 🔴 КЛЮЧ - СЕССИЯ. Один файл на всех врал при двух клиентах: Claude Code и Hermes
+// перетирали друг другу цифру, и статусбар показывал ходы соседнего диалога (жалоба
+// 13.12.2026). Поэтому пишем карту `sessions[<id>]`, где id - заголовок `x-session-id`
+// (его шлёт Hermes и прокидывает front door). Клиент без заголовка пишет в `last`.
 const TURNS_FILE = path.join(__dirname, 'xingchi-turns.json');
+const TURNS_KEEP_MS = 6 * 60 * 60_000;   // старше - выбрасываем, чтобы файл не рос
+
+function sessionKeyOf(req, respReq) {
+    const headers = (req && req.headers) || {};
+    const raw = String(headers['x-session-id'] || '').trim();
+    if (raw && raw.length <= 200) return 'sid:' + raw;
+    // Клиент без заголовка. Claude Code его не присылает вовсе (замер 13.12), Hermes
+    // шлёт `x-session-id` - поэтому по UA разводим клиентов на две записи. Иначе
+    // статусбар Claude Code показывал бы ходы диалога Hermes, а это и был баг.
+    const ua = String(headers['user-agent'] || '').toLowerCase();
+    if (ua.includes('claude-cli')) return 'cc';
+    if (ua.includes('hermes')) return 'hermes';
+    // Клиент без заголовка (в замере 13.12 Claude Code его не присылал): опознаём
+    // разговор по устойчивой паре «начало системного промпта + первый текст». Оба
+    // куска стабильны в пределах диалога и различаются между клиентами.
+    const input = Array.isArray(respReq && respReq.input) ? respReq.input : [];
+    const firstUser = input.find(item => item && item.role === 'user');
+    const sys = String((respReq && respReq.instructions) || '').slice(0, 2000);
+    const head = typeof firstUser?.content === 'string'
+        ? firstUser.content.slice(0, 500)
+        : JSON.stringify((firstUser && firstUser.content) || '').slice(0, 500);
+    if (!sys && !head) return 'last';
+    return 'h:' + crypto.createHash('sha1').update(sys + '|' + head).digest('hex').slice(0, 16);
+}
+
+function noteTurns(req, respReq) {
+    const input = Array.isArray(respReq && respReq.input) ? respReq.input : [];
+    const turns = input.filter(item => item && item.role === 'assistant').length;
+    // Последний ответ модели в запросе - отпечаток диалога для статусбара: два клиента
+    // (Claude Code и Hermes) пишут в один файл, и бар обязан взять СВОЮ запись.
+    const lastAssistant = [...input].reverse().find(item => item && item.role === 'assistant');
+    const lastAnswer = lastAssistant
+        ? (typeof lastAssistant.content === 'string'
+            ? lastAssistant.content.slice(0, 160)
+            : JSON.stringify(lastAssistant.content || '').slice(0, 160))
+        : '';
+    const key = sessionKeyOf(req, respReq);
+    const now = Date.now();
+    let state = { v: 2, sessions: {}, last: { turns, updatedAt: new Date(now).toISOString() } };
+    try {
+        const prev = JSON.parse(fs.readFileSync(TURNS_FILE, 'utf8'));
+        if (prev && prev.v === 2 && prev.sessions && typeof prev.sessions === 'object') {
+            state.sessions = prev.sessions;
+        }
+    } catch { /* первый запуск или старый формат - начинаем с чистой карты */ }
+    for (const [k, v] of Object.entries(state.sessions)) {
+        if (!v || now - Date.parse(v.updatedAt || 0) > TURNS_KEEP_MS) delete state.sessions[k];
+    }
+    state.sessions[key] = { turns, limit: 105, lastAnswer, updatedAt: new Date(now).toISOString() };
+    state.last = { key, turns, updatedAt: new Date(now).toISOString() };
+    try {
+        const tmp = `${TURNS_FILE}.${process.pid}.tmp`;
+        fs.writeFileSync(tmp, JSON.stringify(state) + '\n');
+        fs.renameSync(tmp, TURNS_FILE);
+    } catch { /* файл-подсказка, не критичен */ }
+    return { turns, key };
+}
 const MODELMAP_FILE = path.join(__dirname, 'xingchi-modelmap.json');
 const MAX_TOKENS_LIMIT = 64000;
 const REQUEST_TIMEOUT_MS = 600000;
@@ -714,12 +776,11 @@ function handleMessages(req, res, body) {
     // запроса: на живой сессии 361 против 100 у провайдера.
     const assistantItems = Array.isArray(respReq.input)
         ? respReq.input.filter(item => item && item.role === 'assistant').length : 0;
-    try {
-        fs.writeFileSync(TURNS_FILE, JSON.stringify({
-            v: 1, turns: assistantItems, limit: 105, updatedAt: new Date().toISOString(),
-        }) + '\n');
-    } catch { /* файл-подсказка для статусбара, не критичен */ }
-    logLine(`/v1/messages ${claudeReq.model} → /v1/responses stream=${!!claudeReq.stream} items=${respReq.input.length} tools=${(respReq.tools || []).length} turns=${assistantItems}${effort ? ` effort=${effort}` : ''}`);
+    noteTurns(req, respReq);
+    // Заголовок с текущим счётом: видно в логах и удобно для будущего троттлинга.
+    // Наверх не уходит - это наш ответ клиенту, а не запрос наверх.
+    try { res.setHeader('x-xingchi-turns', `${assistantItems}/105`); } catch { /* заголовки уже отправлены */ }
+    logLine(`/v1/messages ${claudeReq.model} → /v1/responses stream=${!!claudeReq.stream} items=${respReq.input.length} tools=${(respReq.tools || []).length} turns=${assistantItems}/105${effort ? ` effort=${effort}` : ''}`);
 
     const makeRequest = (onResponse, onError) =>
         upstreamRequest('/responses', apiKey, respReq, onResponse, onError);

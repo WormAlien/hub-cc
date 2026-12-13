@@ -143,12 +143,26 @@ const proxySeed = takeProxySeed(label);
 
 // 🔴 Chromium молча уходит НАПРЯМУЮ, если у SOCKS-прокси есть логин с паролем: не ошибка,
 // не отказ - просто тихий выход домашним (в нашем случае нодовым) адресом, ровно то, от
-// чего прокси и защищает. Падаем явным текстом ДО запуска браузера (код 7 - как раньше).
-if (proxySeed && /^socks/i.test(proxySeed.server) && proxySeed.username) {
-  console.error('❌ SOCKS с логином и паролем: Chromium такое игнорирует и идёт напрямую.');
-  console.error('   Нужен http:// с авторизацией либо socks5 без пароля. Браузер не поднимаю.');
-  process.exit(7);
+// чего прокси и защищает. Поэтому для SOCKS с авторизацией поднимаем локальный HTTP-мост
+// (routing/lib/socks-bridge.js): наружу он ходит через SOCKS5 с кредами, а браузер видит
+// обычный http://127.0.0.1:<port> без авторизации. Мост живёт только на localhost.
+// Решение 03.12.2026 (docs/HANDOFF-2026-12-03-proxy-bridge.md), перенесено повторно.
+let proxyBridge = null;
+
+async function browserProxyFor(seed) {
+  if (!seed) return null;
+  if (!/^socks/i.test(seed.server) || !seed.username) return seed;
+  const { start } = require('../routing/lib/socks-bridge.js');
+  proxyBridge = await start(seed);
+  // Мост не должен удерживать процесс: main() завершается без process.exit, и слушающий
+  // сокет единолично держал бы event loop открытым.
+  try { proxyBridge.server.unref(); } catch { /* не критично */ }
+  console.log(`🌉 SOCKS с авторизацией → локальный мост http://127.0.0.1:${proxyBridge.port}`);
+  return { server: `http://127.0.0.1:${proxyBridge.port}` };
 }
+
+process.on('exit', () => { try { if (proxyBridge) proxyBridge.close(); } catch { /* процесс уже уходит */ } });
+
 if (proxySeed) {
   console.log(`🌐 прогон через адрес ${proxySeed.server}${proxySeed.username ? ' (с авторизацией)' : ''}`);
 }
@@ -1404,8 +1418,8 @@ async function main() {
     : '🚀 Запускаю Chromium (видимый режим)…');
   console.log(`📂 профиль аккаунта: ${profileDir} · ${fresh ? 'чистый (нужен GitHub-логин)' : 'уже есть (сохранённый)'}`);
 
-  // Browser relogin is always direct. Proxy fallback is confined to the parent process's
-  // post-browser HTTP balance check.
+  // Browser relogin goes through the pool address; SOCKS with credentials is reached via a
+  // localhost bridge (routing/lib/socks-bridge.js), so Chromium never falls back to direct.
 
   // launchPersistentContext держит профиль открытым и пишет на диск всё сам.
   // Отпечаток аккаунта: липкий UA, выбранный один раз и сохранённый на диск.
@@ -1417,6 +1431,8 @@ async function main() {
   // Прокси больше НЕ «аварийный ретрай»: адрес приходит на весь прогон и приходит из пула.
   // Прямого пути у agentrouter.org нет - нет адреса, значит прогон не начинается вовсе
   // (родитель просто не спавнит окно), а не «пойдём как-нибудь с нодового IP».
+  // SOCKS5 с кредами браузер не умеет - для него поднимается локальный мост (см. выше).
+  const browserProxy = await browserProxyFor(proxySeed);
   const context = await chromium.launchPersistentContext(profileDir, {
     // 🔴 Тихий режим = ОКНА НЕТ. Сворачивание через CDP окно создаёт и Windows успевает его
     // активировать: замер 21.09 во время прогона активным было окно «Agent Router - Google
@@ -1430,7 +1446,7 @@ async function main() {
     channel: 'chrome',
     ignoreDefaultArgs: ['--disable-extensions'],
     userAgent: ua,
-    proxy: proxySeed || undefined,
+    proxy: browserProxy || undefined,
     args: [
       '--window-size=600,1000',
       '--disable-blink-features=AutomationControlled',

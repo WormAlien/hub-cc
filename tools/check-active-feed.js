@@ -114,8 +114,11 @@ test('groups recent requests across harnesses by gateway, aggregates shared bala
     ]);
 
     const pm = feed.providers.find(p => p.id === 'premier');
+    // Пул Premier — СРЕДНИЙ процент по живым аккаунтам, а не их число: проценты складывать
+    // нельзя (у каждого своя шкала дня), а число аккаунтов уходит в подпись.
     assert.equal(pm.balance, '71%');
-    assert.equal(pm.unit, 'квота');
+    assert.match(pm.unit, /^квота/);
+    assert.equal(pm.account, '71%');
     assert.deepEqual(pm.models.map(m => [m.name, m.rate]), [
       ['claude-opus-4-8', 31],
     ]);

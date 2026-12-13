@@ -131,6 +131,20 @@ const server = http.createServer((req, res) => {
 
   await page.locator('#side-active-card').screenshot({ path: path.join(OUT, 'card-pool.png') });
 
+  // 4b. Premier: квота в процентах, «н/д» не показывается как текст
+  {
+    const premier = await page.evaluate(() => {
+      const heads = [...document.querySelectorAll('.active-provider__head')];
+      const row = heads.find(h => h.textContent.includes('Premier'));
+      const money = row.querySelector('.active-provider__money');
+      return { text: money.textContent, tone: money.dataset.tone || null, title: money.title || '' };
+    });
+    console.log('premier quota:', JSON.stringify(premier));
+    if (/н\/д/.test(premier.text)) throw new Error('«н/д» must never be rendered as text, got ' + premier.text);
+    if (!/%|—|∞/.test(premier.text)) throw new Error('premier must show a percentage, got ' + premier.text);
+    if (premier.text === '—' && !premier.title) throw new Error('missing quota must explain itself in the title');
+  }
+
   // 5. клик по балансу → текущий аккаунт
   await page.locator('.active-provider__money').first().click();
   await page.waitForTimeout(200);

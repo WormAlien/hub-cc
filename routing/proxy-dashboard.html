@@ -949,7 +949,12 @@ function randomThemeId() {
   }
   .active-provider__money[aria-pressed="true"] { color: var(--color-ink); }
   .active-provider__money[data-tone="low"] { color: var(--color-amber); }
-  .active-provider__money[data-tone="unknown"] { color: var(--color-dim); font-weight: 400; }
+  /* Нет данных: не серый текст «н/д», а прочерк с мягкой точкой — состояние, а не значение. */
+  .active-provider__money[data-tone="unknown"] {
+    color: var(--color-faint);
+    font-weight: 400;
+    cursor: help;
+  }
   .active-provider__unit { color: var(--color-dim); font: 400 8px/1.1 var(--font-mono); flex: none; letter-spacing: -.02em; }
   .active-models {
     position: relative;
@@ -49137,6 +49142,16 @@ function activeProviderValue(prov) {
 
   const el = document.createElement(hasBoth ? 'button' : 'strong');
   el.className = 'active-provider__money';
+  // «н/д» — не значение, а его отсутствие: показываем прочерк, а объяснение уводим
+  // в подсказку строки. Голое «н/д» читалось как ошибка интерфейса.
+  const missing = /^(н\/д|—|-)$/.test(String(value || '').trim());
+  if (missing) {
+    el.textContent = '—';
+    el.dataset.tone = 'unknown';
+    el.title = 'Квота этого аккаунта ещё не прочитана — открой вкладку и нажми «Проверить»';
+    box.append(el);
+    return box;
+  }
   if (hasBoth) {
     el.type = 'button';
     el.setAttribute('aria-pressed', String(showAccount));

@@ -85,6 +85,28 @@ function isLowMoney(value, minBal) {
   return value < floor * 5;
 }
 
+// Где лежит файл пула. Порядок важен: `~/.secrets` — основной дом для ключей
+// (так их пишут premier-api, newapi-*), `routing/` — историческое место, а папка
+// провайдера нужна тем, кто держит пул рядом со своими скриптами.
+// Сколько в пуле аккаунтов, годных к работе (та же проверка, что в resolveBalance).
+function liveCount(sessions, usable) {
+  return (sessions || []).filter(s => usable(s)).length;
+}
+
+function readPool(file, { routingDir, secretDir }) {
+  const roots = [
+    secretDir,
+    routingDir,
+    path.join(routingDir, '..', file.split('-')[0]),
+  ];
+  for (const root of roots) {
+    if (!root) continue;
+    const data = readJsonSafe(path.join(root, file));
+    if (Array.isArray(data) && data.length) return data;
+  }
+  return null;
+}
+
 // Баланс — ДВЕ цифры на шлюз. `pool` — сумма по всем годным аккаунтам пула, `account` —
 // на том, который сейчас в работе. Владелец видит пул по умолчанию (одна цифра, как раньше),
 // а клик по ней раскрывает текущий аккаунт; поэтому обе считаются всегда и отдаются в данных.
@@ -113,13 +135,20 @@ function resolveBalance(bk, { routingDir, secretDir }) {
   }
 
   if (!meta.file) return unknown;
-  const sessions = readJsonSafe(path.join(routingDir, meta.file));
+  // Файл пула лежит НЕ в routing/: у части провайдеров это `~/.secrets`, у других —
+  // своя папка провайдера. Перебираем известные корни, первый существующий побеждает.
+  const sessions = readPool(meta.file, { routingDir, secretDir });
   if (!Array.isArray(sessions) || !sessions.length) return unknown;
 
-  // Годный аккаунт: живой ключ и не помечен мёртвым. Поле ключа — api_key (исторически
-  // в файлах пула), проверка на заглушку оставлена, чтобы не считать «sk-...» деньгами.
-  const usable = s => Boolean(s) && s.status !== 'dead' && s.status !== 'no_key'
-    && typeof s.api_key === 'string' && s.api_key.length > 8 && !/^sk-\.\.\.$/.test(s.api_key);
+  // Годный аккаунт: не помечен мёртвым и не без ключа. Ключ бывает не у всех:
+  // Premier и подобные входят куками (`premierUserId`/`cookies`) и `api_key` не имеют —
+  // требовать его значило бы объявить живой пул Premier пустым (отсюда и было «н/д»).
+  const usable = s => {
+    if (!s || s.status === 'dead' || s.status === 'no_key') return false;
+    if (typeof s.api_key === 'string' && s.api_key.length > 8 && !/^sk-\.\.\.$/.test(s.api_key)) return true;
+    // Куки-пул: живой, если есть кто-то в сессии.
+    return Boolean(s.premierUserId || s.cookies || s.userId || s.email);
+  };
   const act = sessions.find(s => s && s.active);
 
   // ── квота токенов (Malibu, Inferway): «деньги» — дневной остаток лимита ──
@@ -143,43 +172,37 @@ function resolveBalance(bk, { routingDir, secretDir }) {
     };
   }
 
-  // ── Premier: квота в процентах/сообщениях, денег на аккаунте нет ──
+  // ── Premier: квота в процентах, денег на аккаунте нет ──
+  // Проценты складывать нельзя: у каждого аккаунта своя шкала дня, и «100% + 100%» не 200%.
+  // Поэтому пул = СРЕДНИЙ остаток по живым аккаунтам в процентах, а не их число: именно
+  // это отвечает на вопрос «сколько ещё влезет». Число аккаунтов уезжает в подпись.
   if (meta.kind === 'premier') {
     if (!q || act.quotaError) return unknown;
-    if (q.unlimited) return { label: meta.label, balance: '∞', unit: 'квота', tone: null, pool: '∞', account: '∞', accounts: 1 };
-    // Проценты складывать нельзя — у каждого аккаунта своя шкала. Пул = сколько аккаунтов
-    // с ненулевой квотой, аккаунт = процент текущего.
-    const withQuota = sessions.filter(s => usable(s) && s.quota && !s.quotaError
-      && (Number(s.quota.remainingPct) > 0 || Number(s.quota.remaining) > 0)).length;
-    if (q.unit === 'percent' && Number.isFinite(Number(q.remainingPct))) {
-      const pct = Math.round(Number(q.remainingPct));
-      const acc = `${pct}%`;
-      return {
-        label: meta.label,
-        balance: withQuota > 1 ? `${withQuota} акк` : acc,
-        unit: 'квота',
-        tone: pct <= 15 ? 'low' : null,
-        pool: withQuota > 1 ? String(withQuota) : acc, account: acc, accounts: withQuota || 1,
-      };
+    if (q.unlimited) {
+      return { label: meta.label, balance: '∞', unit: 'квота', tone: null,
+        pool: '∞', account: '∞', accounts: liveCount(sessions, usable) };
     }
-    if (q.unit === 'messages' && Number.isFinite(Number(q.remaining))) {
-      const rem = Math.round(Number(q.remaining));
-      const lim = Number(q.limit);
-      const low = Number.isFinite(lim) && lim > 0 ? (rem / lim) <= 0.15 : rem <= 5;
-      let poolMsgs = 0, n = 0;
-      for (const s of sessions) {
-        const r = s && usable(s) && s.quota && s.quota.unit === 'messages' ? Number(s.quota.remaining) : NaN;
-        if (Number.isFinite(r)) { poolMsgs += r; n++; }
+    const liveList = sessions.filter(s => usable(s) && s.quota && !s.quotaError);
+    const pctOf = s => {
+      const ss = s.quota || {};
+      if (Number.isFinite(Number(ss.remainingPct))) return Number(ss.remainingPct);
+      if (ss.unit === 'messages' && Number.isFinite(Number(ss.remaining)) && Number(ss.limit) > 0) {
+        return Number(ss.remaining) / Number(ss.limit) * 100;
       }
-      return {
-        label: meta.label,
-        balance: n > 1 ? String(Math.round(poolMsgs)) : String(rem),
-        unit: 'сообщ',
-        tone: low ? 'low' : null,
-        pool: String(Math.round(poolMsgs)), account: String(rem), accounts: n || 1,
-      };
-    }
-    return unknown;
+      return null;
+    };
+    const pcts = liveList.map(pctOf).filter(v => v !== null);
+    const accPct = pctOf(act);
+    const poolPct = pcts.length ? Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length) : null;
+    const shown = poolPct === null ? 'н/д' : `${poolPct}%`;
+    const acc = accPct === null ? 'н/д' : `${Math.round(accPct)}%`;
+    return {
+      label: meta.label,
+      balance: shown,
+      unit: pcts.length > 1 ? `квота · ${pcts.length} акк` : 'квота',
+      tone: (accPct !== null && accPct <= 15) ? 'low' : null,
+      pool: shown, account: acc, accounts: pcts.length,
+    };
   }
 
   if (meta.kind === 'vani') {

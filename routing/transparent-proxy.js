@@ -18508,6 +18508,13 @@ const XC_CHECKIN_SCHEDULER = setInterval(() => {
     try { xcCheckinRunner.scheduleTick(); } catch (e) { logLine(`xingchi check-in schedule: ${e.message}`); }
 }, 30_000);
 if (XC_CHECKIN_SCHEDULER.unref) XC_CHECKIN_SCHEDULER.unref();
+// Подъём прерванной пачки после рестарта. Как у AgentRouter: очередь возвращается на
+// место, но НЕ стартует - карточка говорит «пачка прервана: N ждут» и ждёт кнопки.
+// Молча возобновлять чужую волю нельзя: рестарт бывает и намеренным (правки, «стоп всё»).
+try {
+    const restored = xcCheckinRunner.restore();
+    if (restored && restored.jobs) logLine(`xingchi check-in queue: поднято ${restored.jobs} заданий, ждут кнопки «Продолжить»`);
+} catch (e) { logLine(`xingchi check-in queue restore: ${e.message}`); }
 function fgSave(arr) {
     durableWriteJson(FG_SESSIONS_FILE, arr);
 }
@@ -20061,17 +20068,66 @@ async function nsBalance(target, opts = {}) {
     };
 }
 async function iwBalance(target, opts = {}) {
-    void opts;
     const t = typeof target === 'string' ? { api_key: target } : (target || {});
     const apiKey = t.api_key;
     if (!isRealKey(apiKey)) return { status: 'no_key', error: 'ключа ещё нет' };
+
+    // ── Источник 0: кабинет (точные цифры) ─────────────────────────────────────
+    // `/console/usage` под Clerk-сессией отдаёт ровно то, что видит владелец:
+    // `599,972 left` и `1,999,952 left`. Читается браузером профиля, поэтому дёшево
+    // держать нельзя - запускаем по явному `cabinet:true` (клик 💰) и переиспользуем
+    // результат, пока он свежий. Порог свежести свой: квота тратится только реальными
+    // запросами, поэтому 10 минут - нормальный компромисс.
+    const CABINET_TTL_MS = 10 * 60 * 1000;
+    const haveCabinet = t.quotaCabinet && Number.isFinite(Date.parse(t.quotaCabinet.readAt || ''));
+    const wantCabinet = !!opts.cabinet;
+    const cabinetFresh = haveCabinet && (Date.now() - Date.parse(t.quotaCabinet.readAt)) < CABINET_TTL_MS;
+    if (wantCabinet || (cabinetFresh && !opts.journalOnly)) {
+        const cab = wantCabinet ? await iwReadCabinet(t) : null;
+        const src = cab && cab.ok ? cab : (cabinetFresh ? t.quotaCabinet : null);
+        if (src) {
+            const models = (src.models || []).filter(m => m && Number.isFinite(Number(m.limit)) && Number(m.limit) > 0);
+            const limit = models.reduce((s, m) => s + Number(m.limit), 0);
+            const remaining = models.reduce((s, m) => s + Math.max(0, Number(m.remaining) || 0), 0);
+            const used = models.reduce((s, m) => s + (Number(m.used) || 0), 0);
+            if (limit > 0) {
+                const readAt = src.readAt || (t.quotaCabinet && t.quotaCabinet.readAt) || new Date().toISOString();
+                return {
+                    status: 'live',
+                    balanceSource: 'cabinet',
+                    balance: Math.round(remaining / limit * 100),
+                    quota: {
+                        unit: 'tokens', limit, remaining, used,
+                        resetAt: new Date(Date.now() - (Date.now() % 86400000) + 86400000).toISOString(),
+                        byModel: models.map(m => ({
+                            model: m.label || m.id || 'модель',
+                            limit: Number(m.limit), used: Number(m.used) || 0,
+                            remaining: Math.max(0, Number(m.remaining) || 0),
+                        })),
+                        cabinetReadAt: readAt,
+                        walletUsd: Number.isFinite(src.walletUsd) ? src.walletUsd : null,
+                    },
+                    admissionLane: null,
+                    planName: 'Free · daily tokens',
+                    currencySymbol: 'tok',
+                };
+            }
+        }
+        // Кабинет не ответил - НЕ падаем: ниже журнальный расчёт, он всё равно даёт цифру.
+        if (wantCabinet) {
+            const jr = await iwBalance(target, { journalOnly: true, force: true });
+            if (cab && !cab.ok) jr.cabinetError = cab.error;
+            return jr;
+        }
+    }
 
     // 🔴 Замер 12.12.2026: у Inferway квота ключом НЕ читается вообще.
     //   GET /v1/usage   → 401 authentication_error
     //   GET /v1/billing → 403 endpoint_not_allowed
     //   GET /v1/keys    → 403 endpoint_not_allowed
     // Консольный бандл ходит в те же ручки СЕССИЕЙ Clerk (Authorization: Bearer <session>),
-    // а не API-ключом. Так что точную цифру «600k left» можно взять только кабинетом.
+    // а не API-ключом. Так что точную цифру «600k left» можно взять только кабинетом
+    // (см. источник 0 выше - `inferway/read-usage.js`).
     //
     // Что есть без кабинета:
     //   1. Живость ключа — `GET /v1/models` (200 = live, 401 = dead).
@@ -20080,9 +20136,8 @@ async function iwBalance(target, opts = {}) {
     //      429 `free_quota_exhausted`. Точную цифру это не даёт, но «упёрлись» — даёт.
     //   3. Расчёт по СВОЕМУ журналу (`token-usage.jsonl`): токены, ушедшие через этот
     //      шлюз с 00:00 UTC, вычитаются из дневных лимитов моделей.
-    // Третий путь и выбран: ноль сети, ноль браузера. Он НЕ видит запросов мимо хаба
-    // (телефон, чужой клиент) — поэтому на вкладке цифра подписана как расчёт, а кнопка
-    // 💰 открывает кабинет за точной. Это решение владельца 12.12.2026.
+    // Третий путь - фолбэк: он НЕ видит запросов мимо хаба (телефон, чужой клиент), поэтому
+    // в подписи прямо сказано «по журналу», а клик 💰 читает кабинет (точная цифра).
     let res;
     try {
         res = await fetch('https://api.inferway.ai/v1/models', {
@@ -20097,9 +20152,16 @@ async function iwBalance(target, opts = {}) {
     // Дневные лимиты — свойство ПОЛИТИКИ площадки, а не модели в каталоге: в
     // `/v1/models` их нет (проверено), они меняются анонсами (11.12 квота Qwen3.8
     // урезана 1,5M → 600k). Поэтому таблицей здесь, с датой замера.
+    //
+    // 🪤 Матчим ТОЧНЫЕ id бесплатного канала, а не «всё, где qwen4». Замер заголовка
+    // `x-inferway-admission-lane` 13.12.2026: бесплатны ровно две модели -
+    // `inferway/qwen3.8-27b-uncensored` и `qwen/qwen4-35b-a3b-uncensored` (lane: free,
+    // tier-reason: daily_free_claim). Их платные близнецы (`qwen/qwen4-35b-a3b`,
+    // `z-ai/glm-5.3*`) идут по lane: paid, то есть тратят депозит, а не Free-квоту.
+    // Широкий матч `/qwen4/` записывал платный расход в бесплатный лимит и занижал остаток.
     const DAILY = [
-        { match: /qwen3\.8|qwen-3\.8/i, limit: 600_000, label: 'Qwen3.8 27B' },
-        { match: /qwen4|qwen-4/i,       limit: 2_000_000, label: 'Qwen4 35B-A3B' },
+        { match: /qwen3\.8-27b-uncensored/i, limit: 600_000,   label: 'Qwen3.8 27B Uncensored' },
+        { match: /qwen4-35b-a3b-uncensored/i, limit: 2_000_000, label: 'Qwen4 35B-A3B Uncensored' },
     ];
     const totalLimit = DAILY.reduce((s, d) => s + d.limit, 0);
 
@@ -20145,6 +20207,41 @@ async function iwBalance(target, opts = {}) {
         currencySymbol: 'tok',
     };
 }
+// Кабинет Inferway: ТОЧНЫЕ дневные квоты (600k/2M) видны только странице `/console/usage`,
+// под сессией Clerk. Ключом ручки квоты отвечают 401, поэтому читаем браузером профиля
+// аккаунта - `inferway/read-usage.js` (копирует профиль, если окно владельца открыто).
+// Возвращает тот же по форме `quota`, что и журнальный расчёт, плюс `walletUsd`.
+// 🔴 Тяжёлая операция (~15-25 с: запуск Chromium). Только по явному запросу - не в
+// горячем пути статусбара и не в фоновом тике.
+function iwProfileDir(target) {
+    const id = String((target && (target.id || target.label)) || '').replace(/^acct_/, '');
+    return id ? path.join(__dirname, '..', 'inferway', 'profiles', 'acct_' + id) : null;
+}
+async function iwReadCabinet(target) {
+    const dir = iwProfileDir(target);
+    if (!dir) return { ok: false, error: 'нет id аккаунта' };
+    if (!fs.existsSync(dir)) return { ok: false, error: 'нет профиля браузера: ' + path.basename(dir) };
+    const script = path.join(__dirname, '..', 'inferway', 'read-usage.js');
+    let out = '';
+    try {
+        const r = await execFileAsync(process.execPath, [script, dir], {
+            timeout: 120000, maxBuffer: 4 * 1024 * 1024, windowsHide: true,
+        });
+        out = r.stdout || '';
+    } catch (e) {
+        out = (e && e.stdout) || '';
+        if (!out) return { ok: false, error: (e && e.message) || 'read-usage упал' };
+    }
+    // Скрипт печатает одну JSON-строку; stderr - человеческий лог, его не трогаем.
+    const line = out.trim().split('\n').filter(Boolean).pop() || '';
+    let j = null;
+    try { j = JSON.parse(line); } catch { return { ok: false, error: 'read-usage вернул не JSON: ' + line.slice(0, 120) }; }
+    if (!j || !j.ok || !Array.isArray(j.models) || !j.models.length) {
+        return { ok: false, error: (j && j.error) || 'кабинет не отдал квоты' };
+    }
+    return { ok: true, models: j.models, walletUsd: j.walletUsd, readAt: j.readAt || new Date().toISOString() };
+}
+
 // ── malibu (Malibu): баланс ключом, New-API ручек у площадки нет ─────────────
 // 🔴 Клон эталона ходил в `https://malibu.tech/v1/dashboard/billing/usage` через
 // `newapiBalance` — у площадки такого эндпоинта нет: замер 11.12.2026 ключом владельца —
@@ -20985,6 +21082,17 @@ function iwApplyBalance(target, bal) {
     // moneyLeft по записи, и на нулевом остатке должен успеть до первого 429.
     if (target && bal && bal.quota && bal.quota.unit === 'tokens') {
         target.quota = { ...bal.quota, checkedAt: new Date().toISOString() };
+        // Снимок кабинета живёт отдельно от «последнего известного»: он точный и его можно
+        // переиспользовать 10 минут, НЕ запуская Chromium на каждый чек (см. iwBalance).
+        if (bal.balanceSource === 'cabinet') {
+            target.quotaCabinet = {
+                readAt: bal.quota.cabinetReadAt || new Date().toISOString(),
+                walletUsd: Number.isFinite(bal.quota.walletUsd) ? bal.quota.walletUsd : null,
+                models: (bal.quota.byModel || []).map(m => ({
+                    label: m.model, limit: m.limit, used: m.used, remaining: m.remaining,
+                })),
+            };
+        }
     }
     return newapiApplyBalance(target, bal, { provider: 'inferway' });
 }
@@ -21478,6 +21586,31 @@ async function handleXcSessions(req, res) {
     finally { stopKeepalive(); }
 }
 
+// Начало ТЕКУЩЕГО суточного окна Claim для Xingchi. Тот же приём, что у
+// arCheckinWindowStartMs, но граница считается в Asia/Shanghai: площадка живёт по
+// +08:00, и «часовой пояс машины» здесь тем более нельзя спрашивать. Смещение +8
+// берём как у МСК (+3): у Шанхая нет перехода на летнее время, так что сдвиг от UTC
+// постоянен - это не догадка, а свойство пояса.
+const XC_CHECKIN_TZ_OFFSET_MS = 8 * 3600_000;
+function xcCheckinWindowStartMs(hhmm, nowMs) {
+    const parts = String(hhmm || '00:00').split(':');
+    const H = Number(parts[0]), M = Number(parts[1]);
+    const now = nowMs || Date.now();
+    const local = new Date(now + XC_CHECKIN_TZ_OFFSET_MS);
+    let b = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate(),
+        (isFinite(H) ? H : 0) - 8, isFinite(M) ? M : 0);
+    if (b > now) b -= 86400_000;    // граница ещё не наступила → работает вчерашняя
+    return b;
+}
+// Конфиг границы суток живёт в раннере (xingchi-checkin-runner.json). Читаем через
+// снапшот, а не файлом: у раннера уже есть атомарная запись и валидация.
+function xcReadCheckinCfg() {
+    try {
+        const c = xcCheckinRunner.snapshot().config || {};
+        return { resetHhmmMsk: /^\d{1,2}:\d{2}$/.test(c.resetHhmmMsk || '') ? c.resetHhmmMsk : '00:00' };
+    } catch { return { resetHhmmMsk: '00:00' }; }
+}
+
 async function handleXcCheckinStatus(req, res) {
     try {
         const url = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
@@ -21501,11 +21634,16 @@ async function handleXcCheckinStatus(req, res) {
             xcSave(sessions);
         }
         const snapshot = xcCheckinRunner.snapshot();
+        // Форма ответа - как у handleArCheckinStatus: прогоны + счётчики пачки + предел и
+        // пауза. Фронт по этому ответу рисует обе вкладки одинаково, а копию предела у
+        // себя не держит: разъехавшаяся копия обещала бы одно, бэкенд делал другое.
         return jsonRes(res, 200, {
             ok: true,
             config: snapshot.config,
             runs: snapshot.runs,
             batch: snapshot.batch,
+            limit: snapshot.limit,
+            gapSec: snapshot.gapSec,
             events: snapshot.events,
             scheduleLastRun: snapshot.scheduleLastRun,
             accounts: sessions.map(s => ({
@@ -21513,6 +21651,8 @@ async function handleXcCheckinStatus(req, res) {
                 status: s.checkinStatus || null,
                 checkedAt: s.checkinCheckedAt || null,
                 error: s.checkinError || null,
+                checkinAt: s.checkinAt || null,
+                checkinFrom: s.checkinFrom || null,
                 marked: s.checkinFrom === 'manual' && !!s.checkinAt,
             })),
         });
@@ -21524,15 +21664,44 @@ async function handleXcCheckinClaim(req, res) {
         const body = await readJsonBody(req);
         const id = String(body.id || '').trim();
         if (!id) return jsonRes(res, 400, { ok: false, error: 'id обязателен' });
+        const before = xcCheckinRunner.snapshot();
         const result = xcCheckinRunner.enqueue([id], 'manual');
-        return jsonRes(res, 200, { ok: true, ...result, snapshot: xcCheckinRunner.snapshot() });
+        const after = xcCheckinRunner.snapshot();
+        // Позиция и оценка ожидания - как в ответе arCheckinClaim: фронт показывает
+        // «N в очереди, старт примерно через K» вместо молчания.
+        const position = (after.runs || []).filter(r => r.state === 'queued').length;
+        const gapSec = Number(after.gapSec) || 3;
+        return jsonRes(res, 200, {
+            ok: true, ...result,
+            position, etaSec: Math.max(0, (position - 1) * gapSec),
+            queued: result.queued, before: before.batch || null,
+        });
     } catch (e) { return jsonRes(res, e.statusCode || 500, { ok: false, error: e.message }); }
 }
 
 async function handleXcCheckinAll(req, res) {
     try {
-        const result = xcCheckinRunner.enqueue(xcLoad().map(s => s.id), 'manual-all');
-        return jsonRes(res, 200, { ok: true, ...result, snapshot: xcCheckinRunner.snapshot() });
+        // Готовность считает БЭКЕНД по диску: в браузере лежит снимок пула минутной
+        // давности, а отметка могла встать между рендером и кликом. Ровно так же
+        // устроен handleArCheckinAll.
+        const sessions = xcLoad();
+        const now = Date.now();
+        const readyList = sessions.filter(s => {
+            if (!s || s.status === 'dead' || s.status === 'no_key' || !s.api_key) return false;
+            if (s.checkinStatus && s.checkinStatus.claimed_today) return false;
+            const at = s.checkinAt ? Date.parse(s.checkinAt) : 0;
+            const windowStart = xcCheckinWindowStartMs(xcReadCheckinCfg().resetHhmmMsk);
+            return !(at && at >= windowStart);
+        });
+        const result = xcCheckinRunner.enqueue(readyList.map(s => s.id), 'manual-all', { collectAll: true });
+        const snapshot = xcCheckinRunner.snapshot();
+        return jsonRes(res, 200, {
+            ok: true, ...result,
+            ready: readyList.length,
+            limit: snapshot.limit,
+            skippedWhy: (result.skipped || []).map(x => `${x.id}: ${x.reason}`),
+            snapshot,
+        });
     } catch (e) { return jsonRes(res, e.statusCode || 500, { ok: false, error: e.message }); }
 }
 
@@ -22253,18 +22422,25 @@ async function handleIwBalance(req, res) {
         const q = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
         const api_key = q.searchParams.get('api_key');
         if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
+        const cabinet = q.searchParams.get('cabinet') === '1';
         const recalc = async (force = false) => {
             const sessions = iwLoad();
             const target = sessions.find(s => s.api_key === api_key);
-            const bal = await iwBalance(target || { api_key }, { force });
+            const bal = await iwBalance(target || { api_key }, { force, cabinet });
             if (target) { iwApplyBalance(target, bal); iwSave(sessions); }
             return bal;
         };
         // nudge=1: отвечаем мгновенно, считаем в своём процессе. Статусбар живёт ~50мс,
         // его фоновый curl не доживает до ответа медленного billing-эндпоинта.
+        // Кабинет (cabinet=1) запускает Chromium на 15-25 с - держим сокет живым.
         if (q.searchParams.get('nudge') === '1') {
             const queued = nudgeBalanceOnce('iw:' + api_key, recalc);
             return jsonRes(res, 200, { ok: true, queued });
+        }
+        if (cabinet) {
+            const stopKeepalive = jsonKeepalive(res);
+            try { jsonRes(res, 200, await recalc(true)); } finally { stopKeepalive(); }
+            return;
         }
         // Клик по цифре — force: кеш мог быть снят до чек-ина на сайте.
         jsonRes(res, 200, await recalc(true));

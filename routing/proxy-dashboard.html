@@ -1911,8 +1911,23 @@ function randomThemeId() {
     box-shadow:0 10px 26px #0009;opacity:0;transition:opacity .12s}
   #finTab .tip h4{margin:0 0 4px;font:11px var(--mono);color:var(--dim);font-weight:400}
   #finTab .tip s{text-decoration:none;display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px}
-  #finTab .hint{font:11px var(--mono);color:var(--faint);margin:2px 0 0}
-  #finTab .hint kbd{border:1px solid var(--line);border-radius:4px;padding:0 4px;color:var(--faint)}
+  #finTab #finDayTip{width:max-content;max-width:calc(100vw - 16px);pointer-events:none;position:fixed;z-index:1000}
+  #finTab .finHistory{margin-top:16px;padding:20px;border:1px solid var(--lineSoft);border-radius:12px;background:var(--surface);color:var(--ink)}
+  #finTab .finHistory header,#finTab .finHistory footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+  #finTab .finHistory footer,#finTab .finHistory output{font:12px var(--mono);color:var(--dim)}
+  #finTab .finHistory output{color:var(--ink)}
+  #finTab .finHelp summary{cursor:pointer;color:var(--dim);font-size:12px}
+  #finTab .finHelp{margin:6px 0 14px}
+  #finTab .finScroll{overflow-x:auto;padding:14px 3px;min-width:0}
+  #finTab .finGrid{display:grid;grid-template-rows:20px repeat(7,16px);gap:3px;align-items:center;font:11px var(--mono);color:var(--dim)}
+  #finTab .finDay{display:block;height:16px;border-radius:3px;background:color-mix(in oklab,var(--spend) var(--heat),var(--lineSoft))}
+  #finTab .finDay:hover,#finTab .finDay:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+  #finTab .finScale{display:flex;gap:3px;align-items:center}
+  #finTab .finScale i{width:13px;height:13px}
+  #finTab .billAmount{display:block;color:var(--ink);font:600 clamp(22px,2vw,32px)/1.3 var(--mono);font-variant-numeric:tabular-nums;margin:6px 0}
+  #finTab .billT{font-size:clamp(21px,1.75vw,32px);min-height:1.2em}
+  #finTab .mid{align-self:center;padding-bottom:0}
+  @media(max-width:1560px){#finTab .billT{min-height:2.3em}}
   /* Появление секций: чистый CSS, без inline-стилей. `both` оставляет элемент в
      конечном состоянии, а снятие класса .on сбрасывает анимацию для следующего входа. */
   @keyframes rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
@@ -1961,14 +1976,15 @@ function randomThemeId() {
 </style>
 
     <h1>Финансы <span class="fxChip" id="fxChip">₽/$ <b>—</b></span></h1>
-    <p class="n" id="lede"></p>
+    <details class="finHelp"><summary>Как работает сравнение</summary><p class="n" id="lede"></p></details>
     <div class="box">
       <div class="scene">
         <div class="half">
           <div class="fig" id="wPile" style="width:340px;height:330px"><canvas id="cPile"></canvas></div>
           <div class="bill">
             <div class="billT">Счёт от Anthropic</div>
-            <div class="billN" id="capPile"></div>
+            <strong class="billAmount" id="sumPile"></strong>
+          <div class="billN" id="capPile"></div>
           </div>
         </div>
         <div class="mid">
@@ -1986,7 +2002,8 @@ function randomThemeId() {
           </div>
           <div class="bill">
             <div class="billT">Наш счёт за то же самое</div>
-            <div class="billN" id="capFire"></div>
+            <strong class="billAmount" id="sumFire"></strong>
+          <div class="billN" id="capFire"></div>
           </div>
         </div>
       </div>
@@ -1999,11 +2016,11 @@ function randomThemeId() {
         <button data-p="day">День</button>
         <button data-p="week" class="on">7 дней</button>
         <button data-p="month">Месяц</button>
+        <button data-p="all">За всё время</button>
       </div>
       <div class="tgl" id="cum"><i></i>накопительно</div>
       <span id="src" style="font:11.5px var(--mono);color:var(--faint)">загрузка…</span>
     </div>
-    <p class="hint"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> — период, <kbd>C</kbd> — накопительно · <span id="build">сборка —</span></p>
 
     <div class="card">
       <div class="chead"><h2>Деньги · <span id="pTitle">7 дней</span></h2>
@@ -2033,6 +2050,11 @@ function randomThemeId() {
       </div>
       <svg class="ch" id="tok" viewBox="0 0 900 140" height="140"></svg>
     </div>
+
+    <section class="finHistory" id="finCalendar" aria-label="Расход за всё время">
+      <header><strong>Расход за всё время</strong><output id="finInspect"></output></header>
+      <div id="finDays">Загрузка истории...</div>
+    </section>
 
     <!-- Слой графа: во весь экран, поверх страницы, без рамки. `pointer-events:none` —
          иначе он накрыл бы всю страницу и ни одна кнопка под ним не нажималась бы;
@@ -4539,8 +4561,9 @@ function render() {
   capState = { P, F };
   renderLede();
   roll('#pct', pct, v => f0(v) + ' %');
-  $('#nums').innerHTML = `официально <b>$${f0(back.got)}</b><br>у нас <b>$${our.toFixed(2)}</b>`
-    + `<br>в <u>${f0(times)}×</u> дешевле`;
+  $('#sumPile').textContent = '$' + f0(back.got);
+  $('#sumFire').textContent = '$' + our.toFixed(2);
+  $('#nums').innerHTML = `в <u>${f0(times)}×</u> дешевле`;
   // Разбивка под фигурами — счёт, а не служебная строка. Слева сумма переводится
   // в то, чем её мерит живой человек: месяцы Pro за $20 и Max 20× за $200. Справа
   // рубли и то, во что они превратились: ключи в пулах шлюзов.
@@ -4711,6 +4734,7 @@ const rnd = () => (seed = seed * 1103515245 % 2147483647) / 2147483647;
 function series(preset) {
   // Живые данные: бакеты уже посчитаны на бэке из finance-history.jsonl.
   // Токены здесь — оценка объёма из расхода, а не источник цифры.
+  if (preset === 'all' && daily.length) return {conf:{n:daily.length}, rows:daily};
   if (live && live.range === preset) {
     return { conf: { n: live.buckets.length },
       rows: live.buckets.map((b, i) => {
@@ -4801,7 +4825,7 @@ function monoPath(pts) {
 // на широком мониторе текст расползался. Теперь одна единица viewBox = один
 // пиксель, и растягивать нечего.
 let CW = 900;
-const PADL = 62, PADR = 66, PADT = 22;
+const PADL = 82, PADR = 145, PADT = 22;
 function fitViewBox(sel, H) {
   const svg = $(sel);
   CW = Math.max(520, Math.round(svg.clientWidth || svg.parentElement.clientWidth || 900));
@@ -4994,8 +5018,8 @@ function drawTokens() {
        + `<text x="${PADL-10}" y="${y+3.5}" text-anchor="end">${v.toFixed(1)}M</text>`;
   }
   vals.forEach((v,i) => {
-    bars += `<rect class="tbar" data-i="${i}" x="${PADL + i*bw + 1}" y="${Y(v)}"
-      width="${Math.max(1,bw-3)}" height="${Math.max(2, y1-Y(v))}" rx="3"
+    bars += `<rect class="tbar" data-i="${i}" x="${PADL + i*bw + Math.min(1,bw*.14)}" y="${Y(v)}"
+      width="${Math.max(bw*.72,bw-3)}" height="${Math.max(2, y1-Y(v))}" rx="3"
       fill="var(--spend)" opacity=".85"/>`;
   });
   const total = vals.reduce((a,b)=>a+b,0);
@@ -5023,14 +5047,14 @@ function drawTokens() {
     const i = Math.max(0, Math.min(n-1, Math.floor((vx - PADL) / bw)));
     barsEl.forEach((b, k) => { b.setAttribute('opacity', k === i ? '1' : '.4');
       b.setAttribute('fill', k === i ? 'var(--spendHi)' : 'var(--spend)'); });
-    const t = vals[i], usd = t * OPUS_PER_M;               // = дельта spent с дашборда
+    const t = vals[i], usd = rows[i].spend;               // = дельта spent с дашборда
     const ours = t * ourPerM();                            // наш курс: реальные ₽ / токены
     tip.innerHTML = `<h4>${label(chart.preset, i, n)}</h4>`
       + `<div><s style="background:var(--spendHi)"></s>≈ ${t.toFixed(2)}M токенов</div>`
       + `<div>расход с дашборда <b>$${usd.toFixed(2)}</b></div>`
       + `<div>стоило нам <b>$${ours < 1 ? ours.toFixed(3) : ours.toFixed(2)}</b></div>`
       + `<div style="color:var(--dim)">${total ? (t/total*100).toFixed(1) : 0}% периода`
-      + ` · оценка по $${OPUS_PER_M}/1M</div>`;
+      + `</div>`;
     tip.style.opacity = 1;
     tip.style.left = Math.min(innerWidth - 210, e.clientX + 16) + 'px';
     tip.style.top = (e.clientY - 10) + 'px';
@@ -5048,7 +5072,7 @@ let ANIMATE = true;
 function renderCharts(animate = true) {
   ANIMATE = animate && !REDUCED;
   chart.data = series(chart.preset);
-  const title = { day:'День', week:'7 дней', month:'Месяц' }[chart.preset];
+  const title = { day:'День', week:'7 дней', month:'Месяц', all:'За всё время' }[chart.preset];
   $('#pTitle').textContent = title; $('#pTitle2').textContent = title;
   drawMoney(); drawTokens();
   const rows = chart.data.rows;
@@ -5075,11 +5099,20 @@ function renderCharts(animate = true) {
   const offPerM = tok ? off.usd / tok : 0;
   $('#tRate').textContent = '$' + rate.toFixed(3) + ' против $' + offPerM.toFixed(2);
   const lgd = $('#tokLgd');
+  if (lgd && chart.preset === 'all') {
+    lgd.textContent = 'Токены по дням · цена Anthropic расчётная';
+    return;
+  }
   if (lgd) lgd.textContent = off.real
     ? `настоящие токены из front-door · ${f0(reqs)} запросов`
     : 'оценка объёма из расхода дашборда — журнала токенов ещё нет';
 }
 document.querySelectorAll('#presets button').forEach(b => b.onclick = () => {
+  if (b.dataset.p === 'all' && !daily.length) {
+    $('#src').textContent = 'История пока недоступна';
+    loadLive(chart.preset);
+    return;
+  }
   document.querySelectorAll('#presets button').forEach(x => x.classList.remove('on'));
   b.classList.add('on'); chart.preset = b.dataset.p; loadLive(chart.preset);
 });
@@ -5090,7 +5123,90 @@ $('#cum').onclick = () => {
 };
 
 // ══ живые данные с дашборда ════════════════════════════════════════════════
+// У finance/history нет периода all. Используем свою дневную серию того же агрегатора.
+let daily = [], calendarNext = 0, financeRequest = 0;
+async function loadCalendar() {
+  if (Date.now() < calendarNext) return;
+  calendarNext = Date.now() + 60000;
+  const box = $('#finDays'), inspect = $('#finInspect');
+  try {
+    const r = await fetch(API.replace('/finance/history','/league'), {cache:'no-store'});
+    if (!r.ok) throw Error(r.status);
+    const {me} = await r.json();
+    const dates = me.keys.all, values = me.sp.all;
+    if (!dates.length || dates.length !== values.length || !values.every(Number.isFinite)) throw Error('empty');
+    const tokens = me.tok.all, paid = me.tu.all;
+    if (![tokens,paid].every(v=>v.length===dates.length && v.every(Number.isFinite))) throw Error('series');
+    daily = dates.map((k,i)=>({i,k,spend:values[i],topup:paid[i],tokens:tokens[i]/1e6}));
+    // Восстанавливаем остатки на конец дня от текущего, без выдуманных снимков.
+    let balance = back.balance;
+    for (let i=daily.length-1; i>=0; i--) {
+      daily[i].balance = balance;
+      balance += values[i]-paid[i];
+    }
+    const first = new Date(dates[0]+'T12:00:00');
+    // Сетка начинается с понедельника. Итоги и индексы подсказок по всей истории.
+    const leading = (8-first.getDay())%7;
+    const start = dates.length > leading ? leading : 0;
+    const offset = start ? -start : (first.getDay()+6)%7;
+    const weeks = Math.ceil((offset+dates.length)/7);
+    const usd = n => '$'+n.toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
+    const peak = Math.max(...values), active = values.filter(v=>v>0).length;
+    const total = usd(values.reduce((a,b)=>a+b,0));
+    let cells = '', lastMonth = -4;
+    dates.forEach((key,i)=>{
+      if (i < start) return;
+      const d = new Date(key+'T12:00:00');
+      const week = Math.floor((i+offset)/7), day = (i+offset)%7;
+      if ((i===start || d.getDate()===1) && week-lastMonth>=3 && weeks-week>=2) {
+        cells += `<span style="grid-area:1 / ${week+2} / auto / span 2">${d.toLocaleDateString('ru-RU',{month:'short'})}</span>`;
+        lastMonth = week;
+      }
+      const level = values[i]>0 ? Math.ceil(4*Math.sqrt(values[i]/peak)) : 0;
+      cells += `<span class="finDay" data-day="${i}" style="grid-area:${day+2} / ${week+2};--heat:${level*25}%"></span>`;
+    });
+    const scale = [0,25,50,75,100].map(n=>`<i class="finDay" style="--heat:${n}%"></i>`).join('');
+    box.innerHTML = `<div class="finScroll"><div class="finGrid" style="grid-template-columns:26px repeat(${weeks},minmax(14px,1fr))">
+      <span style="grid-area:2/1">Пн</span><span style="grid-area:4/1">Ср</span><span style="grid-area:6/1">Пт</span><span style="grid-area:8/1">Вс</span>${cells}</div></div>
+      <footer><span>Дней с расходом: ${active} из ${dates.length} · максимум ${usd(peak)}</span><span class="finScale">Меньше ${scale} Больше</span></footer>
+      `;
+    const pop = document.createElement('div');
+    pop.className = 'tip';
+    pop.id = 'finDayTip';
+    pop.setAttribute('role','tooltip');
+    box.appendChild(pop);
+    const grid = box.querySelector('.finGrid');
+    inspect.textContent = total;
+    grid.onpointermove = grid.onclick = e => {
+      const i = Number(e.target.dataset.day);
+      if (!daily[i]) { pop.style.opacity = 0; return; }
+      const date = new Date(dates[i]+'T12:00:00').toLocaleDateString('ru-RU');
+      const caption = i===dates.length-1 ? 'Баланс сейчас' : 'Баланс на конец дня ≈';
+      pop.innerHTML = `<h4>${date}</h4><div>Токены <b>${tokens[i].toLocaleString('ru-RU')}</b></div>
+        <div>Расход <b>${usd(values[i])}</b></div><div>Пополнения <b>${usd(paid[i])}</b></div>
+        <div>${caption} <b>${usd(daily[i].balance)}</b></div>`;
+      pop.style.opacity = 1;
+      const position = (v,size,limit) => Math.max(6,v+size+20<limit ? v+14 : v-size-14)+'px';
+      pop.style.left = position(e.clientX,pop.offsetWidth,innerWidth);
+      pop.style.top = position(e.clientY,pop.offsetHeight,innerHeight);
+    };
+    grid.onpointerleave = () => { pop.style.opacity = 0; };
+    grid.parentElement.scrollLeft = grid.scrollWidth;
+  } catch {
+    calendarNext = 0;
+    box.innerHTML = '<button type="button">История недоступна. Повторить</button>';
+    box.firstChild.onclick = () => loadLive(chart.preset);
+  }
+}
 async function loadLive(range) {
+  const request = ++financeRequest;
+  if (range === 'all') {
+    if (Date.now() >= calendarNext) await loadCalendar();
+    if (request !== financeRequest || !daily.length) return;
+    $('#src').textContent = `История · ${daily.length} дн. · баланс по дням расчётный`;
+    renderCharts();
+    return;
+  }
   let j = null, from = '';
   for (const [url, tag] of [[`${API}?range=${range}`, 'API :8200'], [SNAP(range), 'снимок']]) {
     try {
@@ -5098,6 +5214,11 @@ async function loadLive(range) {
       if (!r.ok) continue;
       j = await r.json(); from = tag; break;
     } catch (e) { /* пробуем следующий источник */ }
+  }
+  if (request !== financeRequest) return;
+  if (j?.totals && Number.isFinite(j.totals.balance)) {
+    back.balance = j.totals.balance;
+    loadCalendar();
   }
   if (j) {
     live = { range: j.range, hour: j.hour, buckets: j.buckets };
@@ -5152,9 +5273,6 @@ function selfCheck() {
 }
 function showBuild() {
   const bad = selfCheck();
-  const el = $('#build');
-  el.textContent = 'сборка ' + BUILD + (bad ? ' · ⚠ ' + bad : '');
-  el.style.color = bad ? 'var(--spendHi)' : '';
   if (bad) console.warn('текст перекрашен извне:', bad);
 }
 showBuild(); setTimeout(showBuild, 1200); setTimeout(showBuild, 4000);
@@ -8870,6 +8988,7 @@ window.finNavCount = async () => {
             <option value="bal-asc">💰 баланс ↑ (кто на нуле)</option>
             <option value="status">⚡ статус</option>
             <option value="email">📧 email A→Z</option>
+            <option value="gift">🎁 Claim готов</option>
           </select>
         </div>
 
@@ -19053,10 +19172,20 @@ const NEWAPI_SORT_FNS = {
   'bal-asc':   (a, b) => cmpNewapiBalance(a, b, 'asc')  || cmpNewapiNewest(a, b),
   'status':    (a, b) => newapiStatusRank(a) - newapiStatusRank(b) || cmpNewapiNewest(a, b),
   'email':     (a, b) => newapiEmail(a).localeCompare(newapiEmail(b), 'ru'),
-  // Только AgentRouter: колонка «🎁 $25» есть лишь у него.
-  'gift':      (a, b) => (arCheckinState(b).ready ? 1 : 0) - (arCheckinState(a).ready ? 1 : 0)
-                         || cmpNewapiNewest(a, b),
+  // Заглушка: настоящий порядок собирает newapiSortList - он знает вкладку и берёт
+  // готовность из newapiGiftReady. Ключ нужен, чтобы режим считался известным
+  // (newapiSortMode отбрасывает всё, чего нет в этой таблице).
+  'gift':      (a, b) => cmpNewapiNewest(a, b),
 };
+
+// Готовность подарка по провайдеру. Одна точка правды для сортировки, подвала и колонки:
+// у AgentRouter подарок - суточные +$25 по MSK, у Xingchi - 300 кредитов по Шанхаю.
+// Порядок сортировки спрашивает ту же функцию, что и вид, иначе они бы разъезжались.
+function newapiGiftReady(s, prov) {
+  if (prov === 'ar') return !!arCheckinState(s).ready;
+  if (prov === 'xc') return !!xcAccountCheckinState(s).ready;
+  return false;
+}
 
 // «email A→Z» обещает алфавит и обязан его дать: мёртвые вниз не уезжают, иначе это не
 // A→Z, а поиск глазами по алфавиту ломается. Остальные режимы рабочие, там мёртвый ключ
@@ -19086,6 +19215,10 @@ function newapiSortList(list, prov, opts = {}) {
   const mode = newapiSortMode(prov);
   const cmp = prov === 'pm' && (mode === 'bal-desc' || mode === 'bal-asc')
     ? (a, b) => pmQuotaCompare(a, b, mode) || cmpNewapiNewest(a, b)
+    // 🎁-порядок зависит от вкладки: готовность AgentRouter и Xingchi считают разные
+    // функции, и общий NEWAPI_SORT_FNS.gift не знал бы, чью колонку сортирует.
+    : mode === 'gift'
+    ? (a, b) => (newapiGiftReady(b, prov) ? 1 : 0) - (newapiGiftReady(a, prov) ? 1 : 0) || cmpNewapiNewest(a, b)
     : NEWAPI_SORT_FNS[mode];
   const flat = NEWAPI_SORT_FLAT.has(mode);
   const dateMode = mode === 'date-desc' || mode === 'date-asc';
@@ -19195,9 +19328,10 @@ function newapiFooter(list, total, prov, q, keyOk = isRealKey) {
   if (live) parts.push(`🟢 ${n(live)} live`);
   if (dead) parts.push(`🔴 ${n(dead)} dead`);
   if (noKey) parts.push(`⚪ ${n(noKey)} без ключа`);
-  // 🎁 только у AgentRouter — суточный чек-ин есть лишь там.
-  if (prov === 'ar') {
-    const gift = list.filter((s) => arCheckinState(s).ready).length;
+  // 🎁 у двух вкладок: AgentRouter (+$25) и Xingchi (300 кредитов). Одна функция на обе,
+  // потому что колонка и подвал обязаны считать одно и то же.
+  if (prov === 'ar' || prov === 'xc') {
+    const gift = list.filter((s) => newapiGiftReady(s, prov)).length;
     if (gift) parts.push(`🎁 ${n(gift)} ${plural(gift, 'подарок', 'подарка', 'подарков')}`);
   }
   return parts.join(' · ');
@@ -25197,24 +25331,584 @@ function renderXcGauge() {
   });
 }
 
-let xcCheckinState = { config: { enabled: false, time: '09:00', timezone: 'Asia/Shanghai' }, accounts: [], runs: [], events: [], batch: {} };
+// ═══════════════════ Xingchi: сбор подарка — 1:1 как у AgentRouter ══════════
+// Владелец 13.12.2026: «приведи сбор подарков Xingchi к виду как у агентроутера 1 в 1».
+// Прежний вид был другим механизмом и другой разметкой: отдельная таблица «Готовы: N»,
+// кнопка Claim в каждой строке, свой мини-журнал. Теперь ровно та же схема, что на
+// вкладке AgentRouter: карточка со сводкой и границей суток, одна колонка «🎁 300» в
+// таблице с меню из трёх пунктов, пачка с добором до конца, стоп-кран и общий журнал
+// с кольцом событий по номеру. Канон схемы - [[ABUSE HUB - Gift collection - Surface Canon]].
+//
+// Что отличается от AgentRouter по необходимости (площадка другая):
+//   · подарок = 300 кредитов в сутки, а не +$25 (сумму печатает сама площадка);
+//   · граница суток считается в Asia/Shanghai, а не в MSK;
+//   · «забрать автоматически» — это POST на панель по сохранённому JWT, а не перелогин
+//     через GitHub в живом браузере: у Xingchi есть готовый REST-путь чек-ина;
+//   · 🌐 «открыть браузер руками» — тот же вход в кабинет, что кнопка 🌐 в строке.
+let xcCheckinState = {
+  config: { enabled: false, time: '09:00', timezone: 'Asia/Shanghai', resetHhmmMsk: '00:00' },
+  accounts: [], runs: [], events: [], batch: null, limit: 6, gapSec: 3,
+};
 let xcCheckinPollTimer = null;
-function xcCheckinAccountState(id) { return (xcCheckinState.accounts || []).find(a => String(a.id) === String(id)) || {}; }
-function xcCheckinRunState(id) { return (xcCheckinState.runs || []).find(r => String(r.id) === String(id) && (r.state === 'queued' || r.state === 'running')) || null; }
-function xcCheckinRender() {
-  const box = $('xc-checkin'), journal = $('xc-checkin-journal'); if (!box || !journal) return;
-  const accounts = (state.xingchi || []).filter(s => isRealKey(s.api_key));
-  const ready = accounts.filter(s => !xcCheckinAccountState(s.id).status?.claimed_today && !xcCheckinAccountState(s.id).marked).length;
-  const cfg = xcCheckinState.config || {}, batch = xcCheckinState.batch || {};
-  box.innerHTML = `<div class="flex items-center justify-between gap-3 flex-wrap"><div><h2 class="text-sm font-semibold">🎁 Ежедневный Xingchi Claim</h2><p class="text-[11px] text-muted mt-1">Готовы: ${ready} · Asia/Shanghai</p></div><div class="flex gap-2 text-xs"><button onclick="xcCheckinAll()" ${ready && !batch.running && !batch.queued ? '' : 'disabled'} class="px-2 py-1 bg-purple/10 border border-purple/50 text-purple rounded disabled:opacity-40">🎁 Claim у всех</button><button onclick="xcCheckinCancel()" ${(batch.running || batch.queued) ? '' : 'disabled'} class="px-2 py-1 bg-rose/10 border border-rose/50 text-rose rounded disabled:opacity-40">⏹ Стоп</button><button onclick="xcCheckinLoad(true)" class="px-2 py-1 bg-surface border border-line-soft rounded">↻</button></div></div><div class="mt-3 flex gap-2 items-center flex-wrap text-xs"><label><input id="xc-checkin-enabled" type="checkbox" ${cfg.enabled ? 'checked' : ''}> авто</label><input id="xc-checkin-time" value="${esc(cfg.time || '09:00')}" maxlength="5" class="w-16 bg-elevated border border-line-soft rounded px-2 py-1 font-mono"><span>Asia/Shanghai</span><button onclick="xcCheckinSaveConfig()" class="px-2 py-1 bg-sky/10 border border-sky/50 text-sky rounded">💾 расписание</button><span class="text-faint">в очереди: ${batch.queued || 0} · выполняется: ${batch.running || 0}</span></div><div class="mt-3 overflow-x-auto"><table class="w-full text-xs"><tbody>${accounts.map(s => { const status=xcCheckinAccountState(s.id), run=xcCheckinRunState(s.id); const done=!!(status.status?.claimed_today||status.marked); const label=run?(run.state==='running'?'⏳ Claim…':'⏳ очередь'):status.error?'⚠ ошибка':status.marked?'📦 отмечено вручную':status.status?.claimed_today?'✓ Claim сегодня':'🎁 готов'; return `<tr class="border-t border-line-soft"><td class="py-2">${esc(s.email||s.name||s.id)}</td><td>${esc(label)}</td><td class="text-right"><button onclick='xcCheckinClaim(${JSON.stringify(s.id)})' ${run||done?'disabled':''} class="px-2 py-1 bg-purple/10 border border-purple/40 text-purple rounded disabled:opacity-40">Claim</button><button onclick='xcCheckinMark(${JSON.stringify(s.id)}, ${status.marked?'false':'true'})' class="ml-1 px-2 py-1 bg-surface border border-line-soft rounded">${status.marked?'снять отметку':'отметить'}</button></td></tr>`; }).join('')}</tbody></table></div>`;
-  const events=(xcCheckinState.events||[]).slice(-80).reverse(); journal.innerHTML=`<div class="text-sm font-semibold">🎁 Журнал Xingchi <span class="text-faint text-xs">${events.length}</span></div><div class="mt-2 max-h-48 overflow-y-auto bg-bg rounded border border-line-soft p-2 font-mono text-[10px]">${events.length?events.map(e=>`<div>${esc(new Date(e.at).toLocaleTimeString('ru-RU'))} ${esc(e.text)}</div>`).join(''):'<span class="text-faint">Пока тихо.</span>'}</div>`;
+const XC_TZ = 'Asia/Shanghai';
+const XC_CHECKIN_DEFAULT_HHMM = '00:00';
+const XC_CHECKIN_DEFAULT_BONUS = 300;
+
+function xcCheckinCfg() {
+  const c = xcCheckinState.config || {};
+  return {
+    enabled: c.enabled === true,
+    time: c.time || '09:00',
+    timezone: XC_TZ,
+    resetHhmmMsk: /^\d{1,2}:\d{2}$/.test(c.resetHhmmMsk || '') ? c.resetHhmmMsk : XC_CHECKIN_DEFAULT_HHMM,
+    bonus: Number(c.bonus) > 0 ? Number(c.bonus) : XC_CHECKIN_DEFAULT_BONUS,
+  };
 }
-async function xcCheckinLoad(probe=false) { try { const res=await fetch('/__switch/api/xc/checkin-status'+(probe?'?probe=1':'')); const data=await res.json(); if(!res.ok||data.error)throw new Error(data.error||'ошибка'); xcCheckinState={...xcCheckinState,...data}; xcCheckinRender(); } catch(e) { const box=$('xc-checkin'); if(box)box.innerHTML=`<span class="text-xs text-crimson">Claim: ${esc(e.message)}</span>`; } finally { if(xcCheckinPollTimer)clearTimeout(xcCheckinPollTimer); const busy=(xcCheckinState.batch?.queued||0)+(xcCheckinState.batch?.running||0)>0; xcCheckinPollTimer=setTimeout(()=>xcCheckinLoad(false),busy?1500:15000); } }
-async function xcCheckinClaim(id) { try { const r=await fetch('/__switch/api/xc/checkin-claim',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})}); const d=await r.json(); if(!r.ok||d.error)throw new Error(d.error||'ошибка'); toast(`🎁 Claim в очереди: ${d.queued}`,'success'); } catch(e){toast('Claim: '+e.message,'error');} finally{await xcCheckinLoad(false);} }
-async function xcCheckinAll() { try { const r=await fetch('/__switch/api/xc/checkin-all',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}); const d=await r.json(); if(!r.ok||d.error)throw new Error(d.error||'ошибка'); toast(`🎁 Xingchi: ${d.queued} аккаунтов в очереди`,'success'); } catch(e){toast('Claim у всех: '+e.message,'error');} finally{await xcCheckinLoad(false);} }
-async function xcCheckinCancel() { try { const r=await fetch('/__switch/api/xc/checkin-cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}); const d=await r.json(); if(!r.ok||d.error)throw new Error(d.error||'ошибка'); toast(`⏹ снято с очереди: ${d.cancelled}`,'info'); } catch(e){toast('Стоп Claim: '+e.message,'error');} finally{await xcCheckinLoad(false);} }
-async function xcCheckinSaveConfig() { const time=($('xc-checkin-time')?.value||'').trim(), enabled=!!$('xc-checkin-enabled')?.checked; try { const r=await fetch('/__switch/api/xc/checkin-config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled,time,timezone:'Asia/Shanghai'})}); const d=await r.json(); if(!r.ok||d.error)throw new Error(d.error||'ошибка'); toast('✓ расписание Claim сохранено','success'); await xcCheckinLoad(false); } catch(e){toast('Расписание Claim: '+e.message,'error');} }
-async function xcCheckinMark(id,on) { try { const r=await fetch('/__switch/api/xc/checkin-mark',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,on})}); const d=await r.json(); if(!r.ok||d.error)throw new Error(d.error||'ошибка'); toast('✓ отметка Claim сохранена','success'); await xcCheckinLoad(false); } catch(e){toast('Отметка Claim: '+e.message,'error');} }
+
+// Начало текущего суточного окна в Asia/Shanghai по «границе суток» из конфига.
+// Считаем через Intl, а не через смещение: у Шанхая нет перехода на летнее время, но
+// полагаться на это в арифметике не нужно - граница обязана быть той же, что у площадки.
+function xcCheckinWindowStart(hhmm) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || XC_CHECKIN_DEFAULT_HHMM));
+  const hour = m ? Math.min(23, Number(m[1])) : 0;
+  const minute = m ? Math.min(59, Number(m[2])) : 0;
+  const now = new Date();
+  const fmt = new Intl.DateTimeFormat('en-CA', {
+    timeZone: XC_TZ, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  });
+  const parts = Object.fromEntries(fmt.formatToParts(now).map(p => [p.type, p.value]));
+  const todayStart = Date.parse(`${parts.year}-${parts.month}-${parts.day}T00:00:00+08:00`);
+  const boundary = todayStart + hour * 3600_000 + minute * 60_000;
+  return boundary <= now.getTime() ? boundary : boundary - 86_400_000;
+}
+
+// Состояние одного аккаунта. Как у AgentRouter: мёртвый или без ключа вне зачёта,
+// иначе смотрим, забирали ли внутри текущего окна. Ответ площадки `claimed_today`
+// главнее локальной отметки: он про её собственные сутки, а не про наши.
+function xcAccountCheckinState(s) {
+  if (!s || s.status === 'dead' || s.status === 'no_key' || !isRealKey(s.api_key)) return { skip: true };
+  const cfg = xcCheckinCfg();
+  const start = xcCheckinWindowStart(cfg.resetHhmmMsk);
+  const at = s.checkinAt ? Date.parse(s.checkinAt) : 0;
+  const claimedApi = !!(s.checkinStatus && s.checkinStatus.claimed_today);
+  const collected = claimedApi || (!!at && at >= start);
+  return { skip: false, collected, ready: !collected, at, deadline: start + 86_400_000, claimedApi };
+}
+
+function xcCheckinReadyCount(sessions) {
+  let ready = 0, waiting = 0, nextDeadline = 0;
+  for (const s of (sessions || [])) {
+    const st = xcAccountCheckinState(s);
+    if (st.skip) continue;
+    if (st.ready) { ready++; continue; }
+    waiting++;
+    if (!nextDeadline || st.deadline < nextDeadline) nextDeadline = st.deadline;
+  }
+  return { ready, waiting, nextDeadline };
+}
+
+// «6ч 14м / 12м 03с / 41с» - тот же формат, что у AgentRouter: последнюю минуту видно
+// тикающей, а не «через сутки».
+function xcLeftFmt(msLeft) {
+  if (!isFinite(msLeft) || msLeft <= 0) return 'вот-вот';
+  const total = Math.floor(msLeft / 1000);
+  const h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), s = total % 60;
+  if (h > 0) return `${h}ч ${String(m).padStart(2, '0')}м`;
+  if (m > 0) return `${m}м ${String(s).padStart(2, '0')}с`;
+  return `${s}с`;
+}
+
+// Ран по id: у Xingchi id аккаунта и есть метка прогона (label = String(id)).
+function xcCheckinRunOf(id) {
+  return (xcCheckinState.runs || []).find(r => String(r.label ?? r.id) === String(id)) || null;
+}
+
+const xcAutoRunning = new Set();
+
+// Ячейка колонки «🎁 300» - единственная кнопка подарка в строке, как у AgentRouter:
+// 🎁 = подарок лежит (меню из трёх пунктов), 📦 = уже забрали, тикает до новой границы.
+function xcCheckinCell(s) {
+  const st = xcAccountCheckinState(s);
+  if (st.skip) return '<span class="text-faint text-[11px]">—</span>';
+  const bonus = xcCheckinCfg().bonus;
+  const kJ = JSON.stringify(s.id);
+  if (xcAutoRunning.has(String(s.id)) || (xcCheckinRunOf(s.id) || {}).state === 'running') {
+    return `<span class="text-[11px] text-amber whitespace-nowrap" title="Claim идёт: проверка сессии в панели, затем POST чек-ина. Секунды.">⏳ идёт…</span>`;
+  }
+  const run = xcCheckinRunOf(s.id);
+  if (run && run.state === 'error' && run.failureKind === 'rate_limit') {
+    const retry = run.retryAt ? ` · повтор ${xcLeftFmt(Date.parse(run.retryAt) - Date.now())}` : ' · повтор вручную';
+    return `<button onclick='xcCheckinClaim(${kJ}, true)' title="${esc(run.message || 'рейт-лимит')}. Нажми для ручного повтора"
+      class="text-[11px] text-amber whitespace-nowrap hover:opacity-70 transition">⚠️ лимит${esc(retry)}</button>`;
+  }
+  if (st.ready) {
+    const tip = (st.at
+      ? `${bonus} кредитов можно забирать: забирали ${agoShort(st.at)} назад, но сутки сменились`
+      : `${bonus} кредитов можно забирать — ещё не отмечался, значит подарок на месте`)
+      + ' · клик = меню: забрать автоматически, открыть браузер руками или отметить забранным';
+    const items = [
+      { icon: '⚡', label: 'забрать автоматически', run: `xcCheckinClaim(${kJ})`,
+        hint: `GET статуса чек-ина, затем POST Claim по сессии панели. Окно не открывается, ${bonus} кредитов приходят сразу` },
+      { icon: '🌐', label: 'открыть браузер руками', run: `xcOpenLk(${kJ})`,
+        hint: 'Фолбэк: кабинет откроется в браузере аккаунта, Claim можно забрать кликом на площади' },
+      { icon: '📦', label: 'отметить забранным', run: `xcCheckinMark(${kJ}, true)`,
+        hint: 'Claim уже взят вне дашборда, а колонка об этом не знает' },
+    ];
+    return `<button onclick='popMenu(event, ${esc(JSON.stringify(items)).replace(/'/g, '&#39;')})' title="${esc(tip)}"
+      class="text-[15px] leading-none hover:opacity-70 transition">🎁<span class="text-faint text-[9px] ml-0.5">▾</span></button>`;
+  }
+  const from = s.checkinFrom === 'manual' ? 'отмечено вручную'
+    : s.checkinFrom === 'api' ? 'забрано Claim ⚡ (площадка подтвердила)'
+    : 'по статусу панели';
+  const tip = `${bonus} кредитов уже забрали ${agoShort(st.at)} назад (${from}) · новый подарок после ${xcCheckinCfg().resetHhmmMsk} ${XC_TZ}`
+    + ' · клик = снять отметку';
+  return `<button onclick='xcCheckinMark(${kJ}, false)' data-xc-checkin="${st.deadline}" title="${esc(tip)}"
+    class="text-faint text-[11px] whitespace-nowrap opacity-60 hover:opacity-100 transition">📦 ${xcLeftFmt(st.deadline - Date.now())}</button>`;
+}
+
+// Ручная отметка - та же ручка, что у AgentRouter, но со своим состоянием.
+async function xcCheckinMark(id, on) {
+  try {
+    const r = await fetch('/__switch/api/xc/checkin-mark', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, on }),
+    });
+    const d = await r.json();
+    if (!r.ok || d.error) throw new Error(d.error || 'ошибка');
+    const s = (state.xingchi || []).find(x => String(x.id) === String(id));
+    if (s) {
+      if (d.checkinAt) { s.checkinAt = d.checkinAt; s.checkinFrom = d.checkinFrom; }
+      else { delete s.checkinAt; delete s.checkinFrom; }
+    }
+    renderXc(); xcRenderCheckinCard(); xcSetNavCount();
+    toast(on ? `📦 отмечено вручную: Claim забран, следующий после ${xcCheckinCfg().resetHhmmMsk} ${XC_TZ}`
+             : '🎁 отметка снята — Claim снова считается доступным', 'success', 4000);
+  } catch (e) { toast('отметка Claim: ' + e.message, 'error', 8000); }
+}
+
+// Карточка в шапке - калька с arRenderCheckinCard: сводка, кнопки пачки, граница суток.
+// Тикающую цифру держим в отдельном span с data-атрибутом, чтобы общий тикер обновлял
+// её, не перерисовывая поле ввода.
+//
+// ИСКЛЮЧЕНИЕ из кальки, найденное приёмкой 13.12: у AgentRouter карточку перерисовывают
+// только явные действия, а здесь её дёргает ещё и опрос статуса (15 с в покое, 1.5 с при
+// пачке). Полный innerHTML по расписанию стирал набранное в поле «граница суток» прямо
+// посреди ввода. Поэтому если фокус стоит в поле внутри карточки - перерисовываем только
+// сводку, а сами инпуты не трогаем.
+function xcRenderCheckinCard() {
+  const el = $('xc-checkin');
+  if (!el) return;
+  const cfg = xcCheckinCfg();
+  const st = xcCheckinReadyCount(state.xingchi);
+  const summary = st.ready > 0
+    ? `<span class="text-emerald font-semibold">🎁 ${st.ready} ${st.ready === 1 ? 'подарок ждёт' : 'подарков ждут'}</span>`
+    : st.waiting > 0
+    ? `<span class="text-faint">📦 все подарки уже забраны</span>`
+    : `<span class="text-faint">нет живых ключей</span>`;
+  const next = st.nextDeadline
+    ? ` · <span class="text-faint">новый через <span data-xc-checkin="${st.nextDeadline}" data-xc-checkin-bare="1">${xcLeftFmt(st.nextDeadline - Date.now())}</span></span>`
+    : '';
+  // ИСКЛЮЧЕНИЕ из кальки, найденное приёмкой 13.12: у AgentRouter карточку перерисовывают
+  // только явные действия, а здесь её дёргает ещё и опрос статуса (15 с в покое, 1.5 с при
+  // пачке). Полный innerHTML по расписанию стирал набранное в поле «граница суток» прямо
+  // посреди ввода. Поэтому карточку не перерисовываем, пока в её полях есть правка, которую
+  // ещё не сохранили: фокус в поле - самый частый случай, но не единственный (человек мог
+  // отвлечься, не снимая фокуса мышкой).
+  const active = document.activeElement;
+  const focusedInside = !!(active && el.contains(active) && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA'));
+  const hhmmEl = $('xc-checkin-hhmm'), timeEl = $('xc-checkin-time');
+  const dirty = !!((hhmmEl && hhmmEl.value.trim() !== cfg.resetHhmmMsk)
+                || (timeEl && timeEl.value.trim() !== cfg.time));
+  const sum = $('xc-checkin-summary');
+  if ((focusedInside || dirty) && sum) {
+    sum.innerHTML = `${summary}${next} · ${XC_TZ}`;
+    xcBatchPaint();
+    return;
+  }
+  el.innerHTML = `
+    <div class="flex items-center justify-between gap-4 flex-wrap">
+      <div class="text-sm">
+        <span class="font-semibold tracking-tight">🎁 Claim ${cfg.bonus} кредитов</span>
+        <span id="xc-checkin-summary" class="text-muted ml-2 text-xs">${summary}${next} · ${XC_TZ}</span>
+      </div>
+      <div class="flex items-center gap-2 text-xs">
+        <button id="xc-batch-go" onclick="xcCheckinAll()"
+          class="px-2.5 py-1 bg-emerald/10 border border-emerald/50 text-emerald rounded hover:bg-emerald/20 disabled:opacity-35 disabled:cursor-not-allowed font-medium">⚡ Забрать у всех</button>
+        <button id="xc-batch-stop" onclick="xcCheckinCancel()"
+          class="hidden px-2.5 py-1 bg-rose/10 border border-rose/50 text-rose rounded hover:bg-rose/20 font-medium">⏹ Стоп</button>
+        <span id="xc-batch-progress" class="text-faint font-mono"></span>
+      </div>
+      <div class="flex items-center gap-2 text-xs">
+        <span class="text-faint" title="После этого времени по Шанхаю дневной Claim снова доступен — независимо от того, во сколько забирали вчера.">граница суток</span>
+        <input id="xc-checkin-hhmm" value="${esc(cfg.resetHhmmMsk)}" size="5" maxlength="5" placeholder="00:00"
+          class="w-16 bg-elevated border border-line-soft rounded px-2 py-1 font-mono text-center text-ink focus:border-sky/60 outline-none">
+        <span class="text-faint">${XC_TZ.split('/')[1]}</span>
+        <button onclick="xcCheckinSaveConfig()" class="px-2 py-1 bg-sky/10 border border-sky/50 text-sky rounded hover:bg-sky/20">💾</button>
+      </div>
+    </div>
+    <p class="text-[10px] text-faint mt-2">Забрать: 🎁 в колонке «🎁 ${cfg.bonus}» → <span class="text-emerald">⚡ забрать автоматически</span> (спрошу статус, затем отправлю Claim — окно не открывается). Не вышло — в том же меню 🌐 «открыть браузер руками». Расписание: <label class="inline-flex items-center gap-1"><input id="xc-checkin-enabled" type="checkbox" ${cfg.enabled ? 'checked' : ''}> авто в</label> <input id="xc-checkin-time" value="${esc(cfg.time)}" maxlength="5" placeholder="09:00" class="w-14 bg-elevated border border-line-soft rounded px-1.5 py-0.5 font-mono text-center text-ink"> ${XC_TZ} <button onclick="xcCheckinSaveConfig()" class="px-1.5 py-0.5 bg-sky/10 border border-sky/50 text-sky rounded">💾</button> <span class="text-amber/80">Пачка идёт по ${xcCheckinState.limit} за раз с паузой ${xcCheckinState.gapSec}с, а дальше я поднимаю следующие сам, пока есть готовые — остановить можно ⏹ Стоп. Залпом по всему пулу площадка отвечает рейт-лимитом.</span></p>`;
+  // Кнопки рисуем один раз, а подписи — отдельной функцией: innerHTML целиком сбрасывал
+  // бы фокус в поле «граница суток» посреди набора.
+  xcBatchPaint();
+  xcBatchSync();
+}
+
+// Расписание и граница суток едут одной ручкой, как у AgentRouter.
+async function xcCheckinSaveConfig() {
+  const raw = ($('xc-checkin-hhmm')?.value || '').trim();
+  if (!/^\d{1,2}:\d{2}$/.test(raw)) return toast('время границы в формате ЧЧ:ММ', 'warn');
+  const time = ($('xc-checkin-time')?.value || xcCheckinCfg().time).trim();
+  if (!/^\d{1,2}:\d{2}$/.test(time)) return toast('время расписания в формате ЧЧ:ММ', 'warn');
+  const enabled = !!$('xc-checkin-enabled')?.checked;
+  try {
+    const r = await fetch('/__switch/api/xc/checkin-config', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled, time, timezone: XC_TZ, resetHhmmMsk: raw }),
+    });
+    const d = await r.json();
+    if (!r.ok || d.error) throw new Error(d.error || 'ошибка');
+    if (d.config) xcCheckinState.config = { ...xcCheckinState.config, ...d.config };
+    xcRenderCheckinCard(); renderXc(); xcSetNavCount();
+    toast(`✓ граница Claim ${raw} ${XC_TZ}${enabled ? ` · авто в ${time}` : ''}`, 'success');
+  } catch (e) { toast('Расписание Claim: ' + e.message, 'error'); }
+}
+
+// ⚡ Забрать один подарок. Ровно тот же путь, что у AgentRouter: POST отвечает сразу,
+// итог добираем поллингом статуса (SSE в проекте нет).
+const XC_AUTO_POLL_MS = 3000;
+const XC_AUTO_MAX_MS = 3 * 60 * 1000;
+
+async function xcCheckinClaim(id, forceRetry = false) {
+  if (xcAutoRunning.has(String(id))) return toast('⚡ по этому аккаунту Claim уже идёт', 'warn');
+  const prior = xcCheckinRunOf(id);
+  if (!forceRetry && prior && prior.state === 'error' && prior.failureKind === 'rate_limit' && prior.retryAt) {
+    const left = Date.parse(prior.retryAt) - Date.now();
+    if (left > 0) return toast(`⚡ ${prior.name || id}: рейт-лимит, повтор через ${xcLeftFmt(left)}`, 'warn', 10000);
+  }
+  xcAutoRunning.add(String(id));
+  renderXc(); xcRenderCheckinCard();
+  try {
+    const r = await fetch('/__switch/api/xc/checkin-claim', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    const d = await r.json();
+    if (!r.ok || d.error) throw new Error(d.error || 'ошибка');
+    toast(d.queued
+      ? `⚡ ${d.position || 1} в очереди — старт примерно через ${d.etaSec || 0}с`
+      : '⚡ Claim: проверяю статус и отправляю запрос на площадку', 'info', 8000);
+    await xcCheckinWatch(id, String(id), XC_AUTO_MAX_MS, '⚡');
+  } catch (e) { toast('Claim: ' + e.message, 'error', 12000); }
+  finally {
+    xcAutoRunning.delete(String(id));
+    renderXc(); xcRenderCheckinCard();
+  }
+}
+
+// Ждём итога прогона. Состояния и тексты - те же, что у arCheckinWatch.
+async function xcCheckinWatch(id, label, maxMs, icon) {
+  let until = Date.now() + maxMs;
+  let misses = 0;
+  let toldQueued = false;
+  while (Date.now() < until) {
+    await new Promise(r => setTimeout(r, XC_AUTO_POLL_MS));
+    let run = null;
+    try {
+      const res = await fetch('/__switch/api/xc/checkin-status');
+      const data = await res.json();
+      if (data && data.accounts) xcCheckinState.accounts = data.accounts;
+      if (data && Array.isArray(data.runs)) xcCheckinState.runs = data.runs;
+      run = (xcCheckinState.runs || []).find(r => String(r.label ?? r.id) === String(label));
+    } catch { continue; }              // дашборд перезапустили/сеть дёрнулась — ждём дальше
+    if (!run) {
+      if (++misses > 8) {
+        return toast(`${icon} прогон пропал из статуса — похоже, дашборд перезапустили. Глянь Server Logs`, 'warn', 10000);
+      }
+      continue;
+    }
+    misses = 0;
+    if (run.state === 'queued') {
+      until = Date.now() + maxMs;
+      if (!toldQueued) {
+        toldQueued = true;
+        toast(`${icon} ${run.name || ''} ${run.message || 'в очереди'}`.trim(), 'info', 7000);
+      }
+      continue;
+    }
+    if (run.state === 'running') continue;
+    if (run.state === 'cancelled') return toast(`${icon} ${run.message || 'отменено'}`, 'warn', 10000);
+    if (run.state === 'error') {
+      renderXc();
+      return toast(icon + ' ' + (run.message || 'не получилось'), 'error', 14000);
+    }
+    await loadXcSessionsLight();
+    toast(run.checkedIn === false
+      ? icon + ' ' + (run.message || 'уже получен сегодня')
+      : icon + ' ' + (run.message || 'готово'), run.checkedIn === false ? 'warn' : 'success', 9000);
+    return;
+  }
+  toast(icon + ' Claim: результат так и не пришёл — глянь Server Logs', 'warn', 12000);
+}
+
+// ───── Пачка «Забрать у всех» и стоп-кран ⏹ ────────────────────────────────
+// Предел и паузу своей копией не держим: приезжают из /checkin-status. Заглушка ниже -
+// только до первого ответа, иначе подсказка обещала бы одно, а бэкенд делал другое.
+let xcBatchLive = { queued: 0, running: 0, batch: null, now: null };
+let xcBatchTimer = null;
+let xcBatchSyncedAt = 0;
+let xcBatchToldReason = '';
+
+function xcBatchPaint() {
+  const go = $('xc-batch-go'), stop = $('xc-batch-stop'), prog = $('xc-batch-progress');
+  if (!go || !stop || !prog) return;
+  const ready = xcCheckinReadyCount(state.xingchi).ready;
+  const b = xcBatchLive.batch;
+  const busy = xcBatchLive.queued + xcBatchLive.running > 0;
+  const take = Math.min(ready, xcCheckinState.limit || 6);
+  const rst = b && b.restored && b.restored.jobs > 0 ? b.restored : null;
+  go.textContent = rst ? `▶ Продолжить (${rst.jobs})` : `⚡ Забрать у всех (${ready})`;
+  go.disabled = (ready === 0 && !rst) || busy;
+  go.title = rst
+    ? `Продолжить пачку, прерванную перезапуском дашборда: ${rst.jobs} заданий лежат в очереди`
+    : ready === 0
+    ? 'Готовых подарков нет — все забраны в этом суточном окне'
+    : busy
+    ? 'Прогоны ещё идут — дождись конца или нажми ⏹ Стоп'
+    : `Поставит в очередь ${take}${ready > take ? ` из ${ready} готовых (предел пачки — ${xcCheckinState.limit})` : ''}.`
+      + ` Пойдут по одному с паузой ${xcCheckinState.gapSec}с; остановить — кнопкой ⏹ Стоп`;
+  stop.classList.toggle('hidden', !busy);
+  stop.title = 'Снимает с очереди всё, что ещё не стартовало. Текущий Claim доигрывает: он короткий и уже отправлен площадке.';
+  const now = xcBatchLive.now;
+  const nowTxt = now ? `⚡ ${now.name}${now.message ? ' — ' + now.message : ''} · ` : '';
+  prog.textContent = nowTxt + (b && b.total
+    ? (b.active ? `${b.done}/${b.total}` : `✓ ${b.ok}/${b.total}`)
+      + (b.failed ? ` ✗${b.failed}` : '') + (b.cancelled ? ` ⏹${b.cancelled}` : '')
+      : busy ? `${xcBatchLive.running} идёт, ${xcBatchLive.queued} в очереди` : '');
+  if (b && b.collectAll) prog.textContent += ` · добираю до конца (пачка ${(b.batches || 0) + 1})`;
+}
+
+async function xcBatchSync(force) {
+  if (xcBatchTimer) return;                                   // цикл уже крутится
+  if (!force && Date.now() - xcBatchSyncedAt < 2000) return;  // карточку рисуют из нескольких мест
+  xcBatchSyncedAt = Date.now();
+  const prevDone = (xcBatchLive.batch && xcBatchLive.batch.done) || 0;
+  try {
+    const res = await fetch('/__switch/api/xc/checkin-status');
+    const data = await res.json();
+    const runs = data.runs || [];
+    xcCheckinState.runs = runs;
+    xcBatchLive = {
+      queued: runs.filter(r => r.state === 'queued').length,
+      running: runs.filter(r => r.state === 'running').length,
+      batch: data.batch || null,
+      now: (() => {
+        const r = runs.find(x => x.state === 'running');
+        return r ? { name: r.name || r.label || '?', message: r.message || '' } : null;
+      })(),
+    };
+    if (Number(data.limit) > 0) {
+      xcCheckinState.limit = Number(data.limit);
+      xcCheckinState.gapSec = Number(data.gapSec) || xcCheckinState.gapSec;
+    }
+    const reason = xcBatchLive.batch && xcBatchLive.batch.reason;
+    if (reason && reason !== xcBatchToldReason) {
+      xcBatchToldReason = reason;
+      toast('⚡ пачка ' + reason, 'warn', 15000);
+    }
+    // Ушёл очередной прогон → в пуле новая отметка. Перечитываем локальный JSON, в сеть
+    // за балансом не идём: площадка уже отдала всё в ответе на Claim.
+    if (xcBatchLive.batch && xcBatchLive.batch.done > prevDone) loadXcSessionsLight().catch(() => {});
+  } catch { /* дашборд дёрнулся — следующий тик повторит */ }
+  xcBatchPaint();
+  if (xcBatchLive.queued + xcBatchLive.running > 0) {
+    xcJournalKick();
+    xcBatchTimer = setTimeout(() => { xcBatchTimer = null; xcBatchSync(true); }, XC_AUTO_POLL_MS);
+  }
+}
+
+// ⚡ Забрать у всех: готовность считает БЭКЕНД по диску, фронт лишь показывает цифру.
+async function xcCheckinAll() {
+  const ready = xcCheckinReadyCount(state.xingchi).ready;
+  const rst = xcBatchLive.batch && xcBatchLive.batch.restored;
+  if (!ready && !(rst && rst.jobs > 0)) {
+    return toast('🎁 готовых подарков нет — все забраны в этом суточном окне', 'info', 6000);
+  }
+  const go = $('xc-batch-go');
+  if (go) go.disabled = true;      // второй клик положил бы вторую пачку поверх первой
+  try {
+    const res = await fetch('/__switch/api/xc/checkin-all', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    if (data.resumed) {
+      toast(`▶ продолжаю прерванную пачку: ${data.queued} в очереди. Остановить - кнопкой ⏹ Стоп`, 'success', 11000);
+    } else if (!data.queued) {
+      const why = (data.skippedWhy || []).join('; ');
+      toast('⚡ ставить некого' + (why ? ': ' + why : ''), 'warn', 9000);
+    } else {
+      xcBatchToldReason = '';
+      toast(`⚡ пачка: ${data.queued} в очереди`
+        + (data.ready > data.queued
+          ? ` из ${data.ready} готовых — дальше подниму следующие сам, пачками по ${data.limit || xcCheckinState.limit}`
+          : '')
+        + `. Остановить в любой момент — кнопкой ⏹ Стоп`,
+        'success', 11000);
+    }
+  } catch (e) { toast('Claim у всех: ' + e.message, 'error', 12000); }
+  finally { xcBatchSync(true); xcJournalPoll(); }
+}
+
+async function xcCheckinCancel() {
+  try {
+    const r = await fetch('/__switch/api/xc/checkin-cancel', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+    });
+    const d = await r.json();
+    if (!r.ok || d.error) throw new Error(d.error || 'ошибка');
+    toast(d.cancelled ? `⏹ снято с очереди: ${d.cancelled}` : '⏹ очередь уже пуста', 'info');
+  } catch (e) { toast('Стоп Claim: ' + e.message, 'error'); }
+  finally { xcBatchSync(true); xcJournalPoll(); }
+}
+
+// ───── Журнал сбора: кольцо событий по номеру, как у AgentRouter ────────────
+let xcJournal = { seq: 0, lines: [], restored: null, timer: null, polledAt: 0 };
+const XC_JOURNAL_LS = 'xc_journal_open';
+const XC_JOURNAL_MAX = 150;
+const XC_JOURNAL_STYLE = {
+  ok: 'text-emerald',
+  claimed: 'text-emerald font-semibold',
+  claimed_boot: 'text-emerald font-semibold',
+  failed: 'text-rose',
+  cancelled: 'text-amber',
+  restore: 'text-amber font-semibold',
+  queued: 'text-ink',
+  batch: 'text-ink',
+  started: 'text-faint',
+  config: 'text-faint',
+  scheduled: 'text-sky',
+};
+
+function xcJournalIsOpen() { return _lsGet(XC_JOURNAL_LS) !== '0'; }
+function xcJournalToggle() { _lsSet(XC_JOURNAL_LS, xcJournalIsOpen() ? '0' : '1'); xcJournalRender(); }
+function xcJournalKick() { if (Date.now() - xcJournal.polledAt > 2000) xcJournalPoll(); }
+
+async function xcJournalPoll() {
+  xcJournal.polledAt = Date.now();
+  try {
+    const res = await fetch(`/__switch/api/xc/checkin-events?since=${xcJournal.seq}`);
+    const data = await res.json();
+    (data.events || []).forEach(e => {
+      const seq = Number(e.seq || 0);
+      if (seq > xcJournal.seq) xcJournal.seq = seq;
+      xcJournal.lines.push({ t: e.at, kind: e.kind, text: e.text });
+    });
+    if (xcJournal.lines.length > XC_JOURNAL_MAX) xcJournal.lines = xcJournal.lines.slice(-XC_JOURNAL_MAX);
+    if (data.batch) xcBatchLive.batch = data.batch;
+    xcJournalRender();
+    xcBatchPaint();
+  } catch { /* дашборд дёрнулся - следующий тик повторит */ }
+  xcJournalSchedule();
+}
+
+function xcJournalSchedule() {
+  if (xcJournal.timer) { clearTimeout(xcJournal.timer); xcJournal.timer = null; }
+  if (document.hidden) return;                 // в фоне не поллим; вернувшись, дёрнет тик вкладки
+  const b = xcBatchLive.batch || {};
+  const busy = (xcBatchLive.queued + xcBatchLive.running) > 0
+    || (b.total > 0 && (b.active || b.collectAll))
+    || !!(b.restored && b.restored.jobs > 0);
+  xcJournal.timer = setTimeout(xcJournalPoll, busy ? 3000 : 15000);
+}
+
+function xcJournalLine(e) {
+  const t = new Date(e.t).toLocaleTimeString('ru-RU', { hour12: false });
+  return `<div class="${XC_JOURNAL_STYLE[e.kind] || 'text-muted'}"><span class="text-faint">${t}</span> ${esc(e.text)}</div>`;
+}
+
+function xcJournalRender() {
+  const el = $('xc-checkin-journal');
+  if (!el) return;
+  const open = xcJournalIsOpen();
+  const lines = xcJournal.lines;
+  const b = xcBatchLive.batch;
+  const r = b && b.restored && b.restored.jobs > 0 ? b.restored : null;
+  const head = `<div class="flex items-center justify-between gap-3 flex-wrap">
+      <h2 class="text-sm font-semibold tracking-tight">🎁 Журнал Claim
+        <span class="text-faint font-normal text-xs ml-2">${lines.length ? lines.length + ' строк' : 'пока тихо'}</span></h2>
+      <div class="flex items-center gap-2 text-xs">
+        <button onclick="xcJournalToggle()" class="px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">${open ? 'свернуть' : 'развернуть'}</button>
+      </div>
+    </div>`;
+  let banner = '';
+  if (r) {
+    const parts = [
+      r.interrupted ? `${r.interrupted} стояли на середине — их сессия могла протухнуть, повтор проверят заново` : '',
+      r.taken ? `${r.taken} уже забраны, пока нас не было` : '',
+      `прошлый заход отработал ${r.wasDone || 0}`,
+    ].filter(Boolean).join(' · ');
+    banner = `<div class="mt-3 rounded-lg border border-amber/50 bg-amber/10 p-3 text-xs">
+      <div class="text-amber font-semibold">🔴 Пачка прервана перезапуском дашборда: ${r.jobs} ${r.jobs === 1 ? 'аккаунт ждёт' : 'аккаунтов ждут'}</div>
+      <div class="text-muted mt-1">Очередь лежит на диске и поднимается обратно — но сама не стартует: ${parts}.</div>
+      <button onclick="xcCheckinAll()" class="mt-2 px-3 py-1.5 bg-amber/20 border border-amber/60 text-amber rounded font-medium hover:bg-amber/30">▶ Продолжить с этого места</button>
+    </div>`;
+  }
+  const batchLine = (b && b.total) ? `<div class="mt-2 text-[11px] font-mono text-faint">пачка: ${b.done}/${b.total} отработано`
+    + `${b.ok ? ` · ✓${b.ok}` : ''}${b.failed ? ` · ✗${b.failed}` : ''}${b.cancelled ? ` · ⏹${b.cancelled}` : ''}`
+    + `${b.collectAll ? ' · добор до конца' : ''}${b.reason ? ` · ${b.reason}` : ''}</div>` : '';
+  const body = !open ? '' : (lines.length
+    ? `<div id="xc-journal-box" class="mt-3 max-h-72 overflow-y-auto bg-bg rounded-lg border border-line-soft p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">${lines.map(xcJournalLine).join('')}</div>`
+    : `<div class="mt-3 text-[11px] text-faint">Пока тихо. Нажми ⚡ «Забрать у всех» — сюда польётся то, что делает бэкенд: очередь, проверка сессии и итог по каждому аккаунту.</div>`);
+  const prev = $('xc-journal-box');
+  const atBottom = !prev || (prev.scrollHeight - prev.scrollTop - prev.clientHeight < 24);
+  el.innerHTML = head + banner + batchLine + body;
+  const box = $('xc-journal-box');
+  if (box && atBottom) box.scrollTop = box.scrollHeight;
+}
+
+// Счётчик сайдбара: 🎁N, как у AgentRouter.
+function xcSetNavCount() {
+  const el = $('nav-count-xingchi');
+  if (!el) return;
+  const total = (state.xingchi || []).length;
+  const ready = xcCheckinReadyCount(state.xingchi).ready;
+  el.textContent = ready > 0 ? '🎁' + ready : String(total);
+  el.className = ready > 0 ? 'text-[10px] font-mono text-amber' : 'text-[10px] font-mono text-faint';
+  el.title = ready > 0 ? `${ready} аккаунт(ов) готовы забрать Claim` : '';
+}
+
+// Полный статус: аккаунты обновляем из ответа, чтобы колонка не отставала от бэкенда.
+async function xcCheckinLoad(probe = false) {
+  try {
+    const res = await fetch('/__switch/api/xc/checkin-status' + (probe ? '?probe=1' : ''));
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    xcCheckinState = { ...xcCheckinState, ...data };
+    if (Array.isArray(data.accounts)) {
+      const byId = new Map(data.accounts.map(a => [String(a.id), a]));
+      (state.xingchi || []).forEach(s => {
+        const a = byId.get(String(s.id));
+        if (!a) return;
+        s.checkinStatus = a.status || null;
+        if (a.marked || a.checkinAt) { s.checkinAt = a.checkinAt || null; s.checkinFrom = a.checkinFrom || null; }
+        else { delete s.checkinAt; delete s.checkinFrom; }
+      });
+    }
+    if (data.batch) xcBatchLive.batch = data.batch;
+    if (Number(data.limit) > 0) { xcCheckinState.limit = Number(data.limit); }
+    xcRenderCheckinCard();
+    xcJournalKick();
+    xcSetNavCount();
+  } catch (e) {
+    const box = $('xc-checkin');
+    if (box) box.innerHTML = `<span class="text-xs text-crimson">Claim: ${esc(e.message)}</span>`;
+  } finally {
+    if (xcCheckinPollTimer) clearTimeout(xcCheckinPollTimer);
+    const busy = (xcBatchLive.queued || 0) + (xcBatchLive.running || 0) > 0;
+    xcCheckinPollTimer = setTimeout(() => xcCheckinLoad(false), busy ? 1500 : 15000);
+  }
+}
 
 async function loadXcSessions(probe) {
   if (probe) $('xc-list').innerHTML = `<div class="p-12 text-center text-sky text-xs">📡 пингую ключи…</div>`;
@@ -25224,7 +25918,7 @@ async function loadXcSessions(probe) {
     if (!res.ok) throw new Error(data.error);
     state.xingchi = data.sessions || [];
     window.XingchiModelTest?.attach(state.xingchi);
-    if ($('nav-count-xingchi')) $('nav-count-xingchi').textContent = state.xingchi.length;
+    xcSetNavCount();
     await newapiEnsureGhNames(state.xingchi);
     renderXc();
     renderXcGauge();
@@ -25244,7 +25938,7 @@ async function loadXcSessionsLight() {
     if (!res.ok) throw new Error(data.error);
     state.xingchi = data.sessions || [];
     window.XingchiModelTest?.attach(state.xingchi);
-    if ($('nav-count-xingchi')) $('nav-count-xingchi').textContent = state.xingchi.length;
+    xcSetNavCount();
     renderXc();
     renderXcGauge();
     paintSideBalance();   // сайдбар: цифра активного аккаунта и пул — из тех же данных
@@ -25365,6 +26059,7 @@ function renderXc() {
       </td>
       <td class="px-3 py-2.5 text-center">${statusCell}</td>
       <td class="px-3 py-2.5 text-center whitespace-nowrap">${balanceCell}</td>
+      <td class="px-3 py-2.5 text-center whitespace-nowrap">${xcCheckinCell(s)}</td>
       <td class="px-3 py-2.5 text-center whitespace-nowrap">${newapiGhBadge(s, 'xc')}</td>
       <td class="px-3 py-2.5 text-center">${newapiCreatedCell(s)}</td>
       <td class="px-3 py-2.5 text-right whitespace-nowrap space-x-1">
@@ -25387,6 +26082,7 @@ function renderXc() {
       { label: 'API Key' },
       { label: 'Status', align: 'center', w: 'w-16', sort: 'status' },
       { label: 'Баланс', align: 'center', w: 'w-24', sort: 'bal-desc' },
+      { label: '🎁 300', align: 'center', w: 'w-24', sort: 'gift' },
       { label: 'GitHub', align: 'center', w: 'w-28' },
       { label: 'Добавлен', align: 'center', w: 'w-24', sort: 'date-desc' },
       { label: 'Actions', align: 'right' },
@@ -48288,7 +48984,7 @@ function autoRefreshTick() {
       case 'malibu':       loadMbSessionsLight(); break;
       case 'talos':       loadTqSessionsLight(); loadTqModels(); break;
       case 'uncensoredlabs':       loadUcSessionsLight(); break;
-      case 'xingchi':       loadXcSessionsLight(); break;
+      case 'xingchi':       loadXcSessionsLight(); xcJournalKick(); break;
       case 'freegg':       loadFgSessionsLight(); break;
       case 'apinex':       loadAxSessionsLight(); break;
       case 'kvotum':       loadKvSessionsLight(); break;
@@ -48734,6 +49430,8 @@ setInterval(loadStatus, 5000);
 // Скелет журнала сбора рисуем сразу, а не ждём первого тика вкладки: пустая карточка с
 // кнопками читается как «логов нет вообще». Данные дотянет тик (case 'agentrouter').
 try { arJournalRender(); } catch (e) { console.warn('[ar-journal] init fail', e); }
+// То же для Xingchi: карточка и журнал рисуются из состояния, которое приезжает статусом.
+try { xcRenderCheckinCard(); xcJournalRender(); } catch (e) { console.warn('[xc-journal] init fail', e); }
 
 // Баланс в бейдже ACTIVE — свой тик, независимый от вкладок и от тумблера
 // «Автообновление» (см. sideBalanceTick). Читает локальный JSON, в апстрим не ходит.
@@ -50601,22 +51299,32 @@ setInterval(() => {
   if (expired) grokRenderSaved().catch(() => {});
 }, 1000);
 
-// Живой таймер чек-ина AgentRouter: те же правила, что у грок-кулдауна — раз в
-// секунду переписываем ТЕКСТ бейджей по дедлайну из data-атрибута, строку и карточку
-// заново не рендерим. Когда таймер дотикал, разово перерисовываем таблицу, карточку и
-// счётчик сайдвара: ⏳ должен стать ✅ без ручного F5 («часики протекли»).
+// Живой таймер подарка - общий для AgentRouter и Xingchi. Правила те же, что у
+// грок-кулдауна: раз в секунду переписываем ТЕКСТ бейджей по дедлайну из data-атрибута,
+// строку и карточку заново не рендерим. Когда таймер дотикал, разово перерисовываем
+// таблицу, карточку и счётчик сайдбара: 📦 должен стать 🎁 без ручного F5.
 setInterval(() => {
-  if (document.querySelector('[data-tab-content="agentrouter"]')?.offsetParent === null) return;
-  const badges = document.querySelectorAll('[data-ar-checkin]');
-  if (!badges.length) return;
+  const arOpen = document.querySelector('[data-tab-content="agentrouter"]')?.offsetParent !== null;
+  const xcOpen = document.querySelector('[data-tab-content="xingchi"]')?.offsetParent !== null;
+  if (!arOpen && !xcOpen) return;
   const now = Date.now();
-  let expired = false;
-  badges.forEach(el => {
-    const left = Number(el.getAttribute('data-ar-checkin')) - now;
-    if (left <= 0) { expired = true; return; }
-    el.textContent = (el.hasAttribute('data-ar-checkin-bare') ? '' : '📦 ') + arLeftFmt(left);
-  });
-  if (expired) { renderAr(); arRenderCheckinCard(); arSetNavCount(); }
+  let arExpired = false, xcExpired = false;
+  if (arOpen) {
+    document.querySelectorAll('[data-ar-checkin]').forEach(el => {
+      const left = Number(el.getAttribute('data-ar-checkin')) - now;
+      if (left <= 0) { arExpired = true; return; }
+      el.textContent = (el.hasAttribute('data-ar-checkin-bare') ? '' : '📦 ') + arLeftFmt(left);
+    });
+  }
+  if (xcOpen) {
+    document.querySelectorAll('[data-xc-checkin]').forEach(el => {
+      const left = Number(el.getAttribute('data-xc-checkin')) - now;
+      if (left <= 0) { xcExpired = true; return; }
+      el.textContent = (el.hasAttribute('data-xc-checkin-bare') ? '' : '📦 ') + xcLeftFmt(left);
+    });
+  }
+  if (arExpired) { renderAr(); arRenderCheckinCard(); arSetNavCount(); }
+  if (xcExpired) { renderXc(); xcRenderCheckinCard(); xcSetNavCount(); }
 }, 1000);
 
 // ═══════════════════ ЛИГА ══════════════════════════════════════════════════

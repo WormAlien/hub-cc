@@ -109,7 +109,6 @@
   }
 
   const dash = '<span class="text-muted">—</span>';
-  const noData = '<span class="text-muted">нет данных</span>';
 
   // ── состояние вкладки ─────────────────────────────────────────────────────
   // Живёт между перерисовками: MODELS.load() зовёт не только кнопка ↻, но и
@@ -316,109 +315,12 @@
   </div>`;
 
   // ── карточки шлюзов ───────────────────────────────────────────────────────
-  // Тип тарифа, а НЕ деньги: ни одной суммы на вкладке нет и быть не должно.
-  // Бэк может отдать flat_rate в разных местах — терпим все.
-  //
-  // Отсутствие flat_rate = `free`, а не «тариф не указан» (решение владельца
-  // 10.09). Весь хаб построен на бесплатных эндпоинтах, и «не указан» здесь было
-  // не осторожностью, а шумом: у кастом-провайдеров платного тарифа нет по
-  // определению — иначе их бы тут не было. Плоский и токенный тарифы остаются
-  // подписанными отдельно: они говорят не про деньги, а про цену дубля.
-  function tariffOf(bk, gw) {
-    const cat = S.data && S.data.catalog;
-    let src = gw || {};
-    if (src.flat_rate == null && cat && !Array.isArray(cat) && Array.isArray(cat.gateways)) {
-      src = cat.gateways.find((g) => g && pkey(g.bk, '') === pkey(bk, '')) || src;
-    }
-    if (src.flat_rate == null) return { word: 'free', tone: 'emerald', notes: src.notes || '' };
-    return src.flat_rate
-      ? { word: 'плоско за запрос', tone: 'violet', notes: src.notes || '' }
-      : { word: 'по токенам', tone: 'amber', notes: src.notes || '' };
-  }
-
+  // Сетки карточек по шлюзам больше нет (13.12.2026): тот же срез виден в сводке
+  // KPI и в таблице моделей, а карточки дублировали её и занимали половину экрана.
+  // Остался общий чип — им подписаны окна и подмены в таблице.
   const chip = (tone, sign, word, tip) =>
     `<span class="mh-chip inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] ${toneCls(tone)}"${tip ? ` title="${esc(tip)}"` : ''}>${sign ? `${esc(sign)} ` : ''}${esc(word)}</span>`;
 
-  // Строка «подпись → цифра» внутри карточки. Цифра всегда text-ink font-semibold:
-  // это единственная градация, которая проходит AA во всех темах.
-  function fact(label, value, hint, tip) {
-    const v = value == null ? noData : `<span class="text-ink font-semibold">${value}</span>`;
-    return `<div class="flex items-baseline justify-between gap-2"${tip ? ` title="${esc(tip)}"` : ''}>
-      <span class="text-[11px] text-muted">${esc(label)}</span>
-      <span class="text-xs whitespace-nowrap">${v}${hint ? ` <span class="text-[10px] text-muted">${esc(hint)}</span>` : ''}</span>
-    </div>`;
-  }
-
-  function renderCards() {
-    const box = byId('models-cards');
-    if (!box) return;
-    if (S.err) { box.innerHTML = errCard(S.err); return; }
-    if (!S.data) { box.innerHTML = '<div class="text-xs text-muted">загрузка…</div>'; return; }
-
-    const gws = S.data.gateways || [];
-    const catalogGateways = Array.isArray(S.data.catalog_gateways) ? S.data.catalog_gateways : [];
-    const allBks = new Set([
-      ...gws.map((g) => String(g && g.bk || '').trim().toLowerCase()),
-      ...catalogGateways.map((g) => String(g && g.bk || '').trim().toLowerCase()),
-    ]);
-    if (!allBks.size) {
-      box.innerHTML = `<div class="rounded-xl bg-surface border border-line-soft p-4 text-xs text-muted">нет данных: за ${esc(winTraffic())} ни один шлюз не отчитался</div>`;
-      return;
-    }
-    const rel = S.data.reliability || {};
-    const trafficByBk = new Map(gws.map((g) => [String(g && g.bk || '').trim().toLowerCase(), g]));
-    const catalogByBk = new Map(catalogGateways.map((g) => [String(g && g.bk || '').trim().toLowerCase(), g]));
-    box.innerHTML = [...allBks].filter(Boolean).map((bk) => {
-      const g = trafficByBk.get(bk) || { bk, ok_responses: 0, models: 0, last_seen: null, tokps_median_opus5: null };
-      const cg = catalogByBk.get(bk) || null;
-      const mine = (S.rows || []).filter((r) => pkey(r.bk, '') === pkey(bk, ''));
-      const trafficRows = mine.filter((r) => r.pair);
-      const liveN = trafficRows.filter((r) => hoursSince(r.pair.last_seen) < 24).length;
-      const shareTone = !trafficRows.length ? '' : (liveN / trafficRows.length >= 0.5 ? 'emerald' : liveN ? 'amber' : '');
-      const t = tariffOf(bk, cg || g);
-      const R = rel[bk] || rel[String(bk).toLowerCase()] || null;
-
-      // failure_pct — своё окно 48 ч и своя популяция (все запросы, включая
-      // упавшие). С ok_responses не сопоставляется ничем.
-      const failHtml = (!R || R.no_data)
-        ? noData
-        : `<span class="text-ink font-semibold">${esc(pct(R.failure_pct) || '—')}</span>`;
-      const failTip = R && !R.no_data && R.breakdown
-        ? 'Из чего сложилось: ' + Object.entries(R.breakdown).map(([k, v]) => `${k} ${v}`).join(', ')
-        : 'Доля неуспешных запросов к шлюзу за 48 ч. С «успешными ответами» из журнала не сопоставляется: разные окна и разные популяции.';
-      const savedTip = R && R.saved_breakdown
-        ? 'Из чего сложилось: ' + Object.entries(R.saved_breakdown).map(([k, v]) => `${k} ${v}`).join(', ')
-        : 'Запросы, которые защита увела на другой шлюз или переспросила. Это спасённые запросы, а не потери.';
-
-      return `<div class="rounded-xl bg-surface border border-line-soft p-4 space-y-2.5">
-        <div class="flex items-start justify-between gap-2">
-          <div class="text-sm font-semibold text-ink truncate" title="${esc(bk)}">${esc(bk)}</div>
-          ${chip(t.tone, '◆', t.word, t.notes || 'Тип тарифа шлюза. Сумм на этой вкладке нет намеренно.')}
-        </div>
-        ${t.notes ? `<div class="text-[11px] text-muted">${esc(t.notes)}</div>` : ''}
-        <div class="space-y-1.5 pt-0.5 border-t border-line-soft">
-          ${fact('Рабочих моделей с трафиком', trafficRows.length ? `${num(liveN, 0)} / ${num(trafficRows.length, 0)}` : null,
-    trafficRows.length ? (shareTone ? `· ${pct((liveN / trafficRows.length) * 100)}` : '· 0%') : '',
-    'Знаменатель — только модели, по которым был реальный трафик. Свёрнутый каталог сюда не входит.')}
-          ${fact('Скорость claude-opus-5', g.tokps_median_opus5 == null ? null : num(g.tokps_median_opus5, 1), g.tokps_median_opus5 == null ? '' : 'ток/с',
-    'Именно по claude-opus-5: общий p50 по смеси моделей между шлюзами несравним — у каждого своя смесь.')}
-          ${fact('Успешных ответов', num(g.ok_responses, 0), `за ${winTraffic()}`,
-    'В журнал попадают только 2xx с отчётом usage. Это НЕ число запросов: ошибок здесь нет вообще.')}
-          <div class="flex items-baseline justify-between gap-2" title="${esc(failTip)}">
-            <span class="text-[11px] text-muted">Отказы шлюза за ${esc(WIN_REL)}</span>
-            <span class="text-xs whitespace-nowrap">${failHtml}</span>
-          </div>
-          <div class="flex items-baseline justify-between gap-2" title="${esc(savedTip)}">
-            <span class="text-[11px] text-muted">Сработала защита, раз</span>
-            <span class="text-xs whitespace-nowrap">${(!R || R.no_data) ? noData : `<span class="text-ink font-semibold">${esc(num(R.saved, 0) || '0')}</span> <span class="text-[10px] text-muted">за ${esc(WIN_REL)}</span>`}</span>
-          </div>
-        </div>
-        <div class="text-[11px] text-muted pt-1 border-t border-line-soft">
-          моделей с трафиком ${esc(num(trafficRows.length, 0) || '0')}${cg && cg.models_in_catalog != null ? ` · в каталоге ${esc(num(cg.models_in_catalog, 0) || '0')}` : ''} · последний ответ ${esc(ago(g.last_seen) || 'неизвестно')}
-        </div>
-      </div>`;
-    }).join('');
-  }
 
   // ── таблица моделей ───────────────────────────────────────────────────────
   // Каркас (тулбар с поиском) строится ОДИН раз и больше не переписывается:
@@ -662,28 +564,90 @@
     renderCatalog(cat);
   }
 
-  // ── счётчик в сайдбаре ────────────────────────────────────────────────────
-  // Пишем его сами: записи для `models` в NAV_COUNT_JOBS нет намеренно — она
-  // заставила бы фоновый поллер звать MODELS.load() каждые 20 с, то есть
-  // обходить журнал на 8 МБ впустую.
-  // 🪤 Прочерк, пока данных нет. Ноль значит «померили и мертво», прочерк —
-  //    «ещё не мерили»; это то же различение, что и во всех метриках вкладки.
-  function renderNavCount() {
+  // Цифра на кнопке вкладки должна быть верной и ДО первого захода в неё. Владелец
+  // 13.12: «на кнопке вкладки модели прочерк пока не нажмешь на нее, не кэшируется».
+  //
+  // Своего задания в NAV_COUNT_JOBS у вкладки по-прежнему нет: там опрос каждые 20 с,
+  // а полный load() тянет 324 КБ и перерисовывает таблицу. Здесь другое - ОДИН запрос
+  // за загрузку страницы, и из ответа берётся только число для сайдбара. Цена измерена
+  // на живом :8200: 52-72 мс и 324 КБ локально, без походов в апстрим.
+  //
+  // Пока ответа нет, показываем прошлый замер из localStorage: он приглушён и подписан
+  // временем, чтобы не выглядеть свежим.
+  const NAV_CACHE_KEY = 'models-nav-count-v1';
+  // Старше суток не показываем вовсе: цифра считается по суточному окну, и кеш
+  // двадцатипятичасовой давности уже говорит про другой набор моделей.
+  const NAV_CACHE_MAX_AGE_MS = 24 * 3600 * 1000;
+
+  function navCacheRead() {
+    try {
+      const raw = localStorage.getItem(NAV_CACHE_KEY);
+      if (!raw) return null;
+      const v = JSON.parse(raw);
+      if (!v || typeof v.alive !== 'number' || !Number.isFinite(v.at)) return null;
+      return v;
+    } catch { return null; }
+  }
+  function navCacheWrite(alive) {
+    try { localStorage.setItem(NAV_CACHE_KEY, JSON.stringify({ alive, at: Date.now() })); } catch { /* приватный режим */ }
+  }
+
+  // Рисуем цифру и подпись к ней одним местом: и для свежего замера, и для кеша.
+  function paintNavCount(alive, opts) {
     const el = byId('nav-count-models');
     if (!el) return;
+    const stale = !!(opts && opts.stale);
+    el.textContent = String(alive);
+    // Кеш рисуем приглушённым: цифра настоящая, но замерено не сейчас, и это видно.
+    el.className = 'text-[10px] font-mono ' + (stale ? 'text-faint' : (alive ? 'text-emerald' : 'text-muted'));
+    el.title = stale && opts.at
+      ? `Моделей с трафиком за сутки: ${alive}. Замерено ${new Date(opts.at).toLocaleString('ru-RU')} - открой вкладку «Модели», чтобы обновить.`
+      : `Моделей с трафиком за сутки: ${alive}`;
+  }
+
+  // Сколько моделей с трафиком за сутки - из того же ответа, что уходит таблице.
+  function aliveFromData(d) {
+    const rows = buildRows(d);
+    return rows.filter((r) => r.pair && hoursSince(r.pair.last_seen) < 24).length;
+  }
+
+  // Лёгкое обновление счётчика: полный ответ забирается один раз, в `S` НЕ кладётся
+  // (иначе вкладка решила бы, что данные уже есть, и не перезагрузилась бы при заходе).
+  async function refreshNavCountOnly() {
+    try {
+      const res = await fetch(`${API}/health`);
+      const d = await res.json();
+      if (!res.ok || d.ok === false) return;
+      const alive = aliveFromData(d);
+      navCacheWrite(alive);
+      // Пока вкладку не открывали, `S.data` пуст, и это единственный источник цифры.
+      if (!S.data) paintNavCount(alive);
+    } catch { /* сайдбар остаётся с кешем или прочерком */ }
+  }
+
+  function renderNavCount() {
     if (!S.data || S.err) {
+      // Данных в этой сессии ещё нет - показываем последний известный замер, если он
+      // не протух. Нет кеша - честный прочерк, как раньше.
+      const cached = navCacheRead();
+      if (cached && Date.now() - cached.at < NAV_CACHE_MAX_AGE_MS) {
+        paintNavCount(cached.alive, { stale: true, at: cached.at });
+        return;
+      }
+      const el = byId('nav-count-models');
+      if (!el) return;
       el.textContent = '—';
       el.className = 'text-[10px] font-mono text-muted';
+      el.title = 'Ещё не измеряли: открой вкладку «Модели»';
       return;
     }
     const alive = (S.rows || []).filter((r) => r.pair && hoursSince(r.pair.last_seen) < 24).length;
-    el.textContent = String(alive);
-    el.className = 'text-[10px] font-mono ' + (alive ? 'text-emerald' : 'text-muted');
+    navCacheWrite(alive);
+    paintNavCount(alive);
   }
 
   function render() {
     renderKpi();
-    renderCards();
     renderTable();
     renderNavCount();
   }
@@ -880,7 +844,7 @@
     wire();
     if (S.loading) return;
     S.loading = true;
-    if (!S.data) { renderKpi(); renderCards(); renderTable(); renderNavCount(); }
+    if (!S.data) { renderKpi(); renderTable(); renderNavCount(); }
     try {
       const res = await fetch(`${API}/health${force ? `?t=${Date.now()}` : ''}`);
       const d = await res.json();
@@ -914,4 +878,14 @@
     // вкладка не должна редактироваться из консоли соседних вкладок.
     refresh: () => load(true),
   };
+
+  // Цифра на кнопке вкладки видна ДО первого захода в неё: сначала прошлый замер из
+  // localStorage, затем один лёгкий запрос за актуальной цифрой. Полного load() и
+  // рендера таблицы тут нет - вкладка остаётся нетронутой до открытия.
+  try { renderNavCount(); } catch { /* до первого замера сайдбар просто остаётся с прочерком */ }
+  try {
+    const kick = () => { refreshNavCountOnly(); };
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(kick, { timeout: 1500 });
+    else setTimeout(kick, 600);
+  } catch { /* нет requestIdleCallback - цифра останется из кеша */ }
 })();

@@ -41,7 +41,7 @@
    и прочими из основного файла.
 
    Область: селекторы либо начинаются с .mh-, либо лежат внутри #models-kpi /
-   #models-cards / #models-table. Голых table/tr/td/button тут быть не может —
+   #models-table. Голых table/tr/td/button тут быть не может —
    они бы разъехались по всем 12 вкладкам дашборда.
    ════════════════════════════════════════════════════════════════════════════ */
 
@@ -613,8 +613,7 @@
   min-width: 0;
 }
 
-#models-kpi > .mh-empty,
-#models-cards > .mh-empty {
+#models-kpi > .mh-empty {
   grid-column: 1 / -1;
 }
 

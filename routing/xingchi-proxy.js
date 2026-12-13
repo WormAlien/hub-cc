@@ -47,6 +47,9 @@ const { logLine } = createLogger('xingchi');
 const LISTEN_PORT = Number(process.env.XC_LISTEN_PORT || 20187);
 const UPSTREAM_BASE = String(process.env.XC_UPSTREAM_BASE || 'https://api.xingchiapi.com/v1').replace(/\/+$/, '');
 const ACTIVE_KEY_FILE = process.env.XC_KEY_FILE || path.join(os.homedir(), '.claude', 'xingchi-active-key.txt');
+// Подсказка для статусбара: сколько ходов модели площадка считает в текущем диалоге.
+// Пишет конвертер (он видит историю запроса), читает statusline-autoreger.sh.
+const TURNS_FILE = path.join(__dirname, 'xingchi-turns.json');
 const MODELMAP_FILE = path.join(__dirname, 'xingchi-modelmap.json');
 const MAX_TOKENS_LIMIT = 64000;
 const REQUEST_TIMEOUT_MS = 600000;
@@ -704,7 +707,19 @@ function handleMessages(req, res, body) {
     stats.requests++;
     stats.lastModel = claudeReq.model;
     const effort = respReq.reasoning && respReq.reasoning.effort;
-    logLine(`/v1/messages ${claudeReq.model} → /v1/responses stream=${!!claudeReq.stream} items=${respReq.input.length} tools=${(respReq.tools || []).length}${effort ? ` effort=${effort}` : ''}`);
+    // Ходы модели по мнению площадки = сколько assistant-сообщений в истории запроса.
+    // Проверено 12-13.12: лимит 105 приходит, когда это число упирается в предел, и
+    // СБРАСЫВАЕТСЯ после /compact (история заменяется сводкой). Транскрипт сессии для
+    // счёта не годится - в нём остаются все прошлые ответы, включая выброшенные из
+    // запроса: на живой сессии 361 против 100 у провайдера.
+    const assistantItems = Array.isArray(respReq.input)
+        ? respReq.input.filter(item => item && item.role === 'assistant').length : 0;
+    try {
+        fs.writeFileSync(TURNS_FILE, JSON.stringify({
+            v: 1, turns: assistantItems, limit: 105, updatedAt: new Date().toISOString(),
+        }) + '\n');
+    } catch { /* файл-подсказка для статусбара, не критичен */ }
+    logLine(`/v1/messages ${claudeReq.model} → /v1/responses stream=${!!claudeReq.stream} items=${respReq.input.length} tools=${(respReq.tools || []).length} turns=${assistantItems}${effort ? ` effort=${effort}` : ''}`);
 
     const makeRequest = (onResponse, onError) =>
         upstreamRequest('/responses', apiKey, respReq, onResponse, onError);

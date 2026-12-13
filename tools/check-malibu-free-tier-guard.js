@@ -200,5 +200,20 @@ t('статусбар Claude Code показывает квоту токенов
     return true;
 });
 
+const XC_TURNS = path.join(ROOT, 'routing', 'statusline-xingchi-turns.js');
+t('статусбар считает ходы Xingchi из подсказки конвертера, а не из транскрипта', () => {
+    const bar = fs.existsSync(STATUSLINE) ? fs.readFileSync(STATUSLINE, 'utf8') : '';
+    if (!bar) return 'нет statusline-autoreger.sh';
+    if (!/xingchi-turns\.json/.test(bar)) return 'бар не читает routing/xingchi-turns.json';
+    if (/\$transcript_path/.test(bar)) return 'бар всё ещё считает по транскрипту - счёт завышен';
+    const proxy = fs.readFileSync(path.join(ROOT, 'routing', 'xingchi-proxy.js'), 'utf8');
+    if (!/role === 'assistant'/.test(proxy)) return 'конвертер не считает assistant-сообщения запроса';
+    if (!/TURNS_FILE/.test(proxy)) return 'конвертер не пишет подсказку для бара';
+    const rd = fs.existsSync(XC_TURNS) ? fs.readFileSync(XC_TURNS, 'utf8') : '';
+    if (!rd) return 'нет statusline-xingchi-turns.js';
+    if (!/30 \* 60_000/.test(rd)) return 'нет отсева протухшей подсказки';
+    return true;
+});
+
 console.log(`\ncheck-malibu-free-tier-guard: ${pass} passed, ${fails.length} failed`);
 if (fails.length) process.exitCode = 1;

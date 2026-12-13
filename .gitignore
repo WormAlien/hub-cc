@@ -847,3 +847,4 @@ routing/gazai/versions/
 
 # Логи прогонов UC-фермы: почты, ключи, прокси - не в git
 uncensoredlabs/farm/*.log
+routing/xingchi-turns.json

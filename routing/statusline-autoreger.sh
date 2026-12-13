@@ -519,6 +519,20 @@ fi
 route_nomap=0
 [ "$route_bare" = "1" ] && [ -z "$map_target" ] && route_nomap=1
 
+# ---- ходы модели у провайдера, который считает их на диалог ------------------
+# Xingchi: лимит ответов на диалог, потом 400 «达到上限» с просьбой /compact.
+# Цифру пишет конвертер (`routing/xingchi-turns.json`) - он видит историю запроса, и его
+# счёт падает после компакта. Транскрипт для этого не годится (см. шапку скрипта).
+turns_now=""; turns_limit=""
+if [ "$provider" = "xingchi" ] && [ -f "$ROUTING/statusline-xingchi-turns.js" ]; then
+    # Лимит - 105 (замер 12.12.2026), переопределяется env XGATE_XINGCHI_TURNS.
+    turns_limit="${XGATE_XINGCHI_TURNS:-105}"
+    turns_raw="$(node "$ROUTING/statusline-xingchi-turns.js" "$ROUTING/xingchi-turns.json" "$turns_limit" 2>/dev/null)"
+    case "$turns_raw" in
+        v1*) IFS=$'\t' read -r _turns_v turns_now turns_limit <<< "$turns_raw" ;;
+    esac
+fi
+
 # ---- balance/quota gauge (mirrors dashboard) -------------------------------
 pct=0
 avail_sum=0
@@ -1049,6 +1063,21 @@ fi
 # 💸 его не используют, так что пятно читается как отдельная сущность, а не как
 # продолжение модели.
 [ -n "$worktree" ] && printf ' %s⑂%s%s' $'\033[38;2;72;150;140m' "$worktree" "$RESET"
+
+# ---- ходы модели: сколько из лимита площадки уже израсходовано --------------
+# Xingchi считает ответы модели на диалог (105) и после них отказывает до /compact.
+# Показываем всегда у xingchi: цифра нужна до отказа, а не после. Цвет по остатку:
+# больше 20 ходов в запасе - тускло, 20 и меньше - янтарный, 5 и меньше - красный.
+# 🪤 Один лишний форк node на рендер: у этого шлюза лимит реальный, а не косметика.
+if [ -n "$turns_now" ] && [ -n "$turns_limit" ] && [ "$turns_limit" -gt 0 ] 2>/dev/null; then
+    turns_left=$(( turns_limit - turns_now ))
+    [ "$turns_left" -lt 0 ] && turns_left=0
+    if   [ "$turns_left" -le 5 ];  then turns_col=$'\033[1;38;2;255;107;128m'
+    elif [ "$turns_left" -le 20 ]; then turns_col=$'\033[38;2;255;193;7m'
+    else                               turns_col=$DIM
+    fi
+    printf ' %s⧗%s%s%d/%d%s%s' "$turns_col" "$RESET" "$turns_col" "$turns_now" "$turns_limit" "$RESET" ""
+fi
 
 if [ "$have_gauge" = "1" ]; then
     # Возраст цифры показываем текстом: раньше был только тусклый `~`, по которому

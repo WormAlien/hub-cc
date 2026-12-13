@@ -507,6 +507,20 @@ test('Windows production defaults do not invent an owner wiki path', () => {
     assert.equal(JSON.stringify(targets).includes('WORMALIENAIGIGANT'), false);
 });
 
+test('dashboard accepts a sync whose target count matches the machine, not a hardcoded three', () => {
+    // 🔴 Регресс жалобы 13.12.2026: на машине без вики целей ДВЕ, а дашборд требовал
+    // ровно три и объявлял исправный синк провалившимся - «Повторить Sync» висела всегда.
+    const src = fs.readFileSync(path.join(ROOT, 'routing', 'lib', 'api-gateway-dashboard.js'), 'utf8');
+    assert.match(src, /function hasSyncedTargets\(value, expectedTargets = 3\)/,
+        'проверка целей принимает ожидаемое число параметром');
+    assert.doesNotMatch(src, /value\.targets\.length === 3/,
+        'число целей не зашито константой');
+    assert.match(src, /expectedOpenCodeTargets\(\)/, 'дашборд берёт ожидание из опций');
+    const wiring = fs.readFileSync(path.join(ROOT, 'routing', 'lib', 'api-gateway-integration.js'), 'utf8');
+    assert.match(wiring, /expectedOpenCodeTargets: targets\.length/,
+        'интеграция передаёт фактическое число целей этой машины');
+});
+
 test('Hermes probes include PATH executable lookup candidates on Windows and macOS', () => {
     const { defaultHermesInstallationProbes } = load();
     const win = defaultHermesInstallationProbes({

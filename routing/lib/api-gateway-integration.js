@@ -405,6 +405,10 @@ function createProductionApiGateway(options = {}) {
         getSidecarStatus: sidecarStatus,
         openCodeService: Object.fromEntries(['status', 'preview', 'sync'].filter(name => typeof openCodeService[name] === 'function')
             .map(name => [name, manifest => openCodeService[name](clientView(manifest))])),
+        // 🔴 Число целей, которое дашборд обязан увидеть в ответе синка. Жёсткая тройка
+        // делала синк «провалившимся» на любой машине без вики, и кнопка «Повторить Sync»
+        // висела постоянно (сообщение владельца 13.12.2026).
+        expectedOpenCodeTargets: targets.length,
         hermesService,
         paths,
         candidateOptions: options.candidateOptions || { providers: [] },

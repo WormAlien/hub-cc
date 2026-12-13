@@ -327,12 +327,19 @@ function validatePublicationInput(input) {
     return input;
 }
 
-function hasSyncedThreeTargets(value) {
+// 🔴 Целей OpenCode НЕ всегда три. Третья - «Wiki config» - создаётся, только когда
+// корень вики существует (у владельца `D:\WORMALIENAIGIGANT`, у остальных его нет).
+// Пока здесь стояло жёсткое `length === 3`, на любой другой машине синк проходил, но
+// дашборд объявлял его провалившимся: у человека с двумя целями кнопка «Повторить Sync»
+// висела постоянно при исправном конфиге (сообщение владельца 13.12.2026).
+// Число целей передаётся из сборки сервиса (`expectedTargets`), дефолт - три.
+function hasSyncedTargets(value, expectedTargets = 3) {
+    const want = Number.isInteger(expectedTargets) && expectedTargets > 0 ? expectedTargets : 3;
     return isPlainObject(value) && value.status === 'synced'
-        && Array.isArray(value.targets) && value.targets.length === 3
+        && Array.isArray(value.targets) && value.targets.length === want
         && value.targets.every(row => isPlainObject(row) && isNonemptyString(row.label)
             && row.status === 'synced' && row.synced === true)
-        && new Set(value.targets.map(row => row.label)).size === 3;
+        && new Set(value.targets.map(row => row.label)).size === want;
 }
 
 function cloneModels(models) {
@@ -382,6 +389,12 @@ function createApiGatewayDashboardService(options = {}) {
     const readProbes = dependency(options, ['readProbes'], async () => ({}));
     const sidecarReader = dependency(options, ['getSidecarStatus'], async () => ({ status: 'unavailable' }));
     const openCode = options.openCodeService || {};
+    // Сколько целей OpenCode ждать в ответе синка. У владельца их три (User/Wiki/Hub),
+    // на машине без вики - две. Приходит из интеграции; дефолт 3 - совместимость.
+    const expectedOpenCodeTargets = () => {
+        const n = Number(options.expectedOpenCodeTargets);
+        return Number.isInteger(n) && n > 0 ? n : 3;
+    };
     const hermes = options.hermesService || {};
     const filePaths = isPlainObject(options.paths) ? options.paths : {};
     const candidateOptions = options.candidateOptions || {};
@@ -709,14 +722,15 @@ function createApiGatewayDashboardService(options = {}) {
             if (typeof openCode.sync !== 'function') {
                 throw new ApiGatewayDashboardError('api_gateway_opencode_unavailable', 'OpenCode service is unavailable.', 503);
             }
+            const expectedTargets = expectedOpenCodeTargets();
             const synced = await openCode.sync(manifest);
-            if (!hasSyncedThreeTargets(synced) || synced.ok !== true) {
+            if (!hasSyncedTargets(synced, expectedTargets) || synced.ok !== true) {
                 throw new ApiGatewayDashboardError(
                     'api_gateway_opencode_sync_failed', 'OpenCode sync did not complete.', 409,
                 );
             }
             const readback = typeof openCode.status === 'function' ? await openCode.status(manifest) : null;
-            if (!hasSyncedThreeTargets(readback)
+            if (!hasSyncedTargets(readback, expectedTargets)
                 || readback.targets.some(row => !synced.targets.some(target => target.label === row.label))) {
                 throw new ApiGatewayDashboardError(
                     'api_gateway_opencode_readback_failed', 'OpenCode readback failed.', 409,

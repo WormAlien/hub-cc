@@ -271,6 +271,17 @@ function toolToResponses(t) {
 
 const RESPONSES_REASONING_EFFORTS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
 
+// Есть ли в запросе картинки: по ним поднимается уровень ризонинга и выбирается
+// vision-модель. Смотрим вход Responses - туда изображения уже переведены конвертером.
+function reqHasImages(req) {
+    const input = Array.isArray(req && req.input) ? req.input : [];
+    for (const item of input) {
+        if (!item || !Array.isArray(item.content)) continue;
+        if (item.content.some(part => part && part.type === 'input_image')) return true;
+    }
+    return false;
+}
+
 // Hermes шлёт effort через output_config.effort, Claude Code — через thinking.budget_tokens.
 // Оба приводим к одному полю Responses; нераспознанное не выдумываем.
 function reasoningEffortForResponses(claudeReq) {
@@ -418,7 +429,21 @@ function convertClaudeToResponses(claudeReq) {
     if (sys) req.instructions = sys;
     if (claudeReq.temperature !== undefined) req.temperature = claudeReq.temperature;
     if (claudeReq.top_p !== undefined) req.top_p = claudeReq.top_p;
-    const effort = reasoningEffortForResponses(claudeReq);
+    // Уровень ризонинга. Два правила поверх сырого значения:
+    //
+    // 1. 🔴 Картинки -> highest доступный уровень. Анализ изображения - задача, где
+    //    ризонинг реально помогает (мелкий текст, схемы, перекрытые объекты), а
+    //    площадка всё равно берёт деньги за токены, не за уровень. Заодно это
+    //    снимает 400 у моделей, которые низкие уровни не принимают.
+    // 2. 🔴 `none`/`minimal` выкидываем целиком, если модель их не поддерживает:
+    //    живой замер 13.12.2026 - gpt-6.3-astra отвечает
+    //    `does not support reasoning effort "none"; use low, medium, high, xhigh or max`,
+    //    и Hermes на vision-задаче (`auxiliary.vision.reasoning_effort: none`) получал
+    //    HTTP 400 на каждой картинке. Лучше не прислать поле вовсе, чем уронить запрос.
+    let effort = reasoningEffortForResponses(claudeReq);
+    const hasImages = reqHasImages(req);
+    if (hasImages) effort = 'high';
+    if (effort === 'none' || effort === 'minimal') effort = '';
     if (effort) req.reasoning = { effort };
 
     if (claudeReq.tools && claudeReq.tools.length) {

@@ -743,8 +743,18 @@ function randomThemeId() {
      текущая». Поэтому кнопка — это значение, а не отдельная иконка в шапке. */
   /* Средняя стоит рядом с живой и приглушена: тильда + серый цвет говорят «это среднее»
      без отдельной легенды. Живая цифра остаётся первой и голубой. */
-  .live-reading__sep { color: var(--color-faint); }
-  .live-reading__avg { color: var(--color-dim); font-variant-numeric: tabular-nums; }
+  /* Три части строки — три разных тона, чтобы читались с одного взгляда:
+       живая цифра  — azure,   самый яркий и насыщенный (это «сейчас»);
+       средняя      — violet,  тише и с другой стороны спектра (это «обычно»);
+       «ток/с»      — dim-azure, единица не соревнуется с числами.
+     Раньше средняя и единица были подмешаны к серому и рядом с голубой живой цифрой
+     выглядели выключенными. */
+  .live-reading__sep { color: color-mix(in oklab, var(--color-violet) 45%, var(--color-faint)); }
+  .live-reading__avg {
+    color: color-mix(in oklab, var(--color-violet) 82%, var(--color-ink));
+    font-variant-numeric: tabular-nums;
+  }
+  .live-reading__unit { color: color-mix(in oklab, var(--color-azure) 52%, var(--color-dim)); }
   /* Кнопка-баланс: сумма пула и текущего аккаунта — одна цифра с переключением. */
   /* Сброс кнопочных стилей БЕЗ `font: inherit`: это правило имеет специфичность
      (0,1,1) и перебивало `.active-provider__money { font: 600 10.5px }` — цифра
@@ -5880,10 +5890,11 @@ window.finNavCount = async () => {
     </div>
 
     <!-- ═════════ TAB: МОДЕЛИ ═════════ -->
-    <!-- Только каркас. Разметка карточек, KPI и таблицы, а также весь fetch/рендер живут
+    <!-- Только каркас. Разметка KPI и таблицы, а также весь fetch/рендер живут
          во внешнем /vendor/models-tab.js (неймспейс window.MODELS) и /vendor/models-tab.css.
-         Здесь — три пустых контейнера с фиксированными id, их имена менять нельзя:
-         на них завязан внешний файл.
+         Здесь — два пустых контейнера с фиксированными id, их имена менять нельзя:
+         на них завязан внешний файл. Сетки карточек по шлюзам больше нет (13.12.2026):
+         всё, что она показывала, есть в сводке KPI и в таблице моделей.
          🪤 Ключ джойна модели во внешнем коде — `${bk}|${m}`, оба куска lowercase + trim. -->
     <!-- Вкладка «Свои прокси». Весь код (window.PROXIES) — во внешней паре
          /vendor/proxies-tab.js + .css, как «Модели» и «MEDIA»: разметка здесь только
@@ -5918,10 +5929,6 @@ window.finNavCount = async () => {
         </div>
 
         <div id="models-kpi" class="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <div class="p-12 text-center text-faint text-xs">загрузка…</div>
-        </div>
-
-        <div id="models-cards" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           <div class="p-12 text-center text-faint text-xs">загрузка…</div>
         </div>
 
@@ -8164,7 +8171,8 @@ window.finNavCount = async () => {
         <div class="flex gap-2 items-center flex-wrap">
           <button onclick="loadIwSessions(false)" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">↻ Обновить</button>
           <button onclick="loadIwSessions(true)" class="text-xs px-3 py-2 bg-sky/10 border border-sky/50 text-sky rounded-lg hover:bg-sky/20 font-medium">📡 Пинг статусов</button>
-          <button onclick="iwCheckAllBalances()" class="text-xs px-3 py-2 bg-amber/10 border border-amber/50 text-amber rounded-lg hover:bg-amber/20 font-medium">💳 Балансы всех</button>
+          <button onclick="iwCheckAllBalances()" class="text-xs px-3 py-2 bg-amber/10 border border-amber/50 text-amber rounded-lg hover:bg-amber/20 font-medium" title="Журнальный расчёт (мгновенно, без браузера): расход хаба с 00:00 UTC по каждой модели">💳 Балансы всех</button>
+          <button onclick="iwReadCabinetAll()" class="text-xs px-3 py-2 bg-emerald/10 border border-emerald/50 text-emerald rounded-lg hover:bg-emerald/20 font-medium" title="Точные дневные квоты из кабинета (читает браузер профиля, 15-25 с на аккаунт)">🖥 Квоты из кабинета</button>
           <button onclick="iwMapProfiles()" title="Связать записи с браузерными профилями — без этого точный баланс недоступен. Сверяет по ключу аккаунта." class="text-xs px-3 py-2 bg-sky/10 border border-sky/50 text-sky rounded-lg hover:bg-sky/20 font-medium">🔗 Профили</button>
           <button onclick="iwShowAdd()" class="text-xs px-3 py-2 bg-azure/10 border border-azure/50 text-azure rounded-lg hover:bg-azure/20 font-medium">➕ Добавить</button>
           <button onclick="iwShowImport()" class="text-xs px-3 py-2 bg-violet/10 border border-violet/50 text-violet rounded-lg hover:bg-violet/20 font-medium" title="Вставить share-код от друга">📥 Вставить аккаунт</button>
@@ -19402,6 +19410,9 @@ const BAL_SRC = {
   // Остаток читается САМИМ КЛЮЧОМ (artbloom `/usage`, threerouter `/v1/usage`): это
   // баланс аккаунта в долларах, но расход одного ключа к нему не прикладывается.
   key:     { icon: '🔑', cls: 'text-sky',    label: 'по ключу'  },
+  // Кабинет под сессией браузера (Inferway `/console/usage`): точная дневная квота,
+  // ключом она не читается вовсе. Читается `inferway/read-usage.js`.
+  cabinet: { icon: '🖥', cls: 'text-emerald', label: 'из кабинета' },
 };
 
 // Подпись источника для тоста ручного чека баланса.
@@ -22625,21 +22636,28 @@ async function nsSaveModelMap() {
 function iwPoolStats(sessions) {
   let live = 0, dead = 0, total = 0;
   let sumBalance = 0, sumGrant = 0, withBalance = 0, deadBalance = 0;
+  // 🔴 Запас Inferway - ДНЕВНЫЕ ТОКЕНЫ, а не деньги. У площадки нет долларового баланса
+  // вовсе (квота моделей: Qwen3.8 600k + Qwen4 2M на Free). Бэкенд кладёт в `balance`
+  // процент остатка, и старая формула Σbalance/Σgrant давала на вкладке «2000% запаса».
+  // Считаем по `quota`, как у Malibu; `balance`/`grant` оставлены только как фолбэк.
+  let qRem = 0, qLim = 0, qKnown = 0;
   for (const s of (sessions || [])) {
     total++;
     if (s.status === 'live') live++;
     else if (s.status === 'dead') dead++;
+    if (s.quota && s.quota.unit === 'tokens' && Number.isFinite(s.quota.remaining) && Number.isFinite(s.quota.limit) && s.quota.limit > 0) {
+      qRem += s.quota.remaining; qLim += s.quota.limit; qKnown++;
+    }
     if (balanceUsable(s)) {
       sumBalance += s.balance;
-      // Знаменатель по умолчанию $5 — тот же шаг, которым бэкенд округляет расход в
-      // резерве (IW_GRANT_STEP). Подставлять сюда $70, как у шлюзов с грантом, нельзя:
-      // авторотация приняла бы пустой аккаунт за полный.
       sumGrant += balanceDenom(s, 5);
       withBalance++;
     } else if (typeof s.balance === 'number') deadBalance += s.balance;
   }
-  const remPct = sumGrant > 0 ? Math.round((sumBalance / sumGrant) * 100) : (total ? Math.round((live / total) * 100) : 0);
-  return { live, dead, total, withBalance, sumBalance, sumGrant, deadBalance, remPct };
+  const remPct = qLim > 0
+    ? Math.round((qRem / qLim) * 100)
+    : (sumGrant > 0 ? Math.round((sumBalance / sumGrant) * 100) : (total ? Math.round((live / total) * 100) : 0));
+  return { live, dead, total, withBalance, sumBalance, sumGrant, deadBalance, remPct, qRem, qLim, qKnown };
 }
 function renderIwGauge() {
   moneyAutoFetch('inferway').then(() => moneyRotateToHistory('inferway')).catch(() => {});
@@ -22651,12 +22669,14 @@ function renderIwGauge() {
       `<span><span class="text-ink font-semibold">${st.total}</span> ключей</span>`,
       `<span class="text-azure">${st.live} 🟢 LIVE</span>`,
       st.dead > 0 ? `<span class="text-crimson/80">${st.dead} 🔴 DEAD</span>` : '',
-      st.sumBalance > 0 ? `<span class="text-azure">$${st.sumBalance.toFixed(2)} доступно</span>` : '',
-      st.withBalance ? `<span class="text-faint">${st.withBalance} с балансом</span>` : '',
+      st.qKnown ? `<span class="text-azure">${fmtTok(st.qRem)} / ${fmtTok(st.qLim)} токенов</span>` : '',
+      // Деньги у Inferway не показываем: долларового баланса у площадки нет, `balance`
+      // в записи - это ПРОЦЕНТ остатка квоты, а не сумма (см. iwPoolStats).
+      st.qKnown ? '' : (st.withBalance ? `<span class="text-faint">${st.withBalance} с замером</span>` : ''),
     ].filter(Boolean).join(''),
-    note: st.withBalance && st.withBalance < st.total
-      ? 'Запас считается по известным балансам (Σ balance / Σ grant). Клик 💰 у ключа = чек баланса.'
-      : 'Активация → keepalive http://localhost:20197 → api.inferway.ai (напрямую). Ретраи keepalive обязательны: каждый четвёртый запрос кромка Cloudflare отдаёт пустым 403.',
+    note: st.qKnown
+      ? 'Шкала - дневная бесплатная квота токенов (Σ осталось / Σ лимит по моделям Qwen). Сброс 00:00 UTC. Цифра - расчёт по журналу хаба: ключом квота не читается (/v1/usage → 401), точную смотри в кабинете кнопкой 🌐.'
+      : 'Активация → keepalive http://localhost:20197 → api.inferway.ai (напрямую). Дневные квоты (Qwen3.8 600k + Qwen4 2M) читаются только расчётом по журналу - ключом ручки квоты нет.',
   });
 }
 
@@ -22673,10 +22693,39 @@ async function loadIwSessions(probe) {
     renderIwGauge();
     loadIwModels();
     loadIwModelMap();
+    iwAutoCabinetRead();
     if (probe) toast('✓ Inferway: статусы обновлены', 'success');
   } catch (e) {
     $('iw-list').innerHTML = `<div class="p-6 text-crimson text-xs">${esc(e.message)}</div>`;
   }
+}
+
+// Точные квоты Inferway живут в кабинете; журнальный расчёт ВСЕГДА врёт на трафике мимо
+// хаба. Поэтому на открытии рисуем то, что есть, а кабинет дочитываем фоном - один раз
+// за загрузку страницы и только если снимок старше получаса. Это дорого (Chromium 15-25 с),
+// поэтому не на каждом тике и не в блокирующем await.
+const IW_CABINET_AUTO_TTL_MS = 30 * 60 * 1000;
+let iwCabinetAutoStarted = false;
+async function iwAutoCabinetRead() {
+  if (iwCabinetAutoStarted) return;
+  const list = (state.inferway || []).filter(s => isRealKey(s.api_key) && s.status !== 'dead');
+  if (!list.length) return;
+  const now = Date.now();
+  const stale = list.filter(s => {
+    const t = s.quotaCabinet && Date.parse(s.quotaCabinet.readAt || '');
+    return !Number.isFinite(t) || (now - t) > IW_CABINET_AUTO_TTL_MS;
+  });
+  if (!stale.length) return;
+  iwCabinetAutoStarted = true;
+  const s = stale[0];
+  try {
+    const res = await fetch('/__switch/api/iw/balance?cabinet=1&api_key=' + encodeURIComponent(s.api_key));
+    const data = await res.json();
+    if (data && data.status === 'live' && data.quota) {
+      await loadIwSessions(false);
+      toast('🖥 квоты обновлены из кабинета', 'success', 3000);
+    }
+  } catch { /* тихо: журнальная цифра уже на экране */ }
 }
 
 async function loadIwSessionsLight() {
@@ -22711,6 +22760,16 @@ async function loadIwModels(force) {
   $('iw-models-list').innerHTML = `<span class="text-[10px] text-faint">${esc(lastNote)} · все ключи не вернули моделей</span>`;
 }
 
+// Какие модели Inferway идут по БЕСПЛАТНОМУ каналу - замер 13.12.2026, по заголовку
+// `x-inferway-admission-lane` в живом ответе. Бесплатны ровно две, и это те же две,
+// на которые выданы дневные квоты (Qwen3.8 600k и Qwen4 2M). Остальные каталог отдаёт,
+// но обслуживает по платному каналу (`lane: paid`) - то есть они тратят депозит, а не
+// Free-квоту. Это НЕ признак недоступности: без депозита они просто не пройдут.
+const IW_FREE_LANE = new Set([
+  'inferway/qwen3.8-27b-uncensored',
+  'qwen/qwen4-35b-a3b-uncensored',
+]);
+
 async function renderIwModels(models) {
   if (models) state.iwCatalog = { models, complete: true };
   if (models) state.iwModels = models;
@@ -22722,27 +22781,47 @@ async function renderIwModels(models) {
     if (j.ok && j.model) { state.iwActiveModel = j.model; active = j.model; }
   } catch {}
   const publication = window.MODEL_PUBLICATION || null;
-  if (!publication?.renderModelList) return;
-  publication.renderModelList({
-    provider: "inferway",
-    container: 'iw-models-list',
-    models: list,
-    catalog: models ? { models, complete: true } : state.iwCatalog,
-    active,
-    chipOf: (id, row, ctx) => { const isActive = ctx.active;
-    const m = row?.source || row || { id };
+  const rows = publication?.modelRows
+    ? publication.modelRows({
+        provider: 'inferway',
+        models: list,
+        catalog: models ? { models, complete: true } : state.iwCatalog,
+        rowOf: row => row.source || row,
+      }).rows
+    : list.map(row => ({ ...row, availability: 'listed' }));
+  const entries = rows.map(m => {
+    const id = m.id;
+    const onFree = IW_FREE_LANE.has(id);
+    const isActive = active && id === active;
     // 🪤 Акцент вкладки — azure, а azure же во всём дашборде значит «активно».
     // Красить неактивные чипы в акцент, как это делают go/jw/sk, здесь нельзя: активная
     // модель перестала бы отличаться от остальных. Неактивные — нейтральные.
-    return modelPublicationChip("inferway", id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer ${isActive ? 'bg-azure/15 border border-azure/50 text-azure' : 'bg-elevated border border-line-soft text-muted hover:border-line'}"
+    const badge = onFree
+      ? '<span class="text-[9px] font-semibold px-1 rounded bg-emerald/15 border border-emerald/40 text-emerald" title="Идёт по бесплатному каналу (заголовок x-inferway-admission-lane: free, замер 13.12.2026) - расходует дневную Free-квоту">FREE</span>'
+      : '<span class="text-[9px] font-semibold px-1 rounded bg-amber/10 border border-amber/40 text-amber" title="Платный канал (x-inferway-admission-lane: paid) - тратит депозит, а не Free-квоту. Без депозита запрос не пройдёт">PAID</span>';
+    const chip = modelPublicationChip('inferway', id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer ${isActive ? 'bg-azure/15 border border-azure/50 text-azure' : 'bg-elevated border border-line-soft text-muted hover:border-line'}"
       onclick='iwSelectModel(${JSON.stringify(id)})'
       title="клик = применить модель (settings.json + inferway-active-model.txt) · 📋 = копия">
-      ${esc(id)}
+      ${esc(id)}${badge}
       <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "inferway")' title="Копировать /model id[1m]"
         class="text-faint hover:text-ink px-1">📋</button>
     </span>`);
-    },
+    const html = publication?.decorateChip ? publication.decorateChip(chip, m.availability) : chip;
+    return { id, onFree, html };
   });
+  const free = entries.filter(e => e.onFree);
+  const paid = entries.filter(e => !e.onFree);
+  let html = free.map(e => e.html).join('') || (rows.length ? '' : 'Каталог пуст');
+  // 🪤 Платные модели - под свёрнутый спойлер, как у Nous недоступные: их 21 из 23, и в
+  // общем списке они топят две бесплатные. Это не «недоступные»: каталог их отдаёт, они
+  // просто тратят депозит, а не дневную Free-квоту (замер x-inferway-admission-lane).
+  if (paid.length) {
+    html += `<details id="iw-models-paid" class="w-full rounded-lg bg-elevated/40 border border-line-soft px-3 py-2">
+      <summary class="cursor-pointer text-xs font-semibold text-muted select-none">💳 Платный канал (${paid.length}) - тратят депозит, не Free-квоту</summary>
+      <div class="mt-2 flex flex-wrap gap-1.5">${paid.map(e => e.html).join('')}</div>
+    </details>`;
+  }
+  $('iw-models-list').innerHTML = html;
 
   // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
   // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
@@ -22835,7 +22914,46 @@ function renderIw() {
   );
 }
 
-function iwBalanceCell(s, kJ) { return newapiBalanceCell(s, kJ, 'iw'); }
+function iwBalanceCell(s, kJ) {
+  // Дневные квоты Inferway - ДВА независимых счётчика токенов, а не деньги и не общий пул:
+  // 600,000 у `Qwen3.8 27B Uncensored` и 2,000,000 у `Qwen4 35B-A3B Uncensored`. В кабинете
+  // (`/console/usage`) они показаны раздельно, поэтому и здесь - по строке на модель, без
+  // суммы «2.6M»: сумма читается как ОДИН общий запас, а потратить квоту Qwen4 на Qwen3.8
+  // нельзя.
+  //
+  // 🪤 До 13.12.2026 здесь стоял общий `newapiBalanceCell`, а бэкенд кладёт в `balance`
+  // ПРОЦЕНТ остатка (шкала пула и авторотация сравнивают шлюзы одним числом). Ячейка
+  // печатала его как доллары - на вкладке светилось «$100.00», хотя долларов у площадки нет.
+  const q = s.quota;
+  if (q && q.unit === 'tokens' && Number.isFinite(q.remaining) && Number.isFinite(q.limit) && q.limit > 0) {
+    const models = (Array.isArray(q.byModel) && q.byModel.length ? q.byModel : [{ model: 'квота', limit: q.limit, used: q.used, remaining: q.remaining }])
+      .map(m => ({ ...m, rem: Math.max(0, Number(m.remaining) || 0), lim: Math.max(0, Number(m.limit) || 0), use: Number(m.used) || 0 }))
+      .filter(m => m.lim > 0);
+    const pctOf = m => Math.max(0, Math.min(100, Math.round((m.rem / m.lim) * 100)));
+    const colorOf = m => (pctOf(m) <= 10 ? 'text-crimson' : pctOf(m) <= 30 ? 'text-amber' : 'text-azure');
+    const reset = q.resetAt ? ` · сброс ${new Date(q.resetAt).toLocaleString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : '';
+    const exact = m => `${m.rem.toLocaleString('ru-RU')} из ${m.lim.toLocaleString('ru-RU')} (потрачено ${m.use.toLocaleString('ru-RU')})`;
+    // Источник цифры виден в подписи: `кабинет` - точная (читается браузером профиля,
+    // /console/usage), `журнал` - наш расчёт по token-usage.jsonl, он не видит трафик
+    // мимо хаба. Это разные числа, и владелец должен видеть, какое перед ним.
+    const fromCabinet = s.balanceSource === 'cabinet';
+    const tip = (fromCabinet
+      ? 'Точная дневная квота из кабинета Inferway (/console/usage, под сессией Clerk).'
+      : 'Дневная квота Inferway, расчёт по журналу хаба с 00:00 UTC: трафик мимо хаба (телефон, чужой клиент) здесь не виден.')
+      + `${reset}\n` + models.map(m => `${m.model}: ${exact(m)}`).join('\n')
+      + (Number.isFinite(Number(q.walletUsd)) ? `\nКошелёк: $${Number(q.walletUsd).toFixed(2)}` : '')
+      + '\nМетки Qwen3.8 и Qwen4 не складываются: это два отдельных лимита. Клик = прочитать кабинет заново (15-25 с).';
+    // Числа - ТОЧНЫЕ, как в кабинете (`599,972 left`), а не округлённые до `600k`:
+    // разница в 28 токенов и есть ответ на вопрос «почему не полный лимит».
+    const rows = models.map(m => `<span class="inline-flex items-baseline gap-1 whitespace-nowrap" title="${esc(`${m.model}: ${exact(m)}`)}">`
+      + `<span class="text-faint">${esc(String(m.model).replace(/\s*(Uncensored|27B|35B-A3B)$/g, '').trim() || m.model)}</span>`
+      + `<span class="font-mono font-semibold ${colorOf(m)}">${Math.round(m.rem).toLocaleString('en-US')} left</span></span>`);
+    return `<span class="inline-flex flex-col items-center gap-0.5" title="${esc(tip)}">`
+      + `<button onclick='iwCheckBalance(${kJ})' class="inline-flex flex-col items-center gap-0.5 leading-none hover:opacity-80">${rows.join('')}</button>`
+      + `<span class="font-mono text-[9px] ${fromCabinet ? 'text-azure/80' : 'text-muted'} leading-none mt-0.5">${fromCabinet ? 'кабинет' : 'журнал'} · по моделям</span>${balanceFreshMark(s)}</span>`;
+  }
+  return newapiBalanceCell(s, kJ, 'iw');
+}
 
 function iwShowAdd(show = true) {
   $('iw-add-form').classList.toggle('hidden', !show);
@@ -23033,16 +23151,19 @@ async function iwPing(api_key) {
 
 async function iwCheckBalance(api_key) {
   try {
-    toast('💰 считаю баланс…', 'info', 2000);
-    const res = await fetch('/__switch/api/iw/balance?api_key=' + encodeURIComponent(api_key));
+    toast('💰 читаю кабинет Inferway (браузер профиля, 15-25 с)…', 'info', 6000);
+    const res = await fetch('/__switch/api/iw/balance?cabinet=1&api_key=' + encodeURIComponent(api_key));
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error);
+    // Long-running ответ идёт с keepalive: заголовки уходят раньше, и код там всегда 200 —
+    // настоящая ошибка приезжает полем error, поэтому проверяем и его.
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
     const s = state.inferway.find(x => x.api_key === api_key);
     if (s) {
       s.status = data.status;
       if (data.status === 'live') {
         s.spent = data.spent; s.balance = data.balance;
         s.balanceSource = data.balanceSource; s.granted = data.granted; s.selfError = data.selfError;
+        if (data.quota) s.quota = data.quota;   // квота живёт отдельно от balance (он - процент)
         applySelfSeen(s, data);
       }
       s.balanceCheckedAt = new Date().toISOString();
@@ -23050,8 +23171,17 @@ async function iwCheckBalance(api_key) {
     renderIw();
     renderIwGauge();
     if (data.status === 'live') {
-      const lbl = balSrcLabel(data);
-      toast(`💰 баланс ${Number(data.balance).toFixed(2)} (${lbl} · потрачено ${Number(data.spent).toFixed(2)})`, 'success', 4000);
+      // 🪤 `balance` у Inferway - ПРОЦЕНТ остатка, а не доллары (так его читают шкала пула
+      // и авторотация). В тосте показываем токены: «баланс 100.00» владелец прочитал как
+      // «$100 на счету» (13.12.2026), хотя долларов у площадки нет вовсе.
+      const q = data.quota;
+      const byM = (q && Array.isArray(q.byModel) && q.byModel.length)
+        ? q.byModel.map(m => `${m.model}: ${fmtTok(m.remaining)} left`).join(' · ')
+        : '';
+      const src = data.balanceSource === 'cabinet' ? 'кабинет' : (data.cabinetError ? `журнал (кабинет: ${data.cabinetError})` : 'журнал');
+      toast(q
+        ? `💰 ${byM || `токенов осталось ${fmtTok(q.remaining)} из ${fmtTok(q.limit)}`} · ${src}`
+        : `💰 не удалось прочитать квоту (${data.error || 'нет данных'})`, q ? 'success' : 'warn', 7000);
     }
     else if (data.status === 'dead') toast('🔴 ключ мёртв', 'error', 3000);
     else toast('⚪ не удалось посчитать: ' + (data.error || 'неизвестно'), 'warn', 4000);
@@ -23071,6 +23201,29 @@ async function iwCheckAllBalances() {
     $('iw-list').innerHTML = `<div class="p-6 text-crimson text-xs">${esc(e.message)}</div>`;
     toast('балансы: ' + e.message, 'error');
   }
+}
+
+async function iwReadCabinetAll() {
+  const list = (state.inferway || []).filter(s => isRealKey(s.api_key));
+  if (!list.length) return toast('нет аккаунтов с ключом', 'warn');
+  $('iw-list').innerHTML = `<div class="p-12 text-center text-amber text-xs">🖥 читаю кабинет Inferway… 0 / ${list.length}</div>`;
+  let done = 0, fail = 0, last = '';
+  for (const s of list) {
+    $('iw-list').innerHTML = `<div class="p-12 text-center text-amber text-xs">🖥 читаю кабинет Inferway… ${done + fail} / ${list.length}${last ? ` · ${esc(last)}` : ''}</div>`;
+    try {
+      const res = await fetch('/__switch/api/iw/balance?cabinet=1&api_key=' + encodeURIComponent(s.api_key));
+      const data = await res.json();
+      if (!res.ok || data.error) { fail++; last = data.error || 'ошибка'; continue; }
+      if (data.status === 'live' && data.quota) {
+        done++;
+        const q = data.quota;
+        const m = q.byModel || [];
+        last = m.map(x => `${x.model}: ${Math.round(x.remaining).toLocaleString('en-US')} left`).join(' · ');
+      } else { fail++; last = data.error || data.cabinetError || 'нет квоты'; }
+    } catch (e) { fail++; last = e.message; }
+  }
+  await loadIwSessions(false);
+  toast(`🖥 кабинет: прочитано ${done}${fail ? `, не вышло ${fail}` : ''}${last ? ` · ${last}` : ''}`, fail ? 'warn' : 'success', 9000);
 }
 
 function iwSetBalance(api_key) {
@@ -48242,7 +48395,10 @@ function activeReadingNode(rate, avg) {
       avgWrap.textContent = `~${avg}`;
       visual.append(avgWrap);
     }
-    visual.append(document.createTextNode(hasLive ? ' ток/с' : ' ток/с')); 
+    const unitEl = document.createElement('span');
+    unitEl.className = 'live-reading__unit';
+    unitEl.textContent = ' ток/с';
+    visual.append(unitEl);
     spoken.textContent = [
       hasLive ? `Токенов в секунду: ${rate}` : null,
       hasAvg ? `в среднем ${avg}` : null,

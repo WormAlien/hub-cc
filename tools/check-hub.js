@@ -426,7 +426,14 @@ t('в корне нет посторонних файлов', () => {
     const extra = fs.readdirSync(ROOT)
         .filter(n => fs.statSync(path.join(ROOT, n)).isFile())
         .filter(n => !ROOT_ALLOWED.has(n))
-        .filter(n => !/^\.(env|DS_Store)|-report\.txt$|\.log$/.test(n));
+        .filter(n => !/^\.(env|DS_Store)|-report\.txt$|\.log$/.test(n))
+        // 🪤 Бэкапы транзакции API Gateway — артефакт ШТАТНОГО поведения, а не мусор
+        // владельца: `routing/lib/api-gateway-opencode.js` кладёт копию рядом с целью
+        // (`<target>.bak-api-gateway-opencode-<pid>-<hex>`), и цель «Hub config» — это
+        // `repoRoot/opencode.json`, то есть корень. Раньше здесь стоял ручной перенос в
+        // `backups/`, но файл пересоздаётся каждым прогоном интеграции, и тест краснел
+        // снова. Держим имя, а не файл: имена задаёт `backupPath()`/`isSafeArtifactName()`.
+        .filter(n => !/^opencode\.json\.bak-api-gateway-opencode-[0-9a-f]+-[0-9a-f]+$/.test(n));
     return extra.length ? extra.join(', ') + ' — либо в папку, либо в ROOT_ALLOWED с объяснением' : true;
 });
 
@@ -966,7 +973,7 @@ t('вкладки не зовут функций, которых нет: све�
     // `switchTab` зовёт такую функцию первой — открытие вкладки падает ReferenceError и
     // не доходит до конца, то есть пустая вкладка вместо содержимого.
     const src = read('routing/proxy-dashboard.html');
-    const PREF = '(?:ar|go|tb|xp|jw|sk|ts|kk|tq|uc|xc|fg|ax|kv|tr|pm|vn|dc|cp|ab|fx|ls|od|uk|bai|nv|bd|hn|ol)';
+    const PREF = '(?:ar|go|tb|xp|jw|sk|ts|kk|ns|iw|mb|tq|uc|xc|fg|ax|kv|tr|pm|vn|dc|cp|ab|fx|ls|od|uk|bai|nv|bd|hn|ol)';
     const called = new Set([...src.matchAll(new RegExp('\\b(' + PREF + '[A-Z][A-Za-z0-9]*)\\s*\\(', 'g'))].map(m => m[1]));
     const defined = new Set();
     for (const re of [
@@ -1020,7 +1027,7 @@ t('дефолтный набор вкладок дашборда — как на
     // добавленные 23.10: 'seekai' (шлюз SeekAi) и 'a6api' (пульт Claude Code поверх
     // маркетплейса a6api, сразу за 'custom'). Обе настроены и живым рестартом принимались
     // отдельно - расхождение было в тесте, а не в наборе.
-    const want = ['fin', 'league', 'github', 'outlook', 'google', 'gemini', 'agentrouter', 'gorouter', 'justwoker', 'kktoken', 'talos', 'uncensoredlabs', 'xingchi', 'freegg', 'apinex', 'kvotum', 'threerouter', 'premier', 'vani', 'dacall', 'cleanapis', 'artbloom', 'fxqidian', 'lsapi', 'budsin', 'nova', 'odyssey', 'bai', 'getunikey', 'aipm', 'hcnsec', 'aikeysapi', 'rumeng', 'tabi', 'seekai', 'custom', 'a6api', 'media', 'gazai', 'plugins', 'health', 'models', 'api-gateway', 'routes', 'settings'];
+    const want = ['fin', 'league', 'github', 'outlook', 'google', 'gemini', 'agentrouter', 'gorouter', 'justwoker', 'kktoken', 'nous', 'inferway', 'malibu', 'talos', 'uncensoredlabs', 'xingchi', 'freegg', 'apinex', 'kvotum', 'threerouter', 'premier', 'vani', 'dacall', 'cleanapis', 'artbloom', 'fxqidian', 'lsapi', 'budsin', 'nova', 'odyssey', 'bai', 'getunikey', 'aipm', 'hcnsec', 'aikeysapi', 'rumeng', 'tabi', 'seekai', 'custom', 'a6api', 'media', 'gazai', 'plugins', 'health', 'models', 'api-gateway', 'routes', 'settings'];
     if (tabs.join(',') !== want.join(',')) return `набор разъехался: ${tabs.join(',')}`;
     return true;
 });

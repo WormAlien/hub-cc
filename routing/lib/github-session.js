@@ -51,6 +51,13 @@ const PROFILE_ROOTS = [
     // оба на `kktoken.cc`. Без строки hostToTag('kktoken.cc') вернул бы null, и заселение
     // GitHub-сессии отвечало бы «неизвестный хост».
     { tag: 'kk', dir: path.join(ROOT, 'kktoken', 'profiles'), host: 'kktoken.cc' },
+    { tag: 'ns', dir: path.join(ROOT, 'nous', 'profiles'), host: 'nousai.site' },
+    { tag: 'iw', dir: path.join(ROOT, 'inferway', 'profiles'), host: 'api.inferway.ai' },
+    { tag: 'mb', dir: path.join(ROOT, 'malibu', 'profiles'), host: 'malibu.tech' },
+    // Второй адрес того же каталога: у Malibu инференс и кабинет — разные хосты.
+    // Панель/рефка/ключ — `malibu.tech`, а вход-обмен шлёт `api.malibu.tech`; оба обязаны
+    // резолвиться в тег `mb`, иначе куки входа выпадут из индекса (та же грабля xingchi).
+    { tag: 'mb', dir: path.join(ROOT, 'malibu', 'profiles'), host: 'api.malibu.tech' },
     { tag: 'tq', dir: path.join(ROOT, 'talos', 'profiles'), host: 'talosapi.com' },
     // Xingchi (2026-11-21). 🪤 Панель (кабинет, рефка, куки входа) — КОРЕНЬ
     // `xingchiapi.com`; `api.xingchiapi.com` — только шлюз `/v1` и там кук кабинета нет.

@@ -103,10 +103,11 @@ test('dashboard registers versioned publication assets before the Gateway client
 
 test('Premier catalog renders with the previous cached publication helper instead of getting stuck on loading', () => {
     const host = { dataset: {}, innerHTML: 'загрузка…' };
+    const elements = { 'pm-models-list': host };
     const state = { pmCatalogExpires: Infinity, pmModels: [{ id: 'fixture-model' }] };
     const window = { MODEL_PUBLICATION: Object.freeze({ refresh() {}, enhance() {}, change() {}, retrySync() {} }) };
     vm.runInNewContext(extract('modelPublicationChip') + '\n' + extract('renderPmModels') + '\nrenderPmModels();', {
-        state, window, esc, $: () => host,
+        state, window, esc, $: id => elements[id] ||= {},
     });
     assert.match(host.innerHTML, /data-publication-slot="premier\/fixture-model"/);
     assert.doesNotMatch(host.innerHTML, /загрузка/);

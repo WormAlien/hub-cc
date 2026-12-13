@@ -188,8 +188,9 @@
   // модель и три тира Claude Code, которые в неё переезжают.
   function modelsPanelHtml() {
     if (!S.modelsOpen) return '';
-    if (!Array.isArray(S.models)) return `<div class="gm-panel"><div class="gm-dim">спрашиваю у Google…</div></div>`;
-    if (!S.models.length) return `<div class="gm-panel"><div class="gm-bad">каталог пуст или сервер лежит</div></div>`;
+    const autoAdd = '<div data-auto-add-slot></div>';
+    if (!Array.isArray(S.models)) return `<div class="gm-panel">${autoAdd}<div class="gm-dim">спрашиваю у Google…</div></div>`;
+    if (!S.models.length) return `<div class="gm-panel">${autoAdd}<div class="gm-bad">каталог пуст или сервер лежит</div></div>`;
 
     const mm = S.modelMap || {};
     // 🪤 Значение карты, которого нет в каталоге (модель убрали из Google, или карту правили
@@ -220,6 +221,7 @@
       </div>
 
       <div class="gm-panel-title gm-mt">Каталог моделей — клик делает модель главной</div>
+      ${autoAdd}
       <div class="gm-models">
         ${S.models.map(id => {
           const chip = `<button class="gm-tag gm-mono${S.activeModel === id ? ' gm-tag-on' : ''}"
@@ -293,20 +295,19 @@
   function render() {
     const root = $('gemini-root');
     if (!root) return;
+    const head = headerHtml() + modelsPanelHtml() + authPanelHtml();
     if (S.err && !S.accounts.length) {
-      root.innerHTML = headerHtml() + authPanelHtml() + `<div class="gm-panel"><div class="gm-bad">пул не прочитался: ${esc(S.err)}</div></div>`;
-      return;
-    }
-    if (!S.accounts.length) {
-      root.innerHTML = headerHtml() + authPanelHtml() + `<div class="gm-panel">
+      root.innerHTML = head + `<div class="gm-panel"><div class="gm-bad">пул не прочитался: ${esc(S.err)}</div></div>`;
+    } else if (!S.accounts.length) {
+      root.innerHTML = head + `<div class="gm-panel">
         <div class="gm-panel-title">В пуле подписки пока ни одного аккаунта</div>
         <div class="gm-dim">Аккаунт берётся из вкладки Google: там он уже с паролем, 2FA и своим
         профилем браузера, — и авторизуется кнопкой «добавить аккаунт» выше.</div>
       </div>`;
-      return;
+    } else {
+      root.innerHTML = `<div class="gm-wrap">${head}<div class="gm-grid">${S.accounts.map(cardHtml).join('')}</div></div>`;
     }
-    root.innerHTML = `<div class="gm-wrap">${headerHtml()}${modelsPanelHtml()}${authPanelHtml()}
-      <div class="gm-grid">${S.accounts.map(cardHtml).join('')}</div></div>`;
+    if (S.modelsOpen) window.MODEL_PUBLICATION?.paintAutoAdd?.(root);
 
     // Шкалу рисует общая функция дашборда: своя полоса разъехалась бы с остальными вкладками.
     S.accounts.forEach((a, i) => {

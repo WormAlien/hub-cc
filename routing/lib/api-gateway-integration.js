@@ -7,6 +7,8 @@ const net = require('node:net');
 
 const dashboardModule = require('./api-gateway-dashboard.js');
 const manifestDefault = require('./api-gateway.js');
+const visibility = require('./picker-visibility.js');
+const { createAutoAddPolicy } = require('./picker-auto-add.js');
 const routesCatalogDefault = require('./routes-catalog.js');
 const openCodeDefault = require('./api-gateway-opencode.js');
 const hermesDefault = require('./api-gateway-hermes.js');
@@ -236,6 +238,7 @@ function createApiGatewayRoutes({ service, canWrite: writeGuard = canWrite } = {
     const posts = new Map([
         [`${PREFIX}/model`, 'updateModel'],
         [`${PREFIX}/publication`, 'setPublication'],
+        [`${PREFIX}/auto-add`, 'setAutoAdd'],
         [`${PREFIX}/opencode/sync`, 'openCodeSync'],
         [`${PREFIX}/hermes/sync`, 'hermesSync'],
     ]);
@@ -263,7 +266,7 @@ function createApiGatewayRoutes({ service, canWrite: writeGuard = canWrite } = {
                 return json(res, 415, { ok: false, code: 'json_required', error: 'Content-Type application/json is required.' });
             }
             const body = await readJsonObject(req);
-            const value = method === 'updateModel' || method === 'setPublication'
+            const value = ['updateModel', 'setPublication', 'setAutoAdd'].includes(method)
                 ? await service[method](body)
                 : await service[method]();
             return json(res, 200, value);
@@ -313,6 +316,7 @@ function createProductionApiGateway(options = {}) {
         settingsPath: path.join(home, '.claude', 'settings.json'),
         ...(options.paths || {}),
     };
+    const autoAddPolicy = createAutoAddPolicy(paths.manifestPath);
     const targets = options.opencodeTargets || defaultOpenCodeTargets({
         platform: options.platform,
         home,
@@ -322,6 +326,7 @@ function createProductionApiGateway(options = {}) {
     });
     const journalPath = options.opencodeJournalPath || path.join(routingRoot, 'runtime', 'api-gateway-opencode.txn');
     const openCodeService = openCodeFactory({ targets, journalPath, durableImpl: options.durableImpl });
+    const clientView = manifest => visibility.current(manifest, paths.manifestPath);
     let openCodeRecovery;
     try { openCodeRecovery = openCodeService.recover(); }
     catch (error) { openCodeRecovery = { recovered: 'error', code: error && error.code || 'api_gateway_opencode_recovery_conflict' }; }
@@ -338,7 +343,7 @@ function createProductionApiGateway(options = {}) {
         platform: options.platform || process.platform,
         installCommand: hermesDefaults.installCommand,
         startCommand: hermesDefaults.startCommand,
-        getModel: async () => sortedPublishedModel(await manifestReader()),
+        getModel: async () => sortedPublishedModel(clientView(await manifestReader())),
         ...(options.hermesOptions || {}),
     });
     const platformHermesDto = value => {
@@ -380,11 +385,26 @@ function createProductionApiGateway(options = {}) {
         saveManifestAndPicker: manifestApi.saveManifestAndPicker,
         validatePublication: options.validatePublication,
         getModelAvailability: options.getModelAvailability,
+        autoAddPolicy,
+        pickerCatalogProviders: options.pickerCatalogProviders,
+        getPickerCatalog: options.getPickerCatalog,
+        onAutoAddEnabled: options.onAutoAddEnabled,
+        refreshPickerViews: () => manifestApi.refreshClaudePicker({
+            ...paths, getModelAvailability: options.getModelAvailability?.(), durableImpl: options.durableImpl,
+            refreshOpenCode: (next, accepted) => {
+                if (openCodeService.status(next).status === 'synced') return;
+                // Never use a catalog check to set up or overwrite a custom client.
+                if (!accepted.some(view => openCodeService.status(view).status === 'synced')) return;
+                const synced = openCodeService.sync(next);
+                if (!synced.ok || openCodeService.status(next).status !== 'synced') throw new Error('OpenCode picker sync failed');
+            },
+        }),
         resolveModelCandidates,
         readPassive: options.readPassive || (async () => ({})),
         readProbes: options.readProbes || (async () => ({})),
         getSidecarStatus: sidecarStatus,
-        openCodeService,
+        openCodeService: Object.fromEntries(['status', 'preview', 'sync'].filter(name => typeof openCodeService[name] === 'function')
+            .map(name => [name, manifest => openCodeService[name](clientView(manifest))])),
         hermesService,
         paths,
         candidateOptions: options.candidateOptions || { providers: [] },
@@ -402,9 +422,8 @@ function createProductionApiGateway(options = {}) {
     return Object.freeze({
         service,
         routes,
-        refreshClaudeAvailability: () => manifestApi.refreshClaudePicker({
-            ...paths, getModelAvailability: options.getModelAvailability?.(), durableImpl: options.durableImpl,
-        }),
+        autoAddPolicy,
+        refreshPickerVisibility: provider => service.refreshPickerCatalog(provider),
         resolveRouteCandidates: resolveSharedCandidates,
         openCodeRecovery,
         openCodeService,

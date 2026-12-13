@@ -78,6 +78,7 @@
         <section class="a6-panel a6-model-panel" aria-labelledby="a6-models-title">
           <div class="a6-models-head"><h2 id="a6-models-title">Модели в API Gateway</h2><span id="a6-published-count" class="a6-muted" role="status"></span></div>
           <p class="a6-muted">Включите нужные модели. Они появятся в пикере клиента; текущая модель не изменится.</p>
+          <div data-auto-add-slot></div>
           <label class="a6-field a6-model-search"><span>Найти модель</span><input id="a6-model-search" class="a6-select" type="search" placeholder="Название или ID модели" autocomplete="off"></label>
           <p id="a6-catalog-note" class="a6-muted" role="status"></p>
           <div id="a6-publication-list" class="a6-model-list"></div>

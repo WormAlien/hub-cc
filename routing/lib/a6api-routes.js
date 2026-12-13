@@ -89,12 +89,17 @@ function probeSummary(secretDir, model) {
     finally { if (fd !== undefined) fs.closeSync(fd); }
     return result;
 }
-function createRoutes({ gateway = require('./a6api-gateway').createGateway(), secretDir = SECRET_DIR } = {}) {
+function createRoutes({ gateway = require('./a6api-gateway').createGateway(), secretDir = SECRET_DIR, onState } = {}) {
     async function dispatch(req, res, url) {
         const action = url.pathname.slice(PREFIX.length);
         if (req.method === 'GET') {
             if (['connect', 'key', 'modelmap', 'activate'].includes(action)) return json(res, 405, { error: 'Нужен явный POST' });
-            if (action === 'state') return json(res, 200, { ok: true, ...await gateway.state(), canWrite: canWrite(req) });
+            if (action === 'state') {
+                const local = canWrite(req), selection = local && onState ? gateway.readSelection() : null;
+                const state = await gateway.state();
+                if (local) onState?.(state, selection);
+                return json(res, 200, { ok: true, ...state, canWrite: local });
+            }
             if (action === 'balance') {
                 // Статусбар живёт доли секунды: с `nudge=1` отвечаем сразу, а чтение
                 // баланса делает хаб в своём процессе. Без nudge - синхронно.
@@ -133,7 +138,7 @@ function createRoutes({ gateway = require('./a6api-gateway').createGateway(), se
     return { handle };
 }
 let routes;
-function setGateway(gateway) { routes = createRoutes({ gateway }); }
+function setGateway(gateway, onState) { routes = createRoutes({ gateway, onState }); }
 function handle(req, res) {
     if (!req.url.startsWith(PREFIX)) return false;
     if (!routes) routes = createRoutes(); return routes.handle(req, res);

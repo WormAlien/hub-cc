@@ -29,7 +29,8 @@
     "autoreg": false,
     "customPanel": false,
     "paidHedge": true,
-    "hedgesTuned": true
+    "hedgesTuned": true,
+    "nonSkKey": false
   },
   "hcnsec": {
     "p": "hn",
@@ -51,7 +52,8 @@
     "autoreg": false,
     "customPanel": false,
     "paidHedge": false,
-    "hedgesTuned": true
+    "hedgesTuned": true,
+    "nonSkKey": false
   },
   "aipm": {
     "p": "ap",
@@ -73,7 +75,8 @@
     "autoreg": false,
     "customPanel": false,
     "paidHedge": false,
-    "hedgesTuned": true
+    "hedgesTuned": true,
+    "nonSkKey": false
   },
   "fluxnat": {
     "p": "fn",
@@ -95,7 +98,8 @@
     "autoreg": false,
     "customPanel": false,
     "paidHedge": false,
-    "hedgesTuned": true
+    "hedgesTuned": true,
+    "nonSkKey": false
   },
   "getunikey": {
     "p": "uk",
@@ -117,7 +121,8 @@
     "autoreg": false,
     "customPanel": false,
     "paidHedge": false,
-    "hedgesTuned": true
+    "hedgesTuned": true,
+    "nonSkKey": false
   },
   "bai": {
     "p": "bai",
@@ -139,7 +144,8 @@
     "autoreg": false,
     "customPanel": true,
     "paidHedge": false,
-    "hedgesTuned": true
+    "hedgesTuned": true,
+    "nonSkKey": false
   },
   "odyssey": {
     "p": "od",
@@ -161,7 +167,8 @@
     "autoreg": false,
     "customPanel": true,
     "paidHedge": false,
-    "hedgesTuned": true
+    "hedgesTuned": true,
+    "nonSkKey": false
   },
   "nova": {
     "p": "nv",
@@ -183,7 +190,8 @@
     "autoreg": false,
     "customPanel": false,
     "paidHedge": false,
-    "hedgesTuned": true
+    "hedgesTuned": true,
+    "nonSkKey": false
   },
   "budsin": {
     "p": "bd",
@@ -205,7 +213,8 @@
     "autoreg": false,
     "customPanel": false,
     "paidHedge": false,
-    "hedgesTuned": true
+    "hedgesTuned": true,
+    "nonSkKey": false
   },
   "lsapi": {
     "p": "ls",
@@ -227,7 +236,8 @@
     "autoreg": true,
     "customPanel": false,
     "paidHedge": false,
-    "hedgesTuned": true
+    "hedgesTuned": true,
+    "nonSkKey": false
   },
   "aikeysapi": {
     "p": "ak",
@@ -249,7 +259,8 @@
     "autoreg": true,
     "customPanel": false,
     "paidHedge": false,
-    "hedgesTuned": true
+    "hedgesTuned": true,
+    "nonSkKey": false
   },
   "fxqidian": {
     "p": "fx",
@@ -277,7 +288,8 @@
     "autoreg": false,
     "customPanel": false,
     "paidHedge": false,
-    "hedgesTuned": true
+    "hedgesTuned": true,
+    "nonSkKey": false
   },
   "artbloom": {
     "p": "ab",
@@ -299,7 +311,8 @@
     "autoreg": false,
     "customPanel": true,
     "paidHedge": false,
-    "hedgesTuned": true
+    "hedgesTuned": true,
+    "nonSkKey": false
   },
   "cleanapis": {
     "p": "cp",
@@ -321,7 +334,8 @@
     "autoreg": false,
     "customPanel": true,
     "paidHedge": false,
-    "hedgesTuned": true
+    "hedgesTuned": true,
+    "nonSkKey": false
   },
   "dacall": {
     "p": "dc",
@@ -343,7 +357,8 @@
     "autoreg": true,
     "customPanel": true,
     "paidHedge": false,
-    "hedgesTuned": true
+    "hedgesTuned": true,
+    "nonSkKey": false
   },
   "premier": {
     "p": "pm",
@@ -353,6 +368,7 @@
     "HOST": "eide.pro",
     "PORT": 20189,
     "FOLDER": "premier",
+    "nonSkKey": false,
     "KEY_RE": "/^prm_[A-Za-z0-9_-]{40,}$/",
     "SESSIONSFILE": "$PROF/.secrets/premier-sessions.json",
     "KEYFILE": "$PROF/.secrets/premier-active-key.txt",
@@ -378,6 +394,7 @@
     "HOST": "api.vani.ai",
     "PORT": 20180,
     "FOLDER": "vani",
+    "nonSkKey": false,
     "KEY_RE": "/^vani_[A-Za-z0-9]{40,}$/",
     "ICON": "🧿",
     "COLOR": "indigo",
@@ -413,7 +430,8 @@
     "autoreg": true,
     "customPanel": true,
     "paidHedge": false,
-    "hedgesTuned": true
+    "hedgesTuned": true,
+    "nonSkKey": false
   },
   "kvotum": {
     "p": "kv",
@@ -435,7 +453,8 @@
     "autoreg": false,
     "customPanel": true,
     "paidHedge": false,
-    "hedgesTuned": true
+    "hedgesTuned": true,
+    "nonSkKey": false
   },
   "apinex": {
     "p": "ax",
@@ -457,7 +476,8 @@
     "autoreg": false,
     "customPanel": true,
     "paidHedge": true,
-    "hedgesTuned": false
+    "hedgesTuned": false,
+    "nonSkKey": false
   },
   "freegg": {
     "p": "fg",
@@ -486,7 +506,8 @@
     "autoreg": false,
     "customPanel": false,
     "paidHedge": false,
-    "hedgesTuned": false
+    "hedgesTuned": false,
+    "nonSkKey": false
   },
   "xingchi": {
     "p": "xc",
@@ -508,7 +529,8 @@
     "autoreg": false,
     "customPanel": true,
     "paidHedge": true,
-    "hedgesTuned": false
+    "hedgesTuned": false,
+    "nonSkKey": false
   },
   "talos": {
     "p": "tq",
@@ -530,7 +552,8 @@
     "autoreg": false,
     "customPanel": true,
     "paidHedge": false,
-    "hedgesTuned": false
+    "hedgesTuned": false,
+    "nonSkKey": false
   },
   "uncensoredlabs": {
     "p": "uc",
@@ -553,6 +576,80 @@
     "customPanel": true,
     "paidHedge": false,
     "hedgesTuned": false,
+    "nonSkKey": false,
     "KEY_RE": "^ul_[0-9a-f]{64}$"
+  },
+  "malibu": {
+    "p": "mb",
+    "P": "MB",
+    "full": "malibu",
+    "NAME": "Malibu",
+    "HOST": "malibu.tech",
+    "PORT": 20195,
+    "FOLDER": "malibu",
+    "ICON": "🏄",
+    "COLOR": "teal",
+    "REF": "mb1e63bc9f",
+    "github": true,
+    "ref": true,
+    "flatRate": false,
+    "anthropic": true,
+    "pool": true,
+    "shareScript": false,
+    "autoreg": false,
+    "customPanel": true,
+    "paidHedge": false,
+    "hedgesTuned": true,
+    "APIHOST": "api.malibu.tech",
+    "nonSkKey": false
+  },
+  "inferway": {
+    "p": "iw",
+    "P": "IW",
+    "full": "inferway",
+    "NAME": "Inferway",
+    "HOST": "api.inferway.ai",
+    "PORT": 20197,
+    "FOLDER": "inferway",
+    "ICON": "🧭",
+    "COLOR": "azure",
+    "REF": "0GZ13N00",
+    "github": true,
+    "ref": true,
+    "flatRate": false,
+    "anthropic": true,
+    "pool": true,
+    "shareScript": false,
+    "autoreg": false,
+    "customPanel": true,
+    "paidHedge": false,
+    "hedgesTuned": false,
+    "APIHOST": "api.inferway.ai",
+    "nonSkKey": true,
+    "KEY_RE": "^inferway_(live|test)_[A-Za-z0-9_-]{20,}$"
+  },
+  "nous": {
+    "p": "ns",
+    "P": "NS",
+    "full": "nous",
+    "NAME": "Nous",
+    "HOST": "nousai.site",
+    "PORT": 20198,
+    "FOLDER": "nous",
+    "ICON": "🌌",
+    "COLOR": "purple",
+    "REF": "hnhaapbe",
+    "github": true,
+    "ref": true,
+    "flatRate": false,
+    "anthropic": true,
+    "pool": true,
+    "shareScript": false,
+    "autoreg": false,
+    "customPanel": true,
+    "paidHedge": false,
+    "hedgesTuned": false,
+    "nonSkKey": true,
+    "KEY_RE": "^nous-sk-[A-Za-z0-9_-]{16,}$"
   }
 }

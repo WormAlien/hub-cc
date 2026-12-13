@@ -359,6 +359,7 @@ async function dispatch(req, res, route) {
         const r = await call('/v1/models', { timeoutMs: 30000 });
         if (!r.ok) return json(res, 502, { error: r.error || `сервер вкладки ответил ${r.status}` });
         const ids = ((r.data && r.data.data) || []).map(m => m.id);
+        hub.hooks.observeModels?.(req, r.data);
         return json(res, 200, { ok: true, models: ids, total: ids.length });
     }
 

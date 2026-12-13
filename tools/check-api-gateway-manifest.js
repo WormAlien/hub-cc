@@ -208,6 +208,18 @@ test('manifest validation rejects top-level schema violations', () => {
     }
 });
 
+test('automatic publication opt-outs must be exact unique unpublished IDs of auto providers', () => {
+    const lib = loadLibrary(), providers = new Set(['agentrouter', 'premier', 'talos']);
+    const manifest = { ...clone(APPROVED_SEED), autoPublishOff: ['premier/vendor/manually-hidden'] };
+    assert.deepEqual(lib.validateManifest(manifest, providers), manifest);
+    assert.deepEqual(lib.validateManifest({ ...manifest, autoPublishOff: ['agentrouter/one', 'talos/one'] }, providers).autoPublishOff, ['agentrouter/one', 'talos/one']);
+    for (const off of [null, [], ['premier/'], ['premier/invalid id'], ['unknown/one'], ['premier/b', 'premier/a'], ['premier/a', 'premier/a']]) {
+        expectCode(() => lib.validateManifest({ ...manifest, autoPublishOff: off }, providers), 'api_gateway_manifest_invalid');
+    }
+    expectCode(() => lib.validateManifest({ ...manifest, models: { ...manifest.models,
+        [manifest.autoPublishOff[0]]: Object.values(manifest.models)[0] } }, providers), 'api_gateway_manifest_invalid');
+});
+
 test('manifest validation rejects metadata schema and canonical ID violations', () => {
     const lib = loadLibrary();
     const providers = new Set(['agentrouter']);

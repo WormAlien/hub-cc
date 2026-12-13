@@ -63,6 +63,17 @@ $perPort = @{
   # the gateway answers 404 on every request.
   20161 = @{ UPSTREAM = 'https://kktoken.cc'; KEY_FILE = "$profileDir\.claude\kktoken-active-key.txt";
              MODELMAP_FILE = (Join-Path $dir 'kktoken-modelmap.json') }
+  20198 = @{ UPSTREAM = 'https://nousai.site'; KEY_FILE = "$profileDir\.claude\nous-active-key.txt";
+             MODELMAP_FILE = (Join-Path $dir 'nous-modelmap.json') }
+  20197 = @{ UPSTREAM = 'https://api.inferway.ai'; KEY_FILE = "$profileDir\.claude\inferway-active-key.txt";
+             MODELMAP_FILE = (Join-Path $dir 'inferway-modelmap.json') }
+  # Malibu: UPSTREAM — ИНФЕРЕНС-хост `api.malibu.tech`, а не витрина `malibu.tech`.
+  # Клон эталона подставил сюда `HOST` из конфига (это панель/рефка), и этот фолбэк поднимал
+  # keepalive, который отвечал 404 на каждый запрос: `/v1/messages` на витрине не живёт
+  # (замер 12.12.2026). Штатный спавн (`mbKeepaliveSpawn`) берёт верное значение из
+  # `MB_UPSTREAM`; строка нужна, когда дашборд лежит и поднимают этим скриптом.
+  20195 = @{ UPSTREAM = 'https://api.malibu.tech'; KEY_FILE = "$profileDir\.claude\malibu-active-key.txt";
+             MODELMAP_FILE = (Join-Path $dir 'malibu-modelmap.json') }
   20188 = @{ UPSTREAM = 'https://talosapi.com'; KEY_FILE = "$profileDir\.claude\talos-active-key.txt";
              MODELMAP_FILE = (Join-Path $dir 'talos-modelmap.json') }
   20193 = @{ UPSTREAM = 'https://uncensoredlabs.dev'; KEY_FILE = "$profileDir\.claude\uncensoredlabs-active-key.txt";

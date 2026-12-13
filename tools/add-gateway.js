@@ -45,7 +45,9 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const { spawnSync } = require('child_process');
 
 const REPO = path.join(__dirname, '..');
 const SPEC_FILE = path.join(__dirname, 'gateways.spec.json');
@@ -182,6 +184,67 @@ function renderSeedMetadata(text, gw) {
     return gw.onboarding?.kind === 'newapi-github'
         ? clean.replace(/(\blabel:\s*'[^']*',)/, '$1 autoOnboarding: true,') : clean;
 }
+
+// ── Блок маппинга тиров на новой вкладке: свёрнут и пуст ─────────────────────
+// Правило владельца 12.12.2026: «маппинг скрыть надо как на остальных вкладках…
+// по умолчанию как есть было выбрано, тк у нас щас выбор моделей через /model».
+//
+// Зачем преобразование, а не копия как есть. Панель вкладки клонируется из эталона
+// (точка 2.2, регион `lines:158`), а у kktoken блок маппинга — открытая карточка
+// `<div id="kk-modelmap">`. Клон такой карточки ставит её на видное место в каждой
+// новой вкладке, хотя тир-карта нужна только клиентам, которые присылают
+// `claude-opus-5` вместо точного id. С 12.12 модель выбирают через `/model`, и
+// открытая карточка превращается в приглашение сломать маршрут: пустой тир = «model
+// not supported» без ретрая, а заполненный не тем id = 404 от площадки.
+//
+// Поэтому регион панели при клонировании переводится в свёрнутый `<details>`:
+//   <div id="<p>-modelmap" …>            → <details id="<p>-modelmap" …>
+//   (первый вложенный <div …> заголовка) → <summary>…</summary> + <div …>
+//   закрывающий </div> блока             → </details>
+// Содержимое (селекты + кнопка) не меняется — открыл, настроил, сохранил.
+function collapseModelMapCard(lines) {
+    const openRe = /^(\s*)<div id="([a-z]+)-modelmap"([^>]*)>\s*$/;
+    const idx = lines.findIndex(l => openRe.test(l));
+    if (idx < 0) return lines;
+    const indent = lines[idx].match(openRe)[1];
+    // Ближайший на том же отступе `</div>` после открывающего — граница карточки.
+    // Считаем вложенность: у карточки внутри два `<div>` (шапка и селект-контейнер).
+    let depth = 0, end = -1;
+    for (let i = idx; i < lines.length; i++) {
+        const opens = (lines[i].match(/<div\b/g) || []).length;
+        const closes = (lines[i].match(/<\/div>/g) || []).length;
+        depth += opens - closes;
+        if (depth === 0) { end = i; break; }
+    }
+    if (end < 0) return lines;
+    const out = lines.slice();
+    out[idx] = out[idx].replace(/^(\s*)<div /, '$1<details ')
+        .replace(/<div id="/, '<details id="');
+    // Строка-шапка (`<div class="flex items-center justify-between mb-3">`) становится
+    // summary: заголовок h2 и кнопка ↻ остаются в теле, но видно их только после клика.
+    const headIdx = idx + 1;
+    out.splice(headIdx, 0, `${indent}  <summary class="text-sm font-semibold tracking-tight cursor-pointer break-words">Дополнительно - маппинг тиров</summary>`);
+    // Текст заголовка эталона — тоже свойство kktoken («каталог opus-only»). У новой
+    // вкладки каталог другой, и такая подпись врала бы. Пишем нейтральную.
+    for (let i = idx; i < end + 2 && i < out.length; i++) {
+        if (/<h2[^>]*>[^<]*[Мм]аппинг/.test(out[i])) {
+            out[i] = out[i].replace(/(<h2[^>]*>)[\s\S]*?(<\/h2>)/,
+                '$1Маппинг тиров — необязательно; по умолчанию «как есть» (клиент присылает свою модель)$2');
+        }
+    }
+    // Закрывающий тег карточки — теперь `</details>`. Индексы сдвинуты на +1 вставкой.
+    const closeIdx = end + 1;
+    out[closeIdx] = out[closeIdx].replace(/^(\s*)<\/div>/, '$1</details>');
+    return out;
+}
+
+// Пустая тир-карта: «как есть». Пишется при создании файла точки 3.9, чтобы новая
+// вкладка не наследовала карту эталона (opus → claude-opus-5 — свойство kktoken,
+// а не закона природы: у площадки такого id может не быть вовсе).
+function emptyModelMap() {
+    return '{\n  "opus": "",\n  "sonnet": "",\n  "haiku": ""\n}\n';
+}
+
 function renderOnboardingWrapper(gw) {
     if (!validateOnboarding(gw)) return null;
     return "'use strict';\n// Generated generic New API onboarding; no provider-specific browser code.\n"
@@ -517,7 +580,7 @@ const C = process.stdout.isTTY
     ? { ok: '\x1b[32m', bad: '\x1b[31m', warn: '\x1b[33m', dim: '\x1b[2m', off: '\x1b[0m', b: '\x1b[1m' }
     : { ok: '', bad: '', warn: '', dim: '', off: '', b: '' };
 
-const FLAGS = ['github', 'ref', 'flatRate', 'anthropic', 'pool', 'shareScript', 'customPanel', 'paidHedge', 'hedgesTuned'];
+const FLAGS = ['github', 'ref', 'flatRate', 'anthropic', 'pool', 'shareScript', 'customPanel', 'paidHedge', 'hedgesTuned', 'nonSkKey'];
 
 /**
  * Что инструмент НЕ может решить за чужую панель. Печатается, когда вкладка помечена `customPanel`.
@@ -1345,6 +1408,10 @@ function applyPoint(point, rule, src, dst, pairs, files, spec) {
             ? l.replace("wantMode === 'register')", "wantMode === 'register' || wantMode === 'provision')") : l)
         // Отступ новой записи берём от эталона — он уже выровнен по файлу.
         .map(l => (l === '' ? l : l));
+    // Блок маппинга тиров в панели вкладки — свёрнутый `<details>` (правило владельца
+    // 12.12.2026). Делается ПОСЛЕ построчных замен: трансформация многстрочная, ей нужен
+    // весь регион, а не одна строка.
+    if (point.id === '2.2') p.lines = collapseModelMapCard(p.lines);
     p.note = `${span}, строк ${region.end - start + 1}`;
     if (region.adjusted) {
         p.note = `lines:${region.adjusted.from} → ${region.adjusted.to} (счётчик устарел, граница взята по структуре)`;
@@ -1566,8 +1633,24 @@ function runApply(name, spec, config, write) {
                 const problems = [...checkInlineScripts(f.text), ...checkHtmlStructure(f.text)];
                 if (problems.length) bad.push(`${f.rel}: ${problems.slice(0, 3).join(' · ')}`);
             } else if (f.rel.endsWith('.js')) {
-                try { new (require('vm').Script)(f.text, { filename: f.rel }); }
-                catch (e) { bad.push(`${f.rel}: ${String(e.message || e).split('\n')[0]}`); }
+                // 🪤 `new vm.Script()` ≠ `node --check` (03.12.2026). Перед проверкой вставок
+                // он казался дешёвой заменой `<node> --check <файл>`, но синтаксис у них
+                // РАЗНЫЙ: `vm.Script` компилирует тело скрипта, поэтому законный `return`
+                // на верхнем уровне CommonJS-файла (живой случай — `tools/check-hub.js`,
+                // `read()` в TypeScript-подобной обёртке) даёт ложное «Illegal return
+                // statement», и `apply` отказывается писать ЛЮБОМУ шлюзу целиком.
+                // Проверяем так, как написано в шапке инструмента: настоящим `node --check`
+                // по временному файлу — он парсит файл как CommonJS-модуль.
+                const probe = path.join(os.tmpdir(), `add-gateway-check-${process.pid}-${Math.random().toString(36).slice(2)}.js`);
+                try {
+                    fs.writeFileSync(probe, f.text, 'utf8');
+                    const r = spawnSync(process.execPath, ['--check', probe], { encoding: 'utf8' });
+                    if (r.status !== 0) {
+                        const msg = String(r.stderr || r.error?.message || `exit ${r.status}`).split('\n').filter(Boolean)
+                            .find(l => /^[A-Za-z]*Error|Error:/.test(l)) || String(r.stderr || '').trim().split('\n')[0] || 'node --check failed';
+                        bad.push(`${f.rel}: ${msg}`);
+                    }
+                } finally { try { fs.unlinkSync(probe); } catch {} }
             }
         }
         if (bad.length) {
@@ -1748,4 +1831,4 @@ function main() {
 // функции отсюда, и без этой развилки импорт выполнял бы `main()` с чужим argv.
 if (require.main === module) process.exit(main());
 
-module.exports = { validateOnboarding, renderOnboardingWrapper, subst, xForm, tokenPairs, toTarget, loadConfig, specFiles, foreignMarkers, codeArtifacts, nestedEntries, checkHtmlStructure, checkInlineScripts, regionBalance, looksLikeJs, regionEndVerdict, nearestSealedEnd, extractRegion, flagsOff, relaxedNeedles, claimComments, portAudit, portConflicts, portGuard, keyGuard };
+module.exports = { validateOnboarding, renderOnboardingWrapper, subst, xForm, tokenPairs, toTarget, loadConfig, specFiles, foreignMarkers, codeArtifacts, nestedEntries, checkHtmlStructure, checkInlineScripts, regionBalance, looksLikeJs, regionEndVerdict, nearestSealedEnd, extractRegion, flagsOff, relaxedNeedles, claimComments, portAudit, portConflicts, portGuard, keyGuard, collapseModelMapCard, emptyModelMap };

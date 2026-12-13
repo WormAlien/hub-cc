@@ -73,6 +73,13 @@ async function main() {
         assert.equal(catalog.data.find(row => row.id === 'agentrouter/small-model').context_length, 128000);
         assert.equal(catalog.data.find(row => row.id === 'agentrouter/small-model').max_output_tokens, 8192);
         console.log('PASS real frontdoor publishes exact per-model limits');
+        const visibility = require('../routing/lib/picker-visibility');
+        visibility.reconcile(manifest, manifestPath, id => id === MODEL ? 'missing' : 'unknown');
+        const hidden = await (await fetch(`${url}/models`)).json();
+        assert.deepEqual(hidden.data.map(row => row.id), ['agentrouter/small-model']);
+        visibility.reconcile(manifest, manifestPath, () => 'listed');
+        assert.deepEqual((await (await fetch(`${url}/models`)).json()).data, catalog.data);
+        console.log('PASS real frontdoor hides and restores the same published model without a restart');
         if (python) {
             const home = path.join(TMP, 'hermes-home');
             fs.mkdirSync(home);

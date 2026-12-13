@@ -237,8 +237,25 @@ function balancePanel(maxW, { big = true } = {}) {
     const parts = b.pools.filter(p => p.keys).map(p => `${p.id.toUpperCase()} ${money(p.available)}`);
     const digits = bigNum(whole);
     const title = 'ПОСЛЕДНИЙ ИЗВЕСТНЫЙ ЗАПАС';
-    const sumText = '$' + b.available.toFixed(2) + '  опрошено ' + when;
-    const sum = `${bold('$' + b.available.toFixed(2))}${dim('  опрошено ' + when)}`;
+    // 🪤 Строка суммы сжимается, а не имеет жёсткого пола (найдено 11.12.2026). До этого
+    // здесь стоял готовый `sumText`, и его длина была НИЖНЕЙ границей ширины панели.
+    // Пока баланс был пятизначным (`$9600.93  опрошено 01:57` = 25 колонок) на 95-колоночном
+    // окне панель влезала; на шестизначном (`$102497.78 …` = 26) — уже нет, и раскладка
+    // выбрасывала панель ЦЕЛИКОМ вместо того, чтобы ужать подпись. Симптом владельцу:
+    // «на 95 колонках панель исчезла», хотя отступать должен был только знак. Теперь
+    // кандидаты идут по убыванию подробности, и панель остаётся, пока влезает сама цифра.
+    const moneyTxt = '$' + b.available.toFixed(2);
+    const sumFit = w => {
+        const variants = [
+            { text: `${moneyTxt}  опрошено ${when}`, rendered: `${bold(moneyTxt)}${dim('  опрошено ' + when)}` },
+            { text: `${moneyTxt} · ${when}`, rendered: `${bold(moneyTxt)}${dim(' · ' + when)}` },
+            { text: moneyTxt, rendered: bold(moneyTxt) },
+        ];
+        return variants.find(v => [...v.text].length <= w) || variants[variants.length - 1];
+    };
+    const fitted = sumFit(maxW);
+    const sumText = fitted.text;
+    const sum = fitted.rendered;
     // Пулы сжимаем, а не режем: сначала точки-разделители, потом пробелы, и только
     // если и так не лезет — обрезаем. Потерять «TB 184» хуже, чем потерять точки.
     const poolsFit = w => {

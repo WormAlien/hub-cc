@@ -62,8 +62,13 @@
       "id": "1.1c",
       "title": "Константы шлюза (листинг)",
       "file": "backend",
-      "kind": "must",
-      "expect": "const %P%_BASE_URL = 'https://%HOST%/v1'"
+      "kind": "must-any",
+      "any": [
+        "const %P%_BASE_URL = 'https://%HOST%/v1'",
+        "const %P%_BASE_URL = 'https://api.%full%.tech/v1'",
+        "const %P%_BASE_URL = 'https://%HOST%/api/v1'"
+      ],
+      "note": "ТРИ формы: обычный шлюз — корень `%HOST%/v1`; customPanel с отдельным инференс-хостом (Malibu) — `api.<площадка>.tech/v1`, потому что каталог/баланс на панели, а Chat Completions и /v1/messages на API-хосте; и путь под префиксом (Nous, 12.12.2026) — `%HOST%/api/v1`, где диалект живёт не в корне: `POST /v1/messages` → HTML 404, `POST /api/v1/messages` → 200."
     },
     {
       "id": "1.2",
@@ -1026,6 +1031,21 @@
       "note": "Цикл возврата сортировки перечисляет префиксы литерально: вкладка вне списка после F5 молча сбрасывает выбранный порядок."
     },
     {
+      "id": "2.21",
+      "title": "Фронт: SetKey принимает не-sk- ключ",
+      "file": "frontend",
+      "kind": "must",
+      "when": [
+        "nonSkKey"
+      ],
+      "expect": [
+        "function %p%SetKey(",
+        "if (!isRealKey(newKey))",
+        "Ключ не похож на ключ %NAME%. Всё равно сохранить?"
+      ],
+      "note": "Живая приёмка 13.12.2026: SetKey склонирован с эталона, проверяет /^sk-/ и предзаполняет поле значением 'sk-', из-за чего вставленный ключ nous-sk-… превращался в sk-nous-sk-… и бэкенд видел «нет ключа». Флаг nonSkKey включает точку только у вкладок, где ключ не sk- (форма заявлена в KEY_RE)."
+    },
+    {
       "id": "5.1",
       "title": "Статуслайн: шкала баланса",
       "file": "statusline",
@@ -1164,7 +1184,8 @@
     "3.7": {},
     "3.8": {},
     "3.9": {
-      "create": "fromSource"
+      "create": "default",
+      "text": "{\n  \"opus\": \"\",\n  \"sonnet\": \"\",\n  \"haiku\": \"\"\n}\n"
     },
     "3.11": {},
     "3.12": {},

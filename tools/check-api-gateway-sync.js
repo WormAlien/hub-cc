@@ -216,17 +216,22 @@ test('field-only patch preserves an own __proto__ key without changing object pr
     assert.equal(patched.model, 'x');
 });
 
-test('Claude picker marks missing and unverified exact IDs without changing the command or manifest', () => {
+test('a Talos catalog can suppress only selected IDs, across reads, without importing its other models', () => {
     const lib = load();
-    const missing = 'premier/vendor/exact-model';
-    const unknown = 'premier/other-model';
-    const manifest = { ...INITIAL_MANIFEST, models: { ...INITIAL_MANIFEST.models, [missing]: META, [unknown]: SECOND_META } };
+    const visibility = require('../routing/lib/picker-visibility');
+    const f = fixture('talos-visibility');
+    const missing = 'talos/vendor/exact-model', other = 'talos/other-model';
+    const manifest = { ...INITIAL_MANIFEST, models: { [missing]: META, [other]: SECOND_META } };
     const before = structuredClone(manifest);
-    const getAvailability = id => id === missing ? 'missing' : id === unknown ? 'unknown' : undefined;
-    const label = (id, resolve) => lib.buildModelPicker(manifest, resolve).options.find(option => option.model === id).label;
-    assert.equal(label(missing + '[1m]', getAvailability), META.displayName + ' · Сейчас недоступна');
-    assert.equal(label(unknown, getAvailability), SECOND_META.displayName + ' · Доступность не проверена');
-    assert.equal(label(missing + '[1m]', () => 'listed'), META.displayName);
+    const ids = new Set([other, ...Array.from({ length: 300 }, (_, i) => `talos/unselected-${i}`)]);
+    const readIds = () => lib.buildModelPicker(visibility.current(manifest, f.manifestPath)).options.map(row => row.model);
+    visibility.reconcile(manifest, f.manifestPath, id => ids.has(id) ? 'listed' : 'missing');
+    assert.deepEqual(readIds(), [other]);
+    visibility.reconcile(manifest, f.manifestPath, () => 'unknown');
+    assert.deepEqual(readIds(), [other]);
+    ids.add(missing);
+    visibility.reconcile(manifest, f.manifestPath, id => ids.has(id) ? 'listed' : 'missing');
+    assert.deepEqual(readIds(), [other, missing + '[1m]']);
     assert.deepEqual(manifest, before);
 });
 
@@ -237,20 +242,78 @@ test('catalog refresh updates only existing managed picker without a manifest re
     const before = fs.readFileSync(f.manifestPath);
     const settings = settingsValue();
     settings.modelPicker = lib.buildModelPicker(INITIAL_MANIFEST);
-    fs.writeFileSync(f.settingsPath, encodeSettings(settings));
+    const legacy = structuredClone(settings);
+    legacy.modelPicker.options[0].label += ' · Доступность не проверена';
+    fs.writeFileSync(f.settingsPath, encodeSettings(legacy));
     const catalog = availability => exact => exact === id ? availability : undefined;
     lib.refreshClaudePicker({ ...f, getModelAvailability: catalog('missing') });
     const marked = parseJsonBytes(fs.readFileSync(f.settingsPath));
-    assert.equal(marked.modelPicker.options[0].label, META.displayName + ' · Сейчас недоступна');
+    assert.deepEqual(marked.modelPicker.options, []);
     assert.deepEqual({ ...marked, modelPicker: settings.modelPicker }, settings);
     assert.deepEqual(fs.readFileSync(f.manifestPath), before);
     const stamp = fs.statSync(f.settingsPath).mtimeMs;
     assert.deepEqual(lib.refreshClaudePicker({ ...f, getModelAvailability: catalog('missing') }), { changed: false });
+    assert.deepEqual(lib.refreshClaudePicker({ ...f, getModelAvailability: catalog('unknown') }), { changed: false });
     assert.equal(fs.statSync(f.settingsPath).mtimeMs, stamp);
     lib.refreshClaudePicker({ ...f, getModelAvailability: catalog('listed') });
     assert.deepEqual(fs.readFileSync(f.settingsPath), encodeSettings(settings));
     assert.deepEqual(fs.readFileSync(f.manifestPath), before);
     assert.deepEqual(transientFiles(f.dir), []);
+});
+
+test('Premier discovery starts with zero Premier publications and retries a failed OpenCode projection without republishing', async () => {
+    const lib = load(), f = fixture('first-premier');
+    const paths = { ...f, defaultManifestPath: f.manifestPath };
+    writeJson(f.backendsPath, { providers: { agentrouter: {}, premier: {}, talos: {}, budsin: {}, a6api: {} } });
+    const originalSettings = settingsValue();
+    originalSettings.modelPicker = lib.buildModelPicker(INITIAL_MANIFEST);
+    fs.writeFileSync(f.settingsPath, encodeSettings(originalSettings));
+    const targets = ['User', 'Hub'].map(label => ({ label, path: path.join(f.dir, label, 'opencode.json') }));
+    let failNext = false, reads = 0;
+    const product = require('../routing/lib/api-gateway-integration').createProductionApiGateway({ paths, home: f.dir, repoRoot: f.dir,
+        opencodeTargets: targets, opencodeJournalPath: path.join(f.dir, 'open.txn'),
+        pickerCatalogProviders: () => ['premier', 'talos', 'budsin', 'a6api'],
+        getPickerCatalog(provider) { assert.equal(provider, 'premier'); reads++; return { freshForMs: 1000, complete: true, models: [{ id: 'new-chat' }, { id: 'vendor/second-chat' }] }; },
+        openCodeFactory(opts) {
+            const real = require('../routing/lib/api-gateway-opencode').createOpenCodeService(opts);
+            return { ...real, sync(next) { if (failNext) { failNext = false; throw new Error('temporary sync failure'); } return real.sync(next); } };
+        },
+    });
+    product.openCodeService.sync(INITIAL_MANIFEST);
+    await product.refreshPickerVisibility('premier');
+    assert.equal(reads, 0, 'Premier is not hardcoded ON for a fresh installation');
+    await product.service.setAutoAdd({ provider: 'premier', enabled: true, expectedRevision: 0 });
+    for (const provider of ['talos', 'budsin', 'a6api', 'new-provider']) await product.refreshPickerVisibility(provider);
+    assert.equal(reads, 0, 'other catalogs never trigger automatic additions');
+    failNext = true;
+    await assert.rejects(product.refreshPickerVisibility('premier'), /temporary sync failure/);
+    const expanded = lib.readManifest(f);
+    assert.deepEqual(Object.keys(expanded.models).sort(), ['agentrouter/gpt-5.6-sol', 'premier/new-chat', 'premier/vendor/second-chat']);
+    assert.equal(expanded.revision, INITIAL_MANIFEST.revision + 1, 'one batch, not one save per model');
+    assert.notEqual(product.openCodeService.status(expanded).status, 'synced');
+    await product.refreshPickerVisibility('premier');
+    assert.equal(product.openCodeService.status(expanded).status, 'synced', 'retry must repair OpenCode after the manifest already committed');
+    assert.deepEqual(lib.readManifest(f), expanded);
+    assert.deepEqual(parseJsonBytes(fs.readFileSync(f.settingsPath)), { ...originalSettings, modelPicker: lib.buildModelPicker(expanded) });
+    writeJson(f.manifestPath, { ...expanded, enabled: false });
+    const readsBefore = reads;
+    await product.refreshPickerVisibility('premier');
+    assert.equal(reads, readsBefore, 'disabled Gateway must not follow a catalog');
+});
+
+test('automatic discovery never creates Claude settings or overwrites a custom picker', () => {
+    const lib = load();
+    for (const kind of ['custom', 'missing']) {
+        const f = fixture('premier-' + kind);
+        writeJson(f.backendsPath, { providers: { agentrouter: {}, premier: {} } });
+        const before = fs.readFileSync(f.settingsPath);
+        if (kind === 'missing') fs.unlinkSync(f.settingsPath);
+        const draft = { enabled: true, models: { ...INITIAL_MANIFEST.models, 'premier/new': SECOND_META } };
+        lib.saveManifestAndPicker({ ...f, expectedRevision: 1, draft, catalogDiscovery: true });
+        assert.deepEqual(lib.readManifest(f).models, draft.models);
+        if (kind === 'missing') assert.equal(fs.existsSync(f.settingsPath), false);
+        else assert.deepEqual(fs.readFileSync(f.settingsPath), before);
+    }
 });
 
 test('successful save increments once and preserves every unrelated settings value', () => {

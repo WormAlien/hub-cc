@@ -573,6 +573,459 @@ function randomThemeId() {
     .row-anim, .jump-flash, .stat-pop { animation: none !important; }
     html { scroll-behavior: auto !important; }
   }
+
+  /* ── Виджет ACTIVE: Индекс шлюзов (мульти-харнесс) ── */
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .active-widget {
+    /* Карточка всегда по ширине колонки: тянуть её саму нечего — тянется сайдбар.
+       --active-card-w остаётся только чтобы не сломать сохранённые старые значения. */
+    --grip-hit-h: 28px;
+    --header-h: 24px;
+    --pad-top: 2px;
+    --pad-bottom: 3px;
+    --edge: 1px;
+    --rule: color-mix(in oklch, var(--color-line) 53%, transparent);
+    position: relative;
+    z-index: 6;
+    width: calc(100% - 1.5rem);
+    max-width: calc(100% - 1.5rem);
+    margin: 0 0.75rem 0.75rem;
+    display: flex;
+    flex-direction: column;
+    padding: var(--pad-top) 11px var(--pad-bottom);
+    border: var(--edge) solid var(--color-line-soft);
+    border-radius: 8px;
+    background: var(--color-elevated);
+  }
+  .active-widget[data-collapsed] {
+    height: 34px;
+    --pad-bottom: 2px;
+  }
+  .active-widget__head {
+    display: flex;
+    flex: 0 0 var(--header-h);
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .active-widget[data-collapsed] .active-widget__head { flex: 1; align-items: center; }
+  /* Свёрнутая карточка — одна строка: точка + ACTIVE + эквалайзер слева, счётчик и
+     кнопка «+» справа. Эквалайзер остаётся видимым: без него в полосе нет ни одного
+     признака, что монитор живой. */
+  .active-widget[data-collapsed] .active-widget__title {
+    align-items: center;
+    gap: 7px;
+  }
+  .active-widget[data-collapsed] .active-widget__wave {
+    border-inline-start: 1px solid var(--color-line);
+    padding-inline-start: 7px;
+  }
+  .active-widget__title {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+    white-space: nowrap;
+  }
+  .active-widget__cap {
+    color: var(--color-muted);
+    font-size: 10px;
+    line-height: 1;
+    letter-spacing: .11em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  /* Пульсирующая точка у ACTIVE: признак живого монитора. Дышит мягко и уважает
+     prefers-reduced-motion — там просто ровная точка без анимации. */
+  .active-widget__pulse {
+    display: inline-block;
+    width: 5px;
+    height: 5px;
+    margin-inline-end: 5px;
+    border-radius: 50%;
+    background: var(--color-emerald);
+    vertical-align: middle;
+    animation: active-pulse 2.4s ease-in-out infinite;
+  }
+  @keyframes active-pulse {
+    0%, 100% { opacity: .35; box-shadow: 0 0 0 0 color-mix(in oklch, var(--color-emerald) 55%, transparent); }
+    50%      { opacity: 1;   box-shadow: 0 0 0 4px color-mix(in oklch, var(--color-emerald) 0%, transparent); }
+  }
+  /* «Эквалайзер» на месте бывшей подписи «Баланс»: 4 полоски, которые бегут, пока в
+     карточке есть живая генерация. Когда всё простой — замирают на минимуме: это и есть
+     индикатор «сейчас ничего не пишется», без отдельного слова. */
+  .active-widget__wave {
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 10px;
+    padding-inline-start: 7px;
+    border-inline-start: 1px solid var(--color-line);
+  }
+  /* Полоски эквалайзера. Базовая высота разная, чтобы в простое это читалось как
+     «уровень стоит», а не как четыре мёртвые точки. */
+  .active-widget__wave i {
+    display: block;
+    width: 2px;
+    border-radius: 1px;
+    background: var(--color-dim);
+    transition: background .3s ease;
+  }
+  .active-widget__wave i:nth-child(1) { height: 4px; }
+  .active-widget__wave i:nth-child(2) { height: 7px; }
+  .active-widget__wave i:nth-child(3) { height: 5px; }
+  .active-widget__wave i:nth-child(4) { height: 8px; }
+
+  /* Есть живая генерация — бежит быстро и голубым. */
+  .active-widget__wave[data-live="1"] i {
+    background: var(--color-azure);
+    animation: active-wave 1.05s ease-in-out infinite;
+  }
+  .active-widget__wave[data-live="1"] i:nth-child(1) { animation-delay: -.15s; }
+  .active-widget__wave[data-live="1"] i:nth-child(2) { animation-delay: -.55s; }
+  .active-widget__wave[data-live="1"] i:nth-child(3) { animation-delay: -.35s; }
+  .active-widget__wave[data-live="1"] i:nth-child(4) { animation-delay: -.75s; }
+
+  /* Генерации нет, но шлюзы используются: анимация НЕ выключается, а замедляется и
+     приглушается. Иначе карточка выглядела сломанной — «анимация прервалась и стала
+     точками», хотя это был просто простой дольше 45 секунд. */
+  .active-widget__wave[data-live="0"] i {
+    animation: active-wave-idle 3.6s ease-in-out infinite;
+  }
+  .active-widget__wave[data-live="0"] i:nth-child(1) { animation-delay: -.9s; }
+  .active-widget__wave[data-live="0"] i:nth-child(2) { animation-delay: -2.2s; }
+  .active-widget__wave[data-live="0"] i:nth-child(3) { animation-delay: -1.5s; }
+  .active-widget__wave[data-live="0"] i:nth-child(4) { animation-delay: -3s; }
+
+  @keyframes active-wave {
+    0%, 100% { height: 3px; opacity: .55; }
+    50%      { height: 10px; opacity: 1; }
+  }
+  @keyframes active-wave-idle {
+    0%, 100% { height: 3px; opacity: .5; }
+    50%      { height: 6px; opacity: .85; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .active-widget__pulse { animation: none; opacity: 1; }
+    .active-widget__wave[data-live="1"] i { animation: none; height: 7px; }
+  }
+  /* Эмодзи шлюза: та же роль, что у иконок в навигации — узнать строку до чтения имени. */
+  /* Непрочитанное в мини-виджете Лиги: та же пилюля, что у кнопки вкладки, но крупнее —
+     на карточке она одна и должна бросаться в глаза. */
+  .league-mini-unread {
+    min-width: 16px;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: var(--color-azure);
+    color: var(--color-bg);
+    font: 600 10px/1.35 var(--font-mono);
+    text-align: center;
+    animation: unread-pop .28s cubic-bezier(.2, 0, 0, 1.4);
+  }
+  @keyframes unread-pop {
+    from { transform: scale(.6); opacity: 0; }
+    to   { transform: scale(1);  opacity: 1; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .league-mini-unread { animation: none; }
+  }
+  .active-provider__icon {
+    margin-inline-end: 5px;
+    font-size: 10.5px;
+    line-height: 1;
+    flex: none;
+  }
+  /* Скорость — переключатель «текущая ↔ средняя». Кликают по САМОЙ цифре, потому что
+     вопрос у владельца звучал так: «по клику по скорости токенов было среднее или
+     текущая». Поэтому кнопка — это значение, а не отдельная иконка в шапке. */
+  /* Средняя стоит рядом с живой и приглушена: тильда + серый цвет говорят «это среднее»
+     без отдельной легенды. Живая цифра остаётся первой и голубой. */
+  .live-reading__sep { color: var(--color-faint); }
+  .live-reading__avg { color: var(--color-dim); font-variant-numeric: tabular-nums; }
+  /* Кнопка-баланс: сумма пула и текущего аккаунта — одна цифра с переключением. */
+  /* Сброс кнопочных стилей БЕЗ `font: inherit`: это правило имеет специфичность
+     (0,1,1) и перебивало `.active-provider__money { font: 600 10.5px }` — цифра
+     наследовала крупный кегль родителя, из-за чего баланс выглядел огромным.
+     Размер шрифта задаёт только .active-provider__money. */
+  button.active-provider__money {
+    padding: 0;
+    border: 0;
+    background: none;
+    font-family: var(--font-mono);
+    /* Вес 400, как у .lgv в таблице Лиги: жирная цифра рядом с именем читалась как
+       «второй заголовок» и выглядела крупнее, даже когда кегль совпадал. */
+    font-weight: 400;
+    /* Размер ЗАДАН явно: `inherit` тянул 16px от родителя.
+       Значение обязано совпадать с .active-provider__money ниже. */
+    font-size: 13px;
+    line-height: 1.25;
+    cursor: pointer;
+    border-radius: 3px;
+  }
+  button.active-provider__money:hover,
+  button.active-provider__money:focus-visible { text-decoration: underline; text-underline-offset: 2px; }
+  button.active-provider__money:focus-visible { outline: 1px solid var(--color-azure); outline-offset: 1px; }
+  .active-widget__meta {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--color-muted);
+    font: 400 9px/1.2 var(--font-mono);
+    white-space: nowrap;
+  }
+  .active-widget__fold-note {
+    color: var(--color-dim);
+    font: 400 9px/1.2 var(--font-mono);
+    white-space: nowrap;
+  }
+  .active-widget__age {
+    color: var(--color-dim);
+    font: 400 9px/1.2 var(--font-mono);
+    white-space: nowrap;
+  }
+  .active-widget__alert {
+    min-width: 0;
+    margin-inline-start: auto;
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    color: var(--color-amber);
+    font-size: 10px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .active-widget__alert span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .active-widget__alert strong { flex: none; font: 600 11px/1.2 var(--font-mono); }
+  .active-widget__collapse,
+  .active-widget__grip {
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--color-muted);
+  }
+  .active-widget__collapse { width: 24px; height: 22px; border-color: var(--color-line); }
+  .active-widget__grip {
+    position: absolute;
+    inset-inline-end: -1px;
+    inset-block-start: calc(100% - var(--pad-bottom));
+    width: 44px;
+    height: var(--grip-hit-h);
+    color: var(--color-ink);
+    cursor: ns-resize;
+    touch-action: none;
+    user-select: none;
+  }
+  .active-widget__collapse:hover {
+    border-color: var(--color-azure);
+    color: var(--color-azure);
+    background: color-mix(in oklch, var(--color-azure) 9%, var(--color-elevated));
+  }
+  .active-widget__grip:hover,
+  .active-widget__grip[data-dragging] { color: var(--color-azure); }
+  .active-widget__collapse svg,
+  .active-widget__grip svg { display: block; width: 12px; height: 12px; pointer-events: none; }
+  /* Ручка по центру нижней кромки: тянет только высоту, поэтому и значок вертикальный. */
+  .active-widget__grip {
+    inset-inline-end: auto;
+    inset-inline-start: 50%;
+    transform: translateX(-50%);
+    width: 56px;
+  }
+  /* Ручка — узкая полоска по центру нижней кромки: единственный однозначный признак
+     «тяни край вниз». Раньше здесь была диагональ (угловой ресайз) и стрелка — обе
+     читались как кнопки, потому что ничего не говорили про вертикаль. */
+  .active-widget__grip svg {
+    position: absolute;
+    inset-inline: 0;
+    margin-inline: auto;
+    inset-block-start: -3px;
+    width: 26px;
+    height: 6px;
+    padding: 2px 0;
+    border-radius: 99px;
+    background: var(--color-line);
+  }
+  .active-widget__grip:hover svg,
+  .active-widget__grip[data-dragging] svg { background: var(--color-azure); }
+  /* Уголок живёт поверх последней строки моделей, поэтому в покое он невидим: иначе
+     значок лежит прямо на названии модели и метрике. Появляется при наведении на
+     карточку или на сам уголок; на тач-устройствах виден всегда — там hover нет. */
+  /* Ручка видна всегда, но приглушённо: скрытая до наведения она читается как «здесь
+     ничего нет». Цвет — фон поверх нижней кромки, не поверх строки моделей. */
+  .active-widget__grip svg { opacity: .55; transition: opacity .14s, background .14s; }
+  .active-widget:hover .active-widget__grip svg,
+  .active-widget__grip:hover svg,
+  .active-widget__grip:focus-visible svg,
+  .active-widget__grip[data-dragging] svg { opacity: 1; }
+  .active-widget__grip:focus-visible { outline: none; }
+  .active-widget__grip:focus-visible svg { outline: 1px solid var(--color-azure); outline-offset: 1px; }
+  .active-widget__collapse .plus { display: none; }
+  .active-widget__collapse[aria-expanded="false"] .plus { display: inline; }
+  .active-widget__body {
+    max-block-size: calc(var(--active-card-cap, 137px) - var(--header-h) - var(--pad-top) - var(--pad-bottom) - 2 * var(--edge));
+    /* Отрицательный margin съедает внешний паддинг карточки, чтобы полоса скролла
+       стояла у самой рамки; 8px возвращают цифрам воздух справа — иначе сумма и
+       «ток/с» упираются в границу и читаются как обрезанные. */
+    margin-inline-end: -6px;
+    padding-inline-end: 2px;
+    min-width: 0;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
+  /* sidebar никогда не скроллится вбок: ширина фиксирована, а любая распирающая
+     строка режется, а не превращается в горизонтальный скроллбар */
+  #main-nav { overflow-x: hidden !important; }
+  .active-widget__body[tabindex="0"] { overscroll-behavior-y: contain; }
+  .active-widget__body:focus-visible { outline: 1px solid var(--color-azure); outline-offset: -1px; border-radius: 3px; }
+  .active-feed { border-top: 1px solid var(--rule); }
+  .active-provider { padding-block: 1px 2px; }
+  .active-provider + .active-provider { border-top: 1px solid var(--rule); }
+  .active-provider__head {
+    display: flex;
+    align-items: baseline;
+    gap: 0;
+    min-height: 19px;
+    padding-block: 1px;
+  }
+  .active-provider__head .active-provider__balance { margin-inline-start: auto; }
+  .active-provider__head[data-tab] { cursor: pointer; border-radius: 3px; }
+  .active-provider__head[data-tab]:hover .active-provider__name { color: var(--color-azure); }
+  /* Имя — идентификатор строки, поэтому оно НЕ сжимается первым: сжимается сумма.
+     Раньше было наоборот (`minmax(0,1fr)` у имени), и длинная сумма превращала
+     «AgentRouter» в «AgentRoo…». */
+  .active-provider__name {
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: -.015em;
+    color: var(--color-ink);
+    transition: color .14s;
+  }
+  .active-provider__balance {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 2px;
+    flex: none;
+    white-space: nowrap;
+  }
+  /* 11px, а не 12: на суммах вида $78634.96 крупный кегль вместе с меткой «пул» съедал
+     всю строку, и имя шлюза обрезалось в «AgentRoo…». Имя важнее размера цифры — сумма
+     и так читается, а узнать шлюз по обрезку нельзя. */
+  /* Кегль и вес — как у цифр в таблице Лиги (.lgrow .lgv: 13px, обычный вес,
+     tabular-nums). Это «системный» размер цифры в этом дашборде, поэтому баланс
+     выглядит родным, а не отдельным крупным заголовком. */
+  .active-provider__money {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font: 400 13px/1.25 var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -.01em;
+    /* Тот же тон, что у цифр в таблице Лиги (.lgv: ink2 = 78% ink): чисто белая сумма
+       рядом с белым именем читалась как два заголовка и «орала» даже при 400 весе. */
+    color: color-mix(in oklab, var(--color-ink) 78%, var(--color-elevated));
+  }
+  .active-provider__money[aria-pressed="true"] { color: var(--color-ink); }
+  .active-provider__money[data-tone="low"] { color: var(--color-amber); }
+  .active-provider__money[data-tone="unknown"] { color: var(--color-dim); font-weight: 400; }
+  .active-provider__unit { color: var(--color-dim); font: 400 8px/1.1 var(--font-mono); flex: none; letter-spacing: -.02em; }
+  .active-models {
+    position: relative;
+    display: grid;
+    padding-inline-start: 10px;
+    margin-block-start: -1px;
+  }
+  .active-model-line {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px;
+    min-height: 17px;
+  }
+  .active-model-line::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: -7px;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: var(--rule);
+  }
+  .active-model-line:last-child::before { bottom: 50%; }
+  .active-model-line::after {
+    content: "";
+    position: absolute;
+    inset-inline-start: -7px;
+    top: 50%;
+    width: 5px;
+    height: 1px;
+    background: var(--rule);
+  }
+  .active-model-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--color-muted);
+    font: 400 10.5px/14px var(--font-mono);
+  }
+  .active-empty {
+    display: grid;
+    padding-block: 6px;
+    border-top: 1px solid var(--rule);
+  }
+  .active-empty strong { font-size: 12px; font-weight: 600; color: var(--color-muted); }
+  .active-empty small { margin-top: 4px; color: var(--color-dim); font-size: 10px; }
+  .live-reading {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    align-self: center;
+    block-size: 15px;
+    inline-size: max-content;
+    flex: none;
+    justify-self: end;
+    margin-inline-start: auto;
+    text-align: end;
+    white-space: nowrap;
+    color: var(--color-muted);
+    background-color: var(--color-elevated, transparent);
+    font-size: 9.5px;
+    font-weight: 400;
+    line-height: 14px;
+    letter-spacing: -.01em;
+  }
+  .live-reading__number {
+    color: var(--color-azure);
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+  }
+  .live-reading__spoken {
+    position: absolute;
+    inset: 0 auto auto 0;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  @media (pointer: coarse) {
+    .active-widget { --grip-hit-h: 44px; }
+    .active-widget__grip svg { opacity: 1; }
+  }
 </style>
 </head>
 <body class="text-ink font-sans antialiased min-h-dvh">
@@ -604,6 +1057,9 @@ function randomThemeId() {
             class="group hidden mx-3 mb-4 w-[calc(100%-1.5rem)] text-left rounded-lg bg-elevated border border-line-soft overflow-hidden text-azure transition-colors hover:border-azure/50 active:scale-[.985]">
       <div class="flex items-center gap-2 px-3 pt-2.5">
         <span class="text-[10px] uppercase tracking-widest text-dim">лига</span>
+        <!-- Тот же непрочитанный счётчик, что у кнопки вкладки: бейдж на вкладке не видно,
+             когда сайдбар прокручен, а сообщение — событие, которое ждёт ответа. -->
+        <span id="league-mini-unread" class="league-mini-unread" hidden></span>
         <span class="ml-auto text-[11px] text-faint group-hover:text-azure transition-colors">открыть →</span>
       </div>
       <div class="flex items-baseline gap-1.5 px-3 pt-1">
@@ -633,45 +1089,30 @@ function randomThemeId() {
          внутри живёт тумблер авторотации, а кнопка в кнопке — невалидная разметка,
          и внутренний тумблер бы перестал работать. Поэтому role="link" + гвард на
          клики из #side-auto. -->
-    <div id="side-active-card" role="link" tabindex="0" title="Открыть вкладку активного провайдера"
-         onclick="sideOpenCurrentTab(event)"
-         onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();sideOpenCurrentTab(event)}"
-         class="group mx-3 mb-4 px-3 py-2.5 rounded-lg bg-elevated border border-line-soft cursor-pointer transition-colors hover:border-azure/50 active:scale-[.985]">
-      <div class="text-[10px] uppercase tracking-widest text-dim mb-1">active</div>
-      <div class="flex items-center gap-2">
-        <span id="side-dot" class="relative inline-block size-2 rounded-full text-emerald bg-emerald pulse-dot"></span>
-        <span id="side-current" class="text-sm font-semibold truncate">…</span>
-        <span id="side-mode" class="hidden shrink-0 text-[9px] px-1.5 py-0.5 rounded border font-medium"></span>
-        <span id="side-go" class="ml-auto shrink-0 text-[10px] font-mono text-faint opacity-0 group-hover:opacity-100 group-hover:text-azure transition">открыть →</span>
-      </div>
-      <div id="side-url" class="text-[10px] text-faint font-mono mt-1 truncate">…</div>
-      <!-- Баланс активного аккаунта + запас пула. Видно только у провайдеров с
-           правдивым денежным балансом (AR/GoRouter/JustWoker/Tabi/XPeach), у остальных
-           блок остаётся hidden. Заполняет paintSideBalance(). -->
-      <div id="side-balance" class="hidden mt-1.5 pt-1.5 border-t border-line-soft/60">
-        <div class="flex items-baseline gap-1.5 text-[11px] font-mono">
-          <span id="side-bal-num" class="font-semibold">—</span>
-          <span id="side-bal-fresh" class="shrink-0"></span>
-          <span id="side-bal-pool" class="ml-auto text-[10px] text-dim truncate"></span>
-        </div>
-        <div class="mt-1 h-1.5 rounded-full bg-bg/60 border border-line-soft/60 overflow-hidden">
-          <div id="side-bal-bar" class="h-full rounded-full transition-[width] duration-500" style="width:0%"></div>
+    <!-- Виджет ACTIVE: Индекс шлюзов (балансы активных провайдеров + живая скорость моделей во всех харнессах) -->
+    <div id="side-active-card" class="active-widget" data-empty>
+      <div class="active-widget__head">
+        <span class="active-widget__title">
+          <span class="active-widget__cap"><span class="active-widget__pulse" aria-hidden="true"></span>ACTIVE</span>
+          <span id="side-active-wave" class="active-widget__wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <span id="side-active-fold-note" class="active-widget__fold-note" hidden></span>
+        </span>
+        <span id="side-active-alert" class="active-widget__alert" hidden></span>
+        <div class="active-widget__meta">
+          <span id="side-active-age" class="active-widget__age" hidden></span>
+          <span id="side-active-count" aria-live="polite" hidden></span>
+          <button id="side-active-collapse" type="button" class="active-widget__collapse" aria-label="Свернуть виджет" aria-expanded="true" aria-controls="side-active-feed">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 8h10"/><path class="plus" d="M8 3v10"/></svg>
+          </button>
         </div>
       </div>
-      <!-- Авторотация активного провайдера. Одна строка на два механизма: у денежных
-           шлюзов (AR/GoRouter/JustWoker/Tabi/XPeach) это подмена аккаунта по отказу шлюза «нет
-           баланса», у FreeModel — существующая авто-подмена $0 (fmAuto). Тумблер
-           относится к тому провайдеру, который активен ПРЯМО СЕЙЧАС: сидим на
-           GoRouter — крутится пул GoRouter. Заполняет paintSideAuto(). -->
-      <div id="side-auto" class="hidden mt-1.5 pt-1.5 border-t border-line-soft/60 flex items-center gap-2 text-[10px]">
-        <span class="text-azure">💸</span>
-        <span id="side-auto-label" class="text-dim truncate">авторотация</span>
-        <button id="side-auto-toggle" type="button" role="switch" aria-checked="false" onclick="sideAutoToggle()"
-                class="shrink-0 relative w-9 h-5 rounded-full border transition-colors disabled:opacity-50 bg-elevated border-line-soft hover:border-azure/50">
-          <span id="side-auto-knob" class="absolute top-1/2 -translate-y-1/2 w-3 h-3 rounded-full transition-all duration-200 left-[3px] bg-dim"></span>
-        </button>
+      <div id="side-active-feed" class="active-widget__body" role="region" aria-label="Лента ACTIVE">
+        <div class="active-empty"><strong>Нет недавних запросов</strong><small>Остатки появятся с трафиком</small></div>
       </div>
-
+      <button id="side-active-grip" type="button" class="active-widget__grip" aria-label="Изменить высоту виджета" aria-describedby="side-active-resize-help">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 8h8"/></svg>
+      </button>
+      <p id="side-active-resize-help" class="sr-only">Потяните нижний край или используйте стрелки вверх и вниз, чтобы изменить предел высоты. Короткая лента сжимается по содержимому. Home сбрасывает высоту.</p>
     </div>
 
     <!-- Nav -->
@@ -772,6 +1213,16 @@ function randomThemeId() {
         <span class="w-5 text-center text-[14px]">🪙</span>
         <span class="flex-1">KKtoken</span>
         <span class="text-[10px] font-mono text-faint" id="nav-count-kktoken">—</span>
+      </button>
+      <button class="nav-btn group w-full text-left px-3 py-2 rounded-md text-sm flex items-center gap-2.5 text-muted hover:text-ink hover:bg-elevated transition" data-tab="nous" title="New API поверх Amazon Kiro. Каталог — РОВНО четыре модели, все Opus: claude-sonnet-5 и gpt-5 отдают 403, поэтому тир-карта opus-only во всех трёх тирах">
+        <span class="w-5 text-center text-[14px]">🌌</span>
+        <span class="flex-1">Nous</span>
+        <span class="text-[10px] font-mono text-faint" id="nav-count-nous">—</span>
+      </button>
+      <button class="nav-btn group w-full text-left px-3 py-2 rounded-md text-sm flex items-center gap-2.5 text-muted hover:text-ink hover:bg-elevated transition" data-tab="inferway" title="New API поверх Amazon Kiro. Каталог — РОВНО четыре модели, все Opus: claude-sonnet-5 и gpt-5 отдают 403, поэтому тир-карта opus-only во всех трёх тирах">
+        <span class="w-5 text-center text-[14px]">🧭</span>
+        <span class="flex-1">Inferway</span>
+        <span class="text-[10px] font-mono text-faint" id="nav-count-inferway">—</span>
       </button>
       <button class="nav-btn group w-full text-left px-3 py-2 rounded-md text-sm flex items-center gap-2.5 text-muted hover:text-ink hover:bg-elevated transition" data-tab="malibu" title="New API поверх Amazon Kiro. Каталог — РОВНО четыре модели, все Opus: claude-sonnet-5 и gpt-5 отдают 403, поэтому тир-карта opus-only во всех трёх тирах">
         <span class="w-5 text-center text-[14px]">🏄</span>
@@ -1071,8 +1522,19 @@ function randomThemeId() {
       <div id="log-box" class="flex-1 w-full bg-bg overflow-y-auto p-2 space-y-1.5 font-mono text-[11px] leading-relaxed"></div>
     </div>
 
-    <!-- Sidebar footer: launchers -->
+    <!-- Sidebar footer: launchers + глобальная авторотация пулов (Вариант A) -->
     <div class="p-3 mx-2 mb-2 rounded-md bg-elevated/40 border border-line-soft space-y-1.5">
+      <div id="side-auto" class="w-full px-2.5 py-1.5 rounded-lg bg-bg border border-line-soft flex items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="text-azure shrink-0" aria-hidden="true">↻</span>
+          <span id="side-auto-label" class="text-muted font-medium truncate">Авторотация</span>
+          <span id="side-auto-count" class="font-mono text-[10px] text-dim shrink-0"></span>
+        </div>
+        <button id="side-auto-toggle" type="button" role="switch" aria-checked="false" aria-label="Авторотация пулов на всех шлюзах" onclick="sideAutoToggle()"
+                class="shrink-0 relative w-8 h-[18px] rounded-full border transition-colors disabled:opacity-50 bg-elevated border-line-soft hover:border-azure/50">
+          <span id="side-auto-knob" class="absolute top-1/2 -translate-y-1/2 w-3 h-3 rounded-full transition-all duration-200 left-[2px] bg-dim"></span>
+        </button>
+      </div>
       <button id="log-toggle-btn" onclick="toggleLogPanel()" class="w-full text-left px-2.5 py-2 rounded-lg bg-bg border border-line-soft hover:border-emerald/60 hover:text-emerald transition text-xs flex items-center gap-2" title="Логи">
         <span>📜</span> Логи
       </button>
@@ -6679,7 +7141,7 @@ window.finNavCount = async () => {
         <!-- Model map (настраиваемый, как в Custom) -->
         <div id="go-modelmap" class="rounded-xl bg-surface border border-line-soft p-4">
           <div class="flex items-center justify-between mb-3">
-            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — сохранить = применится при следующей активации</h2>
+            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — сохранить = применится при следующей активации · каталог opus-only</h2>
             <button onclick="loadGoModels(false)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
           </div>
           <div id="go-modelmap-sel" class="flex gap-2 items-end flex-wrap">
@@ -6840,7 +7302,7 @@ window.finNavCount = async () => {
         <!-- Model map (настраиваемый, как в Custom) -->
         <div id="jw-modelmap" class="rounded-xl bg-surface border border-line-soft p-4">
           <div class="flex items-center justify-between mb-3">
-            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — сохранить = применится при следующей активации</h2>
+            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — сохранить = применится при следующей активации · каталог opus-only</h2>
             <button onclick="loadJwModels(false)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
           </div>
           <div id="jw-modelmap-sel" class="flex gap-2 items-end flex-wrap">
@@ -6996,7 +7458,7 @@ window.finNavCount = async () => {
         <!-- Model map (настраиваемый, как в Custom) -->
         <div id="sk-modelmap" class="rounded-xl bg-surface border border-line-soft p-4">
           <div class="flex items-center justify-between mb-3">
-            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — сохранить = применится при следующей активации</h2>
+            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — сохранить = применится при следующей активации · каталог opus-only</h2>
             <button onclick="loadSkModels(false)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
           </div>
           <div id="sk-modelmap-sel" class="flex gap-2 items-end flex-wrap">
@@ -7151,7 +7613,7 @@ window.finNavCount = async () => {
         <!-- Model map (настраиваемый, как в Custom) -->
         <div id="ts-modelmap" class="rounded-xl bg-surface border border-line-soft p-4">
           <div class="flex items-center justify-between mb-3">
-            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — сохранить = применится при следующей активации</h2>
+            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — сохранить = применится при следующей активации · каталог opus-only</h2>
             <button onclick="loadTsModels(false)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
           </div>
           <div id="ts-modelmap-sel" class="flex gap-2 items-end flex-wrap">
@@ -7449,6 +7911,324 @@ window.finNavCount = async () => {
         </div>
       </div>
     </div>
+    <div data-tab-content="nous">
+      <div class="px-6 py-8 space-y-4">
+        <header class="flex items-end justify-between gap-4 flex-wrap">
+          <div>
+            <h1 class="text-2xl font-semibold tracking-tight flex items-center gap-2.5">
+              <span class="text-purple">🌌</span> <a href="https://nousai.site/sign-up?aff=hnhaapbe" data-ref-link="nous" target="_blank" rel="noopener" title="регистрация по реф-ссылке" class="text-ink underline underline-offset-4 hover:text-purple">Nous</a>
+            </h1>
+            <p class="text-sm text-muted mt-1">ключи <code class="font-mono text-purple text-xs">nousai.site</code> · клик по ключу = активный (через keepalive <code class="font-mono text-purple text-xs">:20198</code>) · GitHub-вход в консоль · каталог <b>23 модели</b> (<code class="font-mono text-xs">gpt-6.1-sol</code>, <code class="font-mono text-xs">gpt-6-astra</code>, …) · площадка отдаёт <b>только <code class="font-mono text-xs">/v1/responses</code></b> · гранта нет, панель платная</p>
+          </div>
+        </header>
+
+        <div id="ns-energy" class="rounded-xl bg-surface border border-line-soft p-4"></div>
+
+
+        <!-- Model map (настраиваемый, как в Custom). У nous все три тира смотрят в Opus:
+             opus → claude-opus-5, sonnet и haiku → claude-opus-4-8. Ставить сюда sonnet/gpt
+             нельзя — таких моделей на шлюзе нет, запрос вернётся пустым 403. -->
+        <details id="ns-modelmap" class="rounded-xl bg-surface border border-line-soft p-4">
+          <summary class="text-sm font-semibold tracking-tight cursor-pointer break-words">Дополнительно - маппинг тиров</summary>
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold tracking-tight">Маппинг тиров — необязательно; по умолчанию «как есть» (клиент присылает свою модель)</h2>
+            <button onclick="loadNsModels(false)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
+          </div>
+          <div id="ns-modelmap-sel" class="flex gap-2 items-end flex-wrap">
+            <span class="text-[10px] text-faint">загрузка…</span>
+          </div>
+        </details>
+
+        <!-- Keepalive конфиг мульти-запроса (runtime, без рестарта :20198).
+             🪤 Ретраи здесь не роскошь: у nous каждый ЧЕТВЁРТЫЙ POST /v1/messages
+             отдаёт пустой 403 от кромки Cloudflare (замер 31.08 — отказы на 4/8/12/16/20
+             из 20). Ставить «попыток на запрос» в 1 = каждый четвёртый запрос в лицо. -->
+        <div id="ns-keepalive" class="rounded-xl bg-surface border border-line-soft p-4">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold tracking-tight">⚡ Keepalive :20198 — мульти-запрос (второй запрос при тишине) · применяется БЕЗ рестарта</h2>
+            <button onclick="nsLoadKeepalive()" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
+          </div>
+          <div class="flex gap-2 items-end flex-wrap" id="ns-keepalive-sel">
+            <label class="flex flex-col gap-1 w-32">
+              <span class="text-[10px] text-faint leading-tight">мульти-запрос через (сек) · 0 = выкл</span>
+              <input id="ns-keepalive-hedge" type="number" min="0" step="1" placeholder="20" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-sky/60 font-mono">
+            </label>
+            <label class="flex flex-col gap-1 w-32">
+              <span class="text-[10px] text-faint leading-tight">дублей максимум · 0 = выкл</span>
+              <input id="ns-keepalive-maxhedges" type="number" min="0" max="5" step="1" placeholder="0" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-sky/60 font-mono">
+            </label>
+            <label class="flex flex-col gap-1 w-40">
+              <span class="text-[10px] text-faint leading-tight">попыток на запрос (ретраи + мульти-запрос)</span>
+              <input id="ns-keepalive-attempts" type="number" min="1" max="10" placeholder="3" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-sky/60 font-mono">
+            </label>
+            <label class="flex flex-col gap-1 w-32">
+              <span class="text-[10px] text-faint leading-tight">пре-коммит (сек) · 0 = выкл</span>
+              <input id="ns-keepalive-precommit" type="number" min="0" step="1" placeholder="10" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-sky/60 font-mono">
+            </label>
+            <div class="flex items-center gap-2">
+              <button onclick="nsApplyKeepalive()" class="text-xs px-4 py-2 bg-sky/10 border border-sky/50 text-sky rounded-lg hover:bg-sky/20 font-medium">Применить</button>
+              <button onclick="nsResetKeepalive()" title="Поставить обкатанные настройки, которые прокси поставляет из коробки" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">Рекомендованные</button>
+              <span id="ns-keepalive-status" class="text-xs text-faint font-mono">—</span>
+            </div>
+          </div>
+          <div class="mt-3 flex gap-3 items-start" id="ns-lat-box">
+            <div class="flex-1 min-w-0">
+              <div id="ns-lat-chart" class="w-full"></div>
+              <div id="ns-lat-legend" class="mt-1 text-[10px] text-faint font-mono">—</div>
+            </div>
+            <div class="flex flex-col gap-1 shrink-0" id="ns-lat-windows"></div>
+          </div>
+          <div id="ns-keepalive-stats" class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-mono text-faint border-t border-line-soft pt-2.5">
+            <span>запросов: <b id="ns-stat-requests" class="text-ink">—</b></span>
+            <span>ремапов: <b id="ns-stat-remaps" class="text-ink">—</b></span>
+            <span>keepalive: <b id="ns-stat-keepalives" class="text-ink">—</b></span>
+            <span>мульти-запросов: <b id="ns-stat-hedges" class="text-ink">—</b></span>
+            <span>ретраев: <b id="ns-stat-retries" class="text-ink">—</b></span>
+            <span>ошибок: <b id="ns-stat-errors" class="text-ink">—</b></span>
+            <span>ответ: <b id="ns-stat-last" class="text-ink">—</b></span>
+          </div>
+        </div>
+
+        <!-- Models list -->
+        <div id="ns-models" class="rounded-xl bg-surface border border-line-soft p-4">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
+            <div class="flex items-center gap-2"><code id="ns-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model nous[1m]</code><button onclick='copyToClipboard("/model nous[1m]", "команда /model nous[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadNsModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
+          </div>
+          <div data-auto-add-slot></div>
+          <div id="ns-models-list" class="flex flex-wrap gap-1.5">
+            <span class="text-[10px] text-faint">загрузка…</span>
+          </div>
+        </div>
+
+        <!-- Тулбар вплотную над таблицей — см. пояснение на вкладке AgentRouter. -->
+        <div class="flex gap-2 items-center flex-wrap">
+          <button onclick="loadNsSessions(false)" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">↻ Обновить</button>
+          <button onclick="loadNsSessions(true)" class="text-xs px-3 py-2 bg-sky/10 border border-sky/50 text-sky rounded-lg hover:bg-sky/20 font-medium">📡 Пинг статусов</button>
+          <button onclick="nsCheckAllBalances()" class="text-xs px-3 py-2 bg-amber/10 border border-amber/50 text-amber rounded-lg hover:bg-amber/20 font-medium">💳 Балансы всех</button>
+          <button onclick="nsMapProfiles()" title="Связать записи с браузерными профилями — без этого точный баланс недоступен. Сверяет по ключу аккаунта." class="text-xs px-3 py-2 bg-sky/10 border border-sky/50 text-sky rounded-lg hover:bg-sky/20 font-medium">🔗 Профили</button>
+          <button onclick="nsShowAdd()" class="text-xs px-3 py-2 bg-purple/10 border border-purple/50 text-purple rounded-lg hover:bg-purple/20 font-medium">➕ Добавить</button>
+          <button onclick="nsShowImport()" class="text-xs px-3 py-2 bg-violet/10 border border-violet/50 text-violet rounded-lg hover:bg-violet/20 font-medium" title="Вставить share-код от друга">📥 Вставить аккаунт</button>
+          <!-- Фильтр и порядок — см. пояснение на вкладке AgentRouter. Пункта «🎁 подарок»
+               здесь нет: колонка чек-ина есть только у AgentRouter. -->
+          <input id="ns-filter" oninput="newapiFilterChange('ns')" placeholder="фильтр…" title="Матч по email, подписи и API-ключу" class="text-xs bg-surface border border-line-soft rounded-lg px-3 py-2 w-32 focus:outline-none focus:border-purple/60">
+          <select id="ns-sort" onchange="newapiSortChange('ns')" title="Порядок строк в таблице · запоминается между перезагрузками · аккаунты без API-ключа всегда сверху, в любом режиме" class="text-xs bg-surface border border-line-soft rounded-lg px-3 py-2 focus:outline-none focus:border-purple/60">
+            <option value="date-desc">📅 дата ↓ (новые)</option>
+            <option value="date-asc">📅 дата ↑ (старые)</option>
+            <option value="bal-desc">💰 баланс ↓ (где деньги)</option>
+            <option value="bal-asc">💰 баланс ↑ (кто на нуле)</option>
+            <option value="status">⚡ статус</option>
+            <option value="email">📧 email A→Z</option>
+          </select>
+        </div>
+
+        <!-- Add form (скрыта по умолчанию) -->
+        <div id="ns-add-form" class="hidden rounded-xl bg-surface border border-purple/40 p-4">
+          <div class="flex gap-2 items-end flex-wrap">
+            <label class="flex flex-col gap-1">
+              <span class="text-[10px] text-faint">email (логин)</span>
+              <input id="ns-add-email" oninput="newapiAddGhHint('ns')" placeholder="user@mail.com" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-56 focus:outline-none focus:border-purple/60">
+            </label>
+            <label class="flex flex-col gap-1 flex-1 max-w-[420px]">
+              <span class="text-[10px] text-faint">api_key — можно пустым</span>
+              <input id="ns-add-key" placeholder="пусто = зарегаюсь по рефке и получу ключ" class="text-xs font-mono bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-purple/60">
+            </label>
+            <button onclick="nsAdd()" class="text-xs px-4 py-2 bg-purple/10 border border-purple/50 text-purple rounded-lg hover:bg-purple/20 font-medium">Сохранить</button>
+            <button onclick="newapiAddPickGithub('ns')" title="клик по нику сразу заводит запись: с готовой сессией заселит профиль, без неё создаст и откроет регистрацию по рефке, а логин, пароль и живой 2FA покажет окном у строки" class="text-xs px-3 py-2 bg-purple/10 border border-purple/50 text-purple rounded-lg hover:bg-purple/20 font-medium">🐙 из менеджера</button>
+            <button onclick="nsShowAdd(false)" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">Отмена</button>
+          </div>
+          <div id="ns-add-gh-hint" class="text-[11px] text-dim mt-2 min-h-[16px]"></div>
+        </div>
+
+        <!-- Import form (скрыта по умолчанию) -->
+        <div id="ns-import-form" class="hidden rounded-xl bg-surface border border-violet/40 p-4">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-sm font-semibold">📥 Вставить аккаунт от друга</h3>
+            <button onclick="nsShowImport(false)" class="text-faint hover:text-crimson text-lg leading-none">&times;</button>
+          </div>
+          <p class="text-xs text-muted mb-2">Вставь сюда share-код (base64-строка, что дал друг кнопкой 🔗 «Поделиться») — аккаунт появится с email, API-ключом и его сессией (GitHub/nous уже залогинены).</p>
+          <textarea id="ns-import-text" rows="3" placeholder="вставь base64-код здесь…" class="text-xs font-mono bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-violet/60"></textarea>
+          <div id="ns-import-preview" class="text-xs text-faint mt-1.5"></div>
+          <div class="flex gap-2 mt-3">
+            <button onclick="nsImport()" class="text-xs px-4 py-2 bg-violet/10 border border-violet/50 text-violet rounded-lg hover:bg-violet/20 font-medium">Импортировать</button>
+            <button onclick="nsShowImport(false)" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">Отмена</button>
+          </div>
+        </div>
+
+        <div id="ns-list" class="rounded-xl bg-surface border border-line-soft overflow-x-auto">
+          <div class="p-12 text-center text-faint text-xs">загрузка…</div>
+        </div>
+
+        <div class="text-xs text-faint">
+          <span>base → <code class="text-ink">http://localhost:20198</code> keepalive → <code class="text-ink">nousai.site</code> (корень, БЕЗ <code class="text-ink">/v1</code>)</span>
+          <span class="mx-2 opacity-40">·</span>
+          <span>ключи <code class="text-ink">sk-…</code> — бери в консоли после GitHub-входа</span>
+          <span class="mx-2 opacity-40">·</span>
+          <span>🪤 <code class="text-ink">tool_choice</code> шлюз молча выбрасывает, <code class="text-ink">max_tokens</code> игнорирует</span>
+          <span class="mx-2 opacity-40">·</span>
+          <a href="https://nousai.site/sign-up?aff=hnhaapbe" data-ref-link="nous" target="_blank" class="text-purple hover:underline">регистрация по рефке</a>
+        </div>
+      </div>
+    </div>
+    <div data-tab-content="inferway">
+      <div class="px-6 py-8 space-y-4">
+        <header class="flex items-end justify-between gap-4 flex-wrap">
+          <div>
+            <h1 class="text-2xl font-semibold tracking-tight flex items-center gap-2.5">
+              <span class="text-azure">🧭</span> <a href="https://api.inferway.ai/sign-up?aff=0GZ13N00" data-ref-link="inferway" target="_blank" rel="noopener" title="регистрация по реф-ссылке" class="text-ink underline underline-offset-4 hover:text-azure">Inferway</a>
+            </h1>
+            <p class="text-sm text-muted mt-1">ключи <code class="font-mono text-azure text-xs">api.inferway.ai</code> · клик по ключу = активный (через keepalive <code class="font-mono text-azure text-xs">:20197</code>) · GitHub-вход в консоль · каталог <b>23 модели</b> (<code class="font-mono text-xs">gpt-6.1-sol</code>, <code class="font-mono text-xs">gpt-6-astra</code>, …) · площадка отдаёт <b>только <code class="font-mono text-xs">/v1/responses</code></b> · гранта нет, панель платная</p>
+          </div>
+        </header>
+
+        <div id="iw-energy" class="rounded-xl bg-surface border border-line-soft p-4"></div>
+
+
+        <!-- Model map (настраиваемый, как в Custom). У inferway все три тира смотрят в Opus:
+             opus → claude-opus-5, sonnet и haiku → claude-opus-4-8. Ставить сюда sonnet/gpt
+             нельзя — таких моделей на шлюзе нет, запрос вернётся пустым 403. -->
+        <details id="iw-modelmap" class="rounded-xl bg-surface border border-line-soft p-4">
+          <summary class="text-sm font-semibold tracking-tight cursor-pointer break-words">Дополнительно - маппинг тиров</summary>
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold tracking-tight">Маппинг тиров — необязательно; по умолчанию «как есть» (клиент присылает свою модель)</h2>
+            <button onclick="loadIwModels(false)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
+          </div>
+          <div id="iw-modelmap-sel" class="flex gap-2 items-end flex-wrap">
+            <span class="text-[10px] text-faint">загрузка…</span>
+          </div>
+        </details>
+
+        <!-- Keepalive конфиг мульти-запроса (runtime, без рестарта :20197).
+             🪤 Ретраи здесь не роскошь: у inferway каждый ЧЕТВЁРТЫЙ POST /v1/messages
+             отдаёт пустой 403 от кромки Cloudflare (замер 31.08 — отказы на 4/8/12/16/20
+             из 20). Ставить «попыток на запрос» в 1 = каждый четвёртый запрос в лицо. -->
+        <div id="iw-keepalive" class="rounded-xl bg-surface border border-line-soft p-4">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold tracking-tight">⚡ Keepalive :20197 — мульти-запрос (второй запрос при тишине) · применяется БЕЗ рестарта</h2>
+            <button onclick="iwLoadKeepalive()" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
+          </div>
+          <div class="flex gap-2 items-end flex-wrap" id="iw-keepalive-sel">
+            <label class="flex flex-col gap-1 w-32">
+              <span class="text-[10px] text-faint leading-tight">мульти-запрос через (сек) · 0 = выкл</span>
+              <input id="iw-keepalive-hedge" type="number" min="0" step="1" placeholder="20" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-sky/60 font-mono">
+            </label>
+            <label class="flex flex-col gap-1 w-32">
+              <span class="text-[10px] text-faint leading-tight">дублей максимум · 0 = выкл</span>
+              <input id="iw-keepalive-maxhedges" type="number" min="0" max="5" step="1" placeholder="0" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-sky/60 font-mono">
+            </label>
+            <label class="flex flex-col gap-1 w-40">
+              <span class="text-[10px] text-faint leading-tight">попыток на запрос (ретраи + мульти-запрос)</span>
+              <input id="iw-keepalive-attempts" type="number" min="1" max="10" placeholder="3" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-sky/60 font-mono">
+            </label>
+            <label class="flex flex-col gap-1 w-32">
+              <span class="text-[10px] text-faint leading-tight">пре-коммит (сек) · 0 = выкл</span>
+              <input id="iw-keepalive-precommit" type="number" min="0" step="1" placeholder="10" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-sky/60 font-mono">
+            </label>
+            <div class="flex items-center gap-2">
+              <button onclick="iwApplyKeepalive()" class="text-xs px-4 py-2 bg-sky/10 border border-sky/50 text-sky rounded-lg hover:bg-sky/20 font-medium">Применить</button>
+              <button onclick="iwResetKeepalive()" title="Поставить обкатанные настройки, которые прокси поставляет из коробки" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">Рекомендованные</button>
+              <span id="iw-keepalive-status" class="text-xs text-faint font-mono">—</span>
+            </div>
+          </div>
+          <div class="mt-3 flex gap-3 items-start" id="iw-lat-box">
+            <div class="flex-1 min-w-0">
+              <div id="iw-lat-chart" class="w-full"></div>
+              <div id="iw-lat-legend" class="mt-1 text-[10px] text-faint font-mono">—</div>
+            </div>
+            <div class="flex flex-col gap-1 shrink-0" id="iw-lat-windows"></div>
+          </div>
+          <div id="iw-keepalive-stats" class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-mono text-faint border-t border-line-soft pt-2.5">
+            <span>запросов: <b id="iw-stat-requests" class="text-ink">—</b></span>
+            <span>ремапов: <b id="iw-stat-remaps" class="text-ink">—</b></span>
+            <span>keepalive: <b id="iw-stat-keepalives" class="text-ink">—</b></span>
+            <span>мульти-запросов: <b id="iw-stat-hedges" class="text-ink">—</b></span>
+            <span>ретраев: <b id="iw-stat-retries" class="text-ink">—</b></span>
+            <span>ошибок: <b id="iw-stat-errors" class="text-ink">—</b></span>
+            <span>ответ: <b id="iw-stat-last" class="text-ink">—</b></span>
+          </div>
+        </div>
+
+        <!-- Models list -->
+        <div id="iw-models" class="rounded-xl bg-surface border border-line-soft p-4">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
+            <div class="flex items-center gap-2"><code id="iw-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model inferway[1m]</code><button onclick='copyToClipboard("/model inferway[1m]", "команда /model inferway[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadIwModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
+          </div>
+          <div data-auto-add-slot></div>
+          <div id="iw-models-list" class="flex flex-wrap gap-1.5">
+            <span class="text-[10px] text-faint">загрузка…</span>
+          </div>
+        </div>
+
+        <!-- Тулбар вплотную над таблицей — см. пояснение на вкладке AgentRouter. -->
+        <div class="flex gap-2 items-center flex-wrap">
+          <button onclick="loadIwSessions(false)" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">↻ Обновить</button>
+          <button onclick="loadIwSessions(true)" class="text-xs px-3 py-2 bg-sky/10 border border-sky/50 text-sky rounded-lg hover:bg-sky/20 font-medium">📡 Пинг статусов</button>
+          <button onclick="iwCheckAllBalances()" class="text-xs px-3 py-2 bg-amber/10 border border-amber/50 text-amber rounded-lg hover:bg-amber/20 font-medium">💳 Балансы всех</button>
+          <button onclick="iwMapProfiles()" title="Связать записи с браузерными профилями — без этого точный баланс недоступен. Сверяет по ключу аккаунта." class="text-xs px-3 py-2 bg-sky/10 border border-sky/50 text-sky rounded-lg hover:bg-sky/20 font-medium">🔗 Профили</button>
+          <button onclick="iwShowAdd()" class="text-xs px-3 py-2 bg-azure/10 border border-azure/50 text-azure rounded-lg hover:bg-azure/20 font-medium">➕ Добавить</button>
+          <button onclick="iwShowImport()" class="text-xs px-3 py-2 bg-violet/10 border border-violet/50 text-violet rounded-lg hover:bg-violet/20 font-medium" title="Вставить share-код от друга">📥 Вставить аккаунт</button>
+          <!-- Фильтр и порядок — см. пояснение на вкладке AgentRouter. Пункта «🎁 подарок»
+               здесь нет: колонка чек-ина есть только у AgentRouter. -->
+          <input id="iw-filter" oninput="newapiFilterChange('iw')" placeholder="фильтр…" title="Матч по email, подписи и API-ключу" class="text-xs bg-surface border border-line-soft rounded-lg px-3 py-2 w-32 focus:outline-none focus:border-azure/60">
+          <select id="iw-sort" onchange="newapiSortChange('iw')" title="Порядок строк в таблице · запоминается между перезагрузками · аккаунты без API-ключа всегда сверху, в любом режиме" class="text-xs bg-surface border border-line-soft rounded-lg px-3 py-2 focus:outline-none focus:border-azure/60">
+            <option value="date-desc">📅 дата ↓ (новые)</option>
+            <option value="date-asc">📅 дата ↑ (старые)</option>
+            <option value="bal-desc">💰 баланс ↓ (где деньги)</option>
+            <option value="bal-asc">💰 баланс ↑ (кто на нуле)</option>
+            <option value="status">⚡ статус</option>
+            <option value="email">📧 email A→Z</option>
+          </select>
+        </div>
+
+        <!-- Add form (скрыта по умолчанию) -->
+        <div id="iw-add-form" class="hidden rounded-xl bg-surface border border-azure/40 p-4">
+          <div class="flex gap-2 items-end flex-wrap">
+            <label class="flex flex-col gap-1">
+              <span class="text-[10px] text-faint">email (логин)</span>
+              <input id="iw-add-email" oninput="newapiAddGhHint('iw')" placeholder="user@mail.com" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-56 focus:outline-none focus:border-azure/60">
+            </label>
+            <label class="flex flex-col gap-1 flex-1 max-w-[420px]">
+              <span class="text-[10px] text-faint">api_key — можно пустым</span>
+              <input id="iw-add-key" placeholder="пусто = зарегаюсь по рефке и получу ключ" class="text-xs font-mono bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-azure/60">
+            </label>
+            <button onclick="iwAdd()" class="text-xs px-4 py-2 bg-azure/10 border border-azure/50 text-azure rounded-lg hover:bg-azure/20 font-medium">Сохранить</button>
+            <button onclick="newapiAddPickGithub('iw')" title="клик по нику сразу заводит запись: с готовой сессией заселит профиль, без неё создаст и откроет регистрацию по рефке, а логин, пароль и живой 2FA покажет окном у строки" class="text-xs px-3 py-2 bg-azure/10 border border-azure/50 text-azure rounded-lg hover:bg-azure/20 font-medium">🐙 из менеджера</button>
+            <button onclick="iwShowAdd(false)" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">Отмена</button>
+          </div>
+          <div id="iw-add-gh-hint" class="text-[11px] text-dim mt-2 min-h-[16px]"></div>
+        </div>
+
+        <!-- Import form (скрыта по умолчанию) -->
+        <div id="iw-import-form" class="hidden rounded-xl bg-surface border border-violet/40 p-4">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-sm font-semibold">📥 Вставить аккаунт от друга</h3>
+            <button onclick="iwShowImport(false)" class="text-faint hover:text-crimson text-lg leading-none">&times;</button>
+          </div>
+          <p class="text-xs text-muted mb-2">Вставь сюда share-код (base64-строка, что дал друг кнопкой 🔗 «Поделиться») — аккаунт появится с email, API-ключом и его сессией (GitHub/inferway уже залогинены).</p>
+          <textarea id="iw-import-text" rows="3" placeholder="вставь base64-код здесь…" class="text-xs font-mono bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-violet/60"></textarea>
+          <div id="iw-import-preview" class="text-xs text-faint mt-1.5"></div>
+          <div class="flex gap-2 mt-3">
+            <button onclick="iwImport()" class="text-xs px-4 py-2 bg-violet/10 border border-violet/50 text-violet rounded-lg hover:bg-violet/20 font-medium">Импортировать</button>
+            <button onclick="iwShowImport(false)" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">Отмена</button>
+          </div>
+        </div>
+
+        <div id="iw-list" class="rounded-xl bg-surface border border-line-soft overflow-x-auto">
+          <div class="p-12 text-center text-faint text-xs">загрузка…</div>
+        </div>
+
+        <div class="text-xs text-faint">
+          <span>base → <code class="text-ink">http://localhost:20197</code> keepalive → <code class="text-ink">api.inferway.ai</code> (корень, БЕЗ <code class="text-ink">/v1</code>)</span>
+          <span class="mx-2 opacity-40">·</span>
+          <span>ключи <code class="text-ink">sk-…</code> — бери в консоли после GitHub-входа</span>
+          <span class="mx-2 opacity-40">·</span>
+          <span>🪤 <code class="text-ink">tool_choice</code> шлюз молча выбрасывает, <code class="text-ink">max_tokens</code> игнорирует</span>
+          <span class="mx-2 opacity-40">·</span>
+          <a href="https://api.inferway.ai/sign-up?aff=0GZ13N00" data-ref-link="inferway" target="_blank" class="text-azure hover:underline">регистрация по рефке</a>
+        </div>
+      </div>
+    </div>
     <div data-tab-content="malibu">
       <div class="px-6 py-8 space-y-4">
         <header class="flex items-end justify-between gap-4 flex-wrap">
@@ -7629,7 +8409,7 @@ window.finNavCount = async () => {
              restriction)» — в тир-карту его не ставить. -->
         <div id="tq-modelmap" class="rounded-xl bg-surface border border-line-soft p-4">
           <div class="flex items-center justify-between mb-3">
-            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — сохранить = применится при следующей активации · каталог claude-*</h2>
+            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — сохранить = применится при следующей активации · каталог opus-only</h2>
             <button onclick="loadTqModels(false)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
           </div>
           <div id="tq-modelmap-sel" class="flex gap-2 items-end flex-wrap">
@@ -8325,7 +9105,7 @@ window.finNavCount = async () => {
              модель, которая списывает баланс. -->
         <div id="ax-modelmap" class="rounded-xl bg-surface border border-line-soft p-4">
           <div class="flex items-center justify-between mb-3">
-            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — только 🆓 бесплатные модели · сохранить = применится при следующей активации</h2>
+            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — сохранить = применится при следующей активации · каталог opus-only</h2>
             <button onclick="loadAxModels(false)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
           </div>
           <div id="ax-modelmap-sel" class="flex gap-2 items-end flex-wrap">
@@ -8466,7 +9246,7 @@ window.finNavCount = async () => {
              отказ и тут - нужен конвертер Anthropic→OpenAI (как у a6api :20192). -->
         <div id="kv-modelmap" class="rounded-xl bg-surface border border-line-soft p-4">
           <div class="flex items-center justify-between mb-3">
-            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — сохранить = применится при следующей активации · каталог 13 моделей</h2>
+            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — сохранить = применится при следующей активации · каталог opus-only</h2>
             <button onclick="loadKvModels(false)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
           </div>
           <div id="kv-modelmap-sel" class="flex gap-2 items-end flex-wrap">
@@ -8624,7 +9404,7 @@ window.finNavCount = async () => {
              Суффикс [1m] в запросе срезает keepalive; сырой API id с [1m] отвергает. -->
         <div id="tr-modelmap" class="rounded-xl bg-surface border border-line-soft p-4">
           <div class="flex items-center justify-between mb-3">
-            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — по умолчанию все три → deepseek-v4-pro</h2>
+            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — сохранить = применится при следующей активации · каталог opus-only</h2>
             <button onclick="loadTrModels(false)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
           </div>
           <div id="tr-modelmap-sel" class="flex gap-2 items-end flex-wrap">
@@ -9600,7 +10380,7 @@ window.finNavCount = async () => {
              🪤 Отказ тут будет не «пустым 403» как в эталоне, а таймаутом или ошибкой канала. -->
         <div id="ab-modelmap" class="rounded-xl bg-surface border border-line-soft p-4">
           <div class="flex items-center justify-between mb-3">
-            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — сохранить = применится при следующей активации</h2>
+            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — сохранить = применится при следующей активации · каталог opus-only</h2>
             <button onclick="loadAbModels(false)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
           </div>
           <div id="ab-modelmap-sel" class="flex gap-2 items-end flex-wrap">
@@ -10257,7 +11037,7 @@ window.finNavCount = async () => {
              (там живой /v1/models): в замере 13.09 id записаны словами, а не строками. -->
         <div id="nv-modelmap" class="rounded-xl bg-surface border border-line-soft p-4">
           <div class="flex items-center justify-between mb-3">
-            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — сохранить = применится при следующей активации · каталог 7 моделей</h2>
+            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — сохранить = применится при следующей активации · каталог opus-only</h2>
             <button onclick="loadNvModels(false)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
           </div>
           <div id="nv-modelmap-sel" class="flex gap-2 items-end flex-wrap">
@@ -10468,7 +11248,7 @@ window.finNavCount = async () => {
              понадобится, — `deepseek/deepseek-v4-flash` ($0.028/$0.084, 1M). -->
         <div id="od-modelmap" class="rounded-xl bg-surface border border-line-soft p-4">
           <div class="flex items-center justify-between mb-3">
-            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — сохранить = применится при следующей активации · Opus в каталоге нет</h2>
+            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — сохранить = применится при следующей активации · каталог opus-only</h2>
             <button onclick="loadOdModels(false)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
           </div>
           <div id="od-modelmap-sel" class="flex gap-2 items-end flex-wrap">
@@ -11111,7 +11891,7 @@ window.finNavCount = async () => {
              системный промпт, подменённая модель или стрим без message_stop. -->
         <div id="hn-modelmap" class="rounded-xl bg-surface border border-line-soft p-4">
           <div class="flex items-center justify-between mb-3">
-            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — сохранить = применится при следующей активации · выбирать только из непомеченных</h2>
+            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — сохранить = применится при следующей активации · каталог opus-only</h2>
             <button onclick="loadHnModels(false)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
           </div>
           <div id="hn-modelmap-sel" class="flex gap-2 items-end flex-wrap">
@@ -11273,7 +12053,7 @@ window.finNavCount = async () => {
 
         <div id="ak-modelmap" class="rounded-xl bg-surface border border-line-soft p-4">
           <div class="flex items-center justify-between mb-3">
-            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров · применяется при следующей активации</h2>
+            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — сохранить = применится при следующей активации · каталог opus-only</h2>
             <button onclick="loadAkModelMap()" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
           </div>
           <div id="ak-modelmap-sel" class="flex gap-2 items-end flex-wrap"><span class="text-[10px] text-faint">загрузка…</span></div>
@@ -11426,7 +12206,7 @@ window.finNavCount = async () => {
 
         <div id="rm-modelmap" class="rounded-xl bg-surface border border-line-soft p-4">
           <div class="flex items-center justify-between mb-3">
-            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров · применяется при следующей активации</h2>
+            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — сохранить = применится при следующей активации · каталог opus-only</h2>
             <button onclick="loadRmModelMap()" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
           </div>
           <div id="rm-modelmap-sel" class="flex gap-2 items-end flex-wrap"><span class="text-[10px] text-faint">загрузка…</span></div>
@@ -11585,7 +12365,7 @@ window.finNavCount = async () => {
         <!-- Model map (настраиваемый маппинг claude-тиров, как в AgentRouter) -->
         <div id="tb-modelmap" class="rounded-xl bg-surface border border-line-soft p-4">
           <div class="flex items-center justify-between mb-3">
-            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — читается прокси :20155 по mtime, применяется БЕЗ рестарта</h2>
+            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — сохранить = применится при следующей активации · каталог opus-only</h2>
             <button onclick="loadTbModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
           </div>
           <div id="tb-modelmap-sel" class="flex gap-2 items-end flex-wrap">
@@ -11745,7 +12525,7 @@ window.finNavCount = async () => {
         <!-- Model map (настраиваемый маппинг claude-тиров, как в AgentRouter) -->
         <div id="xp-modelmap" class="rounded-xl bg-surface border border-line-soft p-4">
           <div class="flex items-center justify-between mb-3">
-            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — читается прокси :20157 по mtime, применяется БЕЗ рестарта</h2>
+            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — сохранить = применится при следующей активации · каталог opus-only</h2>
             <button onclick="loadXpModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
           </div>
           <!-- Дефолт вкладки — «как есть» по всем тирам. Вкладка сделана клоном Tabi, и
@@ -12657,7 +13437,7 @@ const state = {
   tokenrouterUsage: {},
   activeFm: { name: null, key: null },
   toastLog: [],
-  loaded:  { devin: false, freemodel: false, notion: false, tokenrouter: false, aerolink: false, cun: false, evomap: false, ourtoken: false, 'omniroute-pool': false, plugins: false, conduit: false, anymodel: false, svrtr: false, agentrouter: false, gorouter: false, justwoker: false, seekai: false, truesota: false, kktoken: false, malibu: false, talos: false, uncensoredlabs: false, xingchi: false, freegg: false, apinex: false, kvotum: false, threerouter: false, premier: false, vani: false, dacall: false, cleanapis: false, artbloom: false, fxqidian: false, lsapi: false, budsin: false, odyssey: false, bai: false, nova: false, getunikey: false, aipm: false, hcnsec: false, aikeysapi: false, rumeng: false, tabi: false, xpeach: false, custom: false, helpcoder: false, github: false, outlook: false },
+  loaded:  { devin: false, freemodel: false, notion: false, tokenrouter: false, aerolink: false, cun: false, evomap: false, ourtoken: false, 'omniroute-pool': false, plugins: false, conduit: false, anymodel: false, svrtr: false, agentrouter: false, gorouter: false, justwoker: false, seekai: false, truesota: false, kktoken: false, nous: false, inferway: false, malibu: false, talos: false, uncensoredlabs: false, xingchi: false, freegg: false, apinex: false, kvotum: false, threerouter: false, premier: false, vani: false, dacall: false, cleanapis: false, artbloom: false, fxqidian: false, lsapi: false, budsin: false, odyssey: false, bai: false, nova: false, getunikey: false, aipm: false, hcnsec: false, aikeysapi: false, rumeng: false, tabi: false, xpeach: false, custom: false, helpcoder: false, github: false, outlook: false },
   tg: [],
   aerolink: [],
   cun: [],
@@ -12690,7 +13470,7 @@ const state = {
   skModels: [],
   skActiveModel: '',
   skModelMap: {},
-  kktoken: [], malibu: [], talos: [], uncensoredlabs: [], xingchi: [], freegg: [], apinex: [], kvotum: [], threerouter: [], premier: [], vani: [], dacall: [], cleanapis: [], artbloom: [], fxqidian: [], lsapi: [], budsin: [], nova: [], odyssey: [], bai: [],
+  kktoken: [], nous: [], inferway: [], malibu: [], talos: [], uncensoredlabs: [], xingchi: [], freegg: [], apinex: [], kvotum: [], threerouter: [], premier: [], vani: [], dacall: [], cleanapis: [], artbloom: [], fxqidian: [], lsapi: [], budsin: [], nova: [], odyssey: [], bai: [],
   getunikey: [],
   aipm: [],
   kkModels: [],
@@ -12914,6 +13694,8 @@ function showTab(name) {
   if (name === 'seekai') { if (!state.loaded.seekai) { state.loaded.seekai = true; loadSkSessions(false); } skLoadKeepalive(); }
   if (name === 'truesota') { if (!state.loaded.truesota) { state.loaded.truesota = true; loadTsSessions(false); } tsLoadKeepalive(); }
   if (name === 'kktoken') { if (!state.loaded.kktoken) { state.loaded.kktoken = true; loadKkSessions(false); } kkLoadKeepalive(); }
+  if (name === 'nous') { if (!state.loaded.nous) { state.loaded.nous = true; loadNsSessions(false); } nsLoadKeepalive(); }
+  if (name === 'inferway') { if (!state.loaded.inferway) { state.loaded.inferway = true; loadIwSessions(false); } iwLoadKeepalive(); }
   if (name === 'malibu') { if (!state.loaded.malibu) { state.loaded.malibu = true; loadMbSessions(false); } mbLoadKeepalive(); }
   if (name === 'talos') { if (!state.loaded.talos) { state.loaded.talos = true; loadTqSessions(false); } loadTqModels(); tqLoadKeepalive(); }
   if (name === 'uncensoredlabs') { if (!state.loaded.uncensoredlabs) { state.loaded.uncensoredlabs = true; loadUcSessions(false); } ucLoadKeepalive(); }
@@ -13018,9 +13800,9 @@ function jumpTo(id) {
 }
 
 // ═══════════════════ SWITCHER STATUS ═════════════════════════════════
-const LABELS = { a6api: 'a6api', gazai: 'GAZAI', apihelper: 'FreeModel', omniroute: 'OmniRoute', notion: 'Notion (cheap)', freemodel_rotator: 'FreeModel', fm_openai: 'FreeModel GPT', vyce_openai: 'VyceAI', aerolink: 'Aerolink', cun: 'Cun', evomap: 'Evomap', ourtoken: 'Ourtoken', conduit: 'Conduit', svrtr: 'Svrtr', helpcoder: 'HelpCoder', agentrouter: 'AgentRouter', tabi: 'Tabi Token', gorouter: 'GoRouter', justwoker: 'JustWoker', seekai: 'SeekAi', truesota: 'TrueSOTA', kktoken: 'KKtoken', malibu: 'Malibu', talos: 'TalosAPI', uncensoredlabs: 'UncensoredLabs', xingchi: 'Xingchi', freegg: 'FreeGG', apinex: 'APINEX', kvotum: 'KVOTUM', threerouter: 'ThreeRouter', premier: 'Premier', vani: 'Vani', dacall: 'dacall.AI', cleanapis: 'Clean APIs', artbloom: 'Artbloom', fxqidian: 'Fxqidian', lsapi: 'Lingshu', budsin: 'BudsAI', nova: 'Nova', odyssey: 'Odyssey', bai: 'B.AI', getunikey: 'UniKey',
+const LABELS = { a6api: 'a6api', gazai: 'GAZAI', apihelper: 'FreeModel', omniroute: 'OmniRoute', notion: 'Notion (cheap)', freemodel_rotator: 'FreeModel', fm_openai: 'FreeModel GPT', vyce_openai: 'VyceAI', aerolink: 'Aerolink', cun: 'Cun', evomap: 'Evomap', ourtoken: 'Ourtoken', conduit: 'Conduit', svrtr: 'Svrtr', helpcoder: 'HelpCoder', agentrouter: 'AgentRouter', tabi: 'Tabi Token', gorouter: 'GoRouter', justwoker: 'JustWoker', seekai: 'SeekAi', truesota: 'TrueSOTA', kktoken: 'KKtoken', nous: 'Nous', inferway: 'Inferway', malibu: 'Malibu', talos: 'TalosAPI', uncensoredlabs: 'UncensoredLabs', xingchi: 'Xingchi', freegg: 'FreeGG', apinex: 'APINEX', kvotum: 'KVOTUM', threerouter: 'ThreeRouter', premier: 'Premier', vani: 'Vani', dacall: 'dacall.AI', cleanapis: 'Clean APIs', artbloom: 'Artbloom', fxqidian: 'Fxqidian', lsapi: 'Lingshu', budsin: 'BudsAI', nova: 'Nova', odyssey: 'Odyssey', bai: 'B.AI', getunikey: 'UniKey',
       aipm: 'AIPM', hcnsec: 'HCNsec', aikeysapi: 'AIKeysAPI', rumeng: '如梦AI', xpeach: 'XPeach', custom: 'Custom', official: 'Официальный Claude', unknown: 'unknown' };
-const COLORS = { a6api: 'text-azure bg-azure', gazai: 'text-amber bg-amber', apihelper: 'text-emerald bg-emerald', omniroute: 'text-azure bg-azure', notion: 'text-azure bg-azure', freemodel_rotator: 'text-emerald bg-emerald', fm_openai: 'text-amber bg-amber', vyce_openai: 'text-emerald bg-emerald', aerolink: 'text-azure bg-azure', cun: 'text-violet bg-violet', evomap: 'text-amber bg-amber', ourtoken: 'text-cyan bg-cyan', conduit: 'text-violet bg-violet', svrtr: 'text-azure bg-azure', helpcoder: 'text-azure bg-azure', agentrouter: 'text-sky bg-sky', tabi: 'text-violet bg-violet', gorouter: 'text-teal bg-teal', justwoker: 'text-amber bg-amber', seekai: 'text-cyan bg-cyan', truesota: 'text-azure bg-azure', kktoken: 'text-emerald bg-emerald', malibu: 'text-teal bg-teal', talos: 'text-fuchsia bg-fuchsia', uncensoredlabs: 'text-crimson bg-crimson', xingchi: 'text-purple bg-purple', freegg: 'text-red bg-red', apinex: 'text-orange bg-orange', kvotum: 'text-violet bg-violet', threerouter: 'text-sky bg-sky', premier: 'text-amber bg-amber', vani: 'text-indigo bg-indigo', dacall: 'text-orange bg-orange', cleanapis: 'text-blue bg-blue', artbloom: 'text-pink bg-pink', fxqidian: 'text-rose bg-rose', lsapi: 'text-violet bg-violet', budsin: 'text-teal bg-teal', nova: 'text-cyan bg-cyan', odyssey: 'text-lime bg-lime', bai: 'text-amber bg-amber', getunikey: 'text-sky bg-sky',
+const COLORS = { a6api: 'text-azure bg-azure', gazai: 'text-amber bg-amber', apihelper: 'text-emerald bg-emerald', omniroute: 'text-azure bg-azure', notion: 'text-azure bg-azure', freemodel_rotator: 'text-emerald bg-emerald', fm_openai: 'text-amber bg-amber', vyce_openai: 'text-emerald bg-emerald', aerolink: 'text-azure bg-azure', cun: 'text-violet bg-violet', evomap: 'text-amber bg-amber', ourtoken: 'text-cyan bg-cyan', conduit: 'text-violet bg-violet', svrtr: 'text-azure bg-azure', helpcoder: 'text-azure bg-azure', agentrouter: 'text-sky bg-sky', tabi: 'text-violet bg-violet', gorouter: 'text-teal bg-teal', justwoker: 'text-amber bg-amber', seekai: 'text-cyan bg-cyan', truesota: 'text-azure bg-azure', kktoken: 'text-emerald bg-emerald', nous: 'text-purple bg-purple', inferway: 'text-azure bg-azure', malibu: 'text-teal bg-teal', talos: 'text-fuchsia bg-fuchsia', uncensoredlabs: 'text-crimson bg-crimson', xingchi: 'text-purple bg-purple', freegg: 'text-red bg-red', apinex: 'text-orange bg-orange', kvotum: 'text-violet bg-violet', threerouter: 'text-sky bg-sky', premier: 'text-amber bg-amber', vani: 'text-indigo bg-indigo', dacall: 'text-orange bg-orange', cleanapis: 'text-blue bg-blue', artbloom: 'text-pink bg-pink', fxqidian: 'text-rose bg-rose', lsapi: 'text-violet bg-violet', budsin: 'text-teal bg-teal', nova: 'text-cyan bg-cyan', odyssey: 'text-lime bg-lime', bai: 'text-amber bg-amber', getunikey: 'text-sky bg-sky',
       aipm: 'text-indigo bg-indigo', hcnsec: 'text-emerald bg-emerald', aikeysapi: 'text-teal bg-teal', rumeng: 'text-violet bg-violet', xpeach: 'text-rose bg-rose', official: 'text-amber bg-amber', unknown: 'text-faint bg-faint' };
 
 async function loadStatus() {
@@ -13040,44 +13822,24 @@ function paintStatus() {
   const label = LABELS[t] || ('? ' + t);
   const dotClass = COLORS[t] || COLORS.unknown;
 
-  if ($('side-current')) $('side-current').textContent = label;
-  const modeEl = $('side-mode');
-  if (modeEl) {
-    if (t === 'cun') {
-      modeEl.className = 'shrink-0 text-[9px] px-1.5 py-0.5 rounded border font-medium bg-violet/10 border-violet/40 text-violet';
-      modeEl.textContent = '🔑 Token';
-    } else if (t === 'official') {
-      const ok = state.oauth && state.oauth.loggedIn;
-      modeEl.className = `shrink-0 text-[9px] px-1.5 py-0.5 rounded border font-medium ${ok ? 'bg-amber/10 border-amber/40 text-amber' : 'bg-crimson/10 border-crimson/40 text-crimson'}`;
-      modeEl.textContent = ok ? '🎫 OAuth' : '⛔ нет /login';
-    } else if (t === 'apihelper' || t === 'aerolink' || t === 'conduit' || t === 'evomap' || t === 'ourtoken' || t === 'omniroute') {
-      modeEl.className = 'shrink-0 text-[9px] px-1.5 py-0.5 rounded border font-medium bg-azure/10 border-azure/40 text-azure';
-      modeEl.textContent = '🤝 Helper';
-    } else if (t === 'freemodel_rotator' || t === 'freemodel') {
-      modeEl.className = 'shrink-0 text-[9px] px-1.5 py-0.5 rounded border font-medium bg-emerald/10 border-emerald/40 text-emerald';
-      modeEl.textContent = '🔑 Прямой';
-    } else {
-      modeEl.className = 'hidden';
-    }
-  }
+  // Адрес апстрима и метка режима теперь живут на карточке самой вкладки (hero-*),
+  // а не в сайдбаре: в сайдбаре вместо одной строки «куда подключён Claude» стоит
+  // индекс шлюзов, где адреса нет смысла дублировать на каждый остаток.
   const urlText = t === 'official'
     ? (state.oauth && state.oauth.loggedIn
         ? `api.anthropic.com · ${state.oauth.email || 'OAuth'}${state.oauth.subscriptionType ? ' (' + state.oauth.subscriptionType + ')' : ''}`
         : 'нет OAuth-сессии — запусти claude и выполни /login')
     : (state.urls[t] || '');
-  if ($('side-url')) $('side-url').textContent = urlText;
-  if ($('side-dot')) $('side-dot').className = `relative inline-block size-2 rounded-full pulse-dot ${dotClass}`;
-
   if ($('hero-name')) $('hero-name').textContent = label;
   if ($('hero-url')) $('hero-url').textContent = urlText;
   if ($('hero-pill')) $('hero-pill').textContent = t || '?';
+  // dotClass больше не рисуется в сайдбаре; оставлен для вкладок, которые его читают.
 
   try { fmPaintProvider(); } catch (e) { console.warn('fmPaintProvider', e); }
   try { paintClaudeTab(); } catch (e) { console.warn('paintClaudeTab', e); }
   try { paintConnectButtons(); } catch (e) { console.warn('paintConnectButtons', e); }
   // Баланс в бейдже ACTIVE: провайдер мог только что смениться — цифра и пул должны
   // переехать на новый шлюз сразу, не ожидая своего 10-секундного тика.
-  try { paintSideBalance(); } catch (e) { console.warn('paintSideBalance', e); }
   try { paintSideAuto(); } catch (e) { console.warn('paintSideAuto', e); }
   try { sideBalanceTick(); } catch (e) { console.warn('sideBalanceTick', e); }
 }
@@ -14542,7 +15304,7 @@ function popMenu(ev, items) {
 // Зеркало isRealKey() из transparent-proxy.js. Кроме `sk-` принимает форму vani
 // (`vani_` + 64 hex): у этой панели ключи так не начинаются, и без этого таблица
 // объявляла живой ключ отсутствующим (та же грабля, что у ZhiFlow). mp_ — Malibu (11.12).
-function isRealKey(k) { return /^sk-/.test(String(k || '')) || /^vani_[A-Za-z0-9]{40,}$/.test(String(k || '')) || /^prm_[A-Za-z0-9_-]{40,}$/.test(String(k || '')) || /^ul_[0-9a-f]{64}$/.test(String(k || '')) || /^mp_[A-Za-z0-9_-]{20,}$/.test(String(k || '')); }
+function isRealKey(k) { return /^sk-/.test(String(k || '')) || /^vani_[A-Za-z0-9]{40,}$/.test(String(k || '')) || /^prm_[A-Za-z0-9_-]{40,}$/.test(String(k || '')) || /^ul_[0-9a-f]{64}$/.test(String(k || '')) || /^mp_[A-Za-z0-9_-]{20,}$/.test(String(k || '')) || /^inferway_(live|test)_[A-Za-z0-9_-]{20,}$/.test(String(k || '')) || /^nous-sk-[A-Za-z0-9_-]{16,}$/.test(String(k || '')); }
 
 // Плашка вместо кнопки-активации у аккаунта без ключа.
 //
@@ -17569,6 +18331,8 @@ const KEEPALIVE_API = {
   jw: '/__switch/api/jw/keepalive', sk: '/__switch/api/sk/keepalive',
   ts: '/__switch/api/ts/keepalive',
   kk: '/__switch/api/kk/keepalive',
+  ns: '/__switch/api/ns/keepalive',
+  iw: '/__switch/api/iw/keepalive',
   mb: '/__switch/api/mb/keepalive',
   tq: '/__switch/api/tq/keepalive',
   uc: '/__switch/api/uc/keepalive',
@@ -17955,6 +18719,8 @@ const jwApplyKeepalive  = () => applyKeepaliveCard('jw', KEEPALIVE_API.jw);
 const skLoadKeepalive   = () => loadKeepaliveCard('sk', KEEPALIVE_API.sk);
 const skApplyKeepalive  = () => applyKeepaliveCard('sk', KEEPALIVE_API.sk);
 const kkLoadKeepalive   = () => loadKeepaliveCard('kk', KEEPALIVE_API.kk);
+const nsLoadKeepalive   = () => loadKeepaliveCard('ns', KEEPALIVE_API.ns);
+const iwLoadKeepalive   = () => loadKeepaliveCard('iw', KEEPALIVE_API.iw);
 const mbLoadKeepalive   = () => loadKeepaliveCard('mb', KEEPALIVE_API.mb);
 const tqLoadKeepalive   = () => loadKeepaliveCard('tq', KEEPALIVE_API.tq);
 const ucLoadKeepalive   = () => loadKeepaliveCard('uc', KEEPALIVE_API.uc);
@@ -18090,6 +18856,8 @@ const odLoadKeepalive   = () => loadKeepaliveCard('od', KEEPALIVE_API.od);
 const baiLoadKeepalive   = () => loadKeepaliveCard('bai', KEEPALIVE_API.bai);
 const ukLoadKeepalive   = () => loadKeepaliveCard('uk', KEEPALIVE_API.uk);
 const kkApplyKeepalive  = () => applyKeepaliveCard('kk', KEEPALIVE_API.kk);
+const nsApplyKeepalive  = () => applyKeepaliveCard('ns', KEEPALIVE_API.ns);
+const iwApplyKeepalive  = () => applyKeepaliveCard('iw', KEEPALIVE_API.iw);
 const mbApplyKeepalive  = () => applyKeepaliveCard('mb', KEEPALIVE_API.mb);
 const tqApplyKeepalive  = () => applyKeepaliveCard('tq', KEEPALIVE_API.tq);
 const ucApplyKeepalive  = () => applyKeepaliveCard('uc', KEEPALIVE_API.uc);
@@ -18128,6 +18896,8 @@ const xpResetKeepalive  = () => resetKeepaliveCard('xp', KEEPALIVE_API.xp);
 const jwResetKeepalive  = () => resetKeepaliveCard('jw', KEEPALIVE_API.jw);
 const skResetKeepalive  = () => resetKeepaliveCard('sk', KEEPALIVE_API.sk);
 const kkResetKeepalive  = () => resetKeepaliveCard('kk', KEEPALIVE_API.kk);
+const nsResetKeepalive  = () => resetKeepaliveCard('ns', KEEPALIVE_API.ns);
+const iwResetKeepalive  = () => resetKeepaliveCard('iw', KEEPALIVE_API.iw);
 const mbResetKeepalive  = () => resetKeepaliveCard('mb', KEEPALIVE_API.mb);
 const tqResetKeepalive  = () => resetKeepaliveCard('tq', KEEPALIVE_API.tq);
 const ucResetKeepalive  = () => resetKeepaliveCard('uc', KEEPALIVE_API.uc);
@@ -18175,6 +18945,8 @@ const KEEPALIVE_POLL_TABS = {
   seekai: ['sk', '/__switch/api/sk/keepalive'],
   truesota: ['ts', '/__switch/api/ts/keepalive'],
   kktoken: ['kk', '/__switch/api/kk/keepalive'],
+  nous: ['ns', '/__switch/api/ns/keepalive'],
+  inferway: ['iw', '/__switch/api/iw/keepalive'],
   malibu: ['mb', '/__switch/api/mb/keepalive'],
   talos: ['tq', '/__switch/api/tq/keepalive'],
   uncensoredlabs: ['uc', '/__switch/api/uc/keepalive'],
@@ -18328,7 +19100,7 @@ function newapiSortList(list, prov, opts = {}) {
 
 // onchange селекта: перерисовываем только свою вкладку. Данные уже в state, запрос к
 // серверу не нужен — смена порядка не должна стоить обращения к шлюзу.
-const NEWAPI_RERENDER = { ar: () => renderAr(), go: () => renderGo(), tb: () => renderTb(), jw: () => renderJw(), sk: () => renderSk(), ts: () => renderTs(), kk: () => renderKk(), mb: () => renderMb(), tq: () => renderTq(), uc: () => renderUc(), xc: () => renderXc(), fg: () => renderFg(), ax: () => renderAx(), kv: () => renderKv(), tr: () => renderTr(), pm: () => renderPm(), vn: () => renderVn(), dc: () => renderDc(), cp: () => renderCp(), ab: () => renderAb(), fx: () => renderFx(), ls: () => renderLs(), bd: () => renderBd(), nv: () => renderNv(), od: () => renderOd(), bai: () => renderBai(), uk: () => renderUk(), hn: () => renderHn(), ak: () => renderAk(), rm: () => renderRm() };
+const NEWAPI_RERENDER = { ar: () => renderAr(), go: () => renderGo(), tb: () => renderTb(), jw: () => renderJw(), sk: () => renderSk(), ts: () => renderTs(), kk: () => renderKk(), ns: () => renderNs(), iw: () => renderIw(), mb: () => renderMb(), tq: () => renderTq(), uc: () => renderUc(), xc: () => renderXc(), fg: () => renderFg(), ax: () => renderAx(), kv: () => renderKv(), tr: () => renderTr(), pm: () => renderPm(), vn: () => renderVn(), dc: () => renderDc(), cp: () => renderCp(), ab: () => renderAb(), fx: () => renderFx(), ls: () => renderLs(), bd: () => renderBd(), nv: () => renderNv(), od: () => renderOd(), bai: () => renderBai(), uk: () => renderUk(), hn: () => renderHn(), ak: () => renderAk(), rm: () => renderRm() };
 function newapiSortChange(prov) {
   const el = $(prov + '-sort');
   if (el) _lsSet(NEWAPI_SORT_LS(prov), el.value);
@@ -18427,7 +19199,7 @@ function newapiFooter(list, total, prov, q, keyOk = isRealKey) {
 // каждой правки UI частый, и сбрасываться на дефолт он не должен. Значение из хранилища
 // применяем только если такой пункт в селекте есть — набор пунктов у шлюзов разный
 // (🎁 только у AgentRouter), иначе селект молча остался бы пустым.
-for (const p of ['ar', 'go', 'tb', 'jw', 'sk', 'ts', 'kk', 'mb', 'tq', 'uc', 'xc', 'fg', 'ax', 'kv', 'tr', 'pm', 'vn', 'dc', 'cp', 'ab', 'fx', 'hn', 'ls', 'od', 'uk', 'bai', 'nv', 'bd', 'hn']) {
+for (const p of ['ar', 'go', 'tb', 'jw', 'sk', 'ts', 'kk', 'ns', 'iw', 'mb', 'tq', 'uc', 'xc', 'fg', 'ax', 'kv', 'tr', 'pm', 'vn', 'dc', 'cp', 'ab', 'fx', 'hn', 'ls', 'od', 'uk', 'bai', 'nv', 'bd', 'hn']) {
   const el = $(p + '-sort'), saved = _lsGet(NEWAPI_SORT_LS(p));
   if (el && saved && [...el.options].some(o => o.value === saved)) el.value = saved;
 }
@@ -18796,7 +19568,7 @@ function topUpWatch() {
 // Не нашлось ничего видимого — `null`: подписка это переживает, купюра просто не
 // летит, а графики на вкладке всё равно перечитываются.
 function topUpSrcEl(prov) {
-  for (const el of [document.getElementById('side-bal-num'),
+  for (const el of [document.querySelector('#side-active-feed .active-provider__money'),
                     document.querySelector(`.nav-btn[data-tab="${prov}"]`)]) {
     if (el && el.getBoundingClientRect().width > 0) return el;
   }
@@ -19351,7 +20123,7 @@ const ghRowPickBlock = a => ghRowBlock(a)
   || (a.hasSession && a.allSourcesBusy ? 'профиль с этой сессией открыт в браузере — закрой его, тогда заселю' : null);
 
 // Выбранный в форме ➕ Добавить GitHub — до нажатия «Сохранить» живёт только здесь.
-const ghAddPick = { ar: null, go: null, tb: null, xp: null, jw: null, sk: null, kk: null, mb: null, tq: null, fg: null, kv: null, pm: null, cp: null, ab: null, fx: null, bd: null, nv: null };
+const ghAddPick = { ar: null, go: null, tb: null, xp: null, jw: null, sk: null, kk: null, ns: null, iw: null, mb: null, tq: null, fg: null, kv: null, pm: null, cp: null, ab: null, fx: null, bd: null, nv: null };
 
 function newapiAddGhReset(prov) {
   ghAddPick[prov] = null;
@@ -19664,6 +20436,8 @@ const NEWAPI_SEED_PROV = {
   sk: { label: 'SeekAi',      host: 'seekai.cc',         color: 'cyan',  reload: () => loadSkSessions(), list: () => state.seekai,     render: () => renderSk(), setKey: id => skSetKey(id), open: id => skOpenLk(id) },
   ts: { label: 'TrueSOTA',    host: 'true-sota.com',     color: 'azure', reload: () => loadTsSessions(), list: () => state.truesota,   render: () => renderTs(), setKey: id => tsSetKey(id), open: id => tsOpenLk(id) },
   kk: { label: 'KKtoken',     host: 'kktoken.cc',        color: 'emerald', reload: () => loadKkSessions(), list: () => state.kktoken,  render: () => renderKk(), setKey: id => kkSetKey(id), open: id => kkOpenLk(id) },
+  ns: { label: 'Nous',     host: 'nousai.site',        color: 'purple', reload: () => loadNsSessions(), list: () => state.nous,  render: () => renderNs(), setKey: id => nsSetKey(id), open: id => nsOpenLk(id) },
+  iw: { label: 'Inferway',     host: 'api.inferway.ai',        color: 'azure', reload: () => loadIwSessions(), list: () => state.inferway,  render: () => renderIw(), setKey: id => iwSetKey(id), open: id => iwOpenLk(id) },
   mb: { label: 'Malibu',     host: 'malibu.tech',        color: 'teal', autoOnboarding: true, reload: () => loadMbSessions(), list: () => state.malibu,  render: () => renderMb(), setKey: id => mbSetKey(id), open: id => mbOpenLk(id) },
   tq: { label: 'TalosAPI',     host: 'talosapi.com',        color: 'fuchsia', reload: () => loadTqSessions(), list: () => state.talos,  render: () => renderTq(), setKey: id => tqSetKey(id), open: id => tqOpenLk(id) },
   fg: { label: 'FreeGG', autoOnboarding: true, host: 'freegg.app',        color: 'red', reload: () => loadFgSessions(), list: () => state.freegg,  render: () => renderFg(), setKey: id => fgSetKey(id), open: id => fgOpenLk(id) },
@@ -21270,6 +22044,1113 @@ async function kkSaveModelMap() {
     const data = await res.json();
     if (data.ok) {
       state.kkModelMap = data.modelMap || mm;
+      toast('✓ маппинг сохранён', 'success', 4000);
+    } else toast('Ошибка: ' + data.error, 'error');
+  } catch (e) { toast('modelmap: ' + e.message, 'error'); }
+}
+function nsPoolStats(sessions) {
+  let live = 0, dead = 0, total = 0;
+  let sumBalance = 0, sumGrant = 0, withBalance = 0, deadBalance = 0;
+  for (const s of (sessions || [])) {
+    total++;
+    if (s.status === 'live') live++;
+    else if (s.status === 'dead') dead++;
+    if (balanceUsable(s)) {
+      sumBalance += s.balance;
+      // Знаменатель по умолчанию $5 — тот же шаг, которым бэкенд округляет расход в
+      // резерве (NS_GRANT_STEP). Подставлять сюда $70, как у шлюзов с грантом, нельзя:
+      // авторотация приняла бы пустой аккаунт за полный.
+      sumGrant += balanceDenom(s, 5);
+      withBalance++;
+    } else if (typeof s.balance === 'number') deadBalance += s.balance;
+  }
+  const remPct = sumGrant > 0 ? Math.round((sumBalance / sumGrant) * 100) : (total ? Math.round((live / total) * 100) : 0);
+  return { live, dead, total, withBalance, sumBalance, sumGrant, deadBalance, remPct };
+}
+function renderNsGauge() {
+  moneyAutoFetch('nous').then(() => moneyRotateToHistory('nous')).catch(() => {});
+  const st = nsPoolStats(state.nous);
+  renderEnergyGauge($('ns-energy'), {
+    title: 'Nous · запас пула',
+    pct: st.remPct,
+    sub: [
+      `<span><span class="text-ink font-semibold">${st.total}</span> ключей</span>`,
+      `<span class="text-purple">${st.live} 🟢 LIVE</span>`,
+      st.dead > 0 ? `<span class="text-crimson/80">${st.dead} 🔴 DEAD</span>` : '',
+      st.sumBalance > 0 ? `<span class="text-purple">$${st.sumBalance.toFixed(2)} доступно</span>` : '',
+      st.withBalance ? `<span class="text-faint">${st.withBalance} с балансом</span>` : '',
+    ].filter(Boolean).join(''),
+    note: st.withBalance && st.withBalance < st.total
+      ? 'Запас считается по известным балансам (Σ balance / Σ grant). Клик 💰 у ключа = чек баланса.'
+      : 'Активация → keepalive http://localhost:20198 → nousai.site (напрямую). Ретраи keepalive обязательны: каждый четвёртый запрос кромка Cloudflare отдаёт пустым 403.',
+  });
+}
+
+async function loadNsSessions(probe) {
+  if (probe) $('ns-list').innerHTML = `<div class="p-12 text-center text-sky text-xs">📡 пингую ключи…</div>`;
+  try {
+    const res = await fetch('/__switch/api/ns/sessions' + (probe ? '?probe=1' : ''));
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    state.nous = data.sessions || [];
+    if ($('nav-count-nous')) $('nav-count-nous').textContent = state.nous.length;
+    await newapiEnsureGhNames(state.nous);
+    renderNs();
+    renderNsGauge();
+    loadNsModels();
+    loadNsModelMap();
+    if (probe) toast('✓ Nous: статусы обновлены', 'success');
+  } catch (e) {
+    $('ns-list').innerHTML = `<div class="p-6 text-crimson text-xs">${esc(e.message)}</div>`;
+  }
+}
+
+async function loadNsSessionsLight() {
+  try {
+    const res = await fetch('/__switch/api/ns/sessions');
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    state.nous = data.sessions || [];
+    if ($('nav-count-nous')) $('nav-count-nous').textContent = state.nous.length;
+    renderNs();
+    renderNsGauge();
+    paintSideBalance();   // сайдбар: цифра активного аккаунта и пул — из тех же данных
+  } catch (e) { /* молча — следующий тик повторит */ }
+}
+async function loadNsModels(force) {
+  const keys = state.nous
+    .slice()
+    .sort((a, b) => (b.active ? 1 : 0) - (a.active ? 1 : 0))
+    .map(s => s.api_key)
+    .filter(Boolean);
+  if (!keys.length) return $('ns-models-list').innerHTML = '<span class="text-[10px] text-faint">нет ключей</span>';
+  $('ns-models-list').innerHTML = '<span class="text-[10px] text-faint">загрузка…</span>';
+  let lastNote = 'нет данных';
+  for (const key of keys) {
+    try {
+      const res = await fetch('/__switch/api/ns/models?api_key=' + encodeURIComponent(key) + (force ? '&force=1' : ''));
+      const data = await res.json();
+      if (data.ok && data.models?.length) { renderNsModels(data.models); return; }
+      if (data.note) lastNote = data.note;
+    } catch (e) { lastNote = e.message; }
+  }
+  $('ns-models-list').innerHTML = `<span class="text-[10px] text-faint">${esc(lastNote)} · все ключи не вернули моделей</span>`;
+}
+
+// Вердикт живой пробы Free-плана 13.12.2026 (по одному запросу max_tokens:1 на модель,
+// паузами под лимит 15 rpm). Каталог `/v1/models` отдаёт ВСЕ модели, включая те, что
+// ключу Free недоступны, поэтому без этой карты они выглядят рабочими.
+//   plan     - 403: модель открывается только платным планом
+//   gateway  - 502: каталог её отдаёт, а шлюз по ней не отвечает
+const NS_FREE_VERDICT = {
+  'nous/glm-5.3-ultrafast': 'plan',
+  'nous/glm-5.3-uncensored-ultrafast': 'plan',
+  'openai/gpt-6.2-astra': 'plan',
+  'openai/gpt-6.2-sol': 'plan',
+  'anthropic/claude-haiku-5.5': 'gateway',
+  'qwen/qwen-3.8-flash': 'gateway',
+  'z-ai/glm-5.3-flash': 'gateway',
+  'thinkingmachines/inkling-2-mini': 'gateway',
+};
+
+async function renderNsModels(models) {
+  if (models) state.nsCatalog = { models, complete: true };
+  if (models) state.nsModels = models;
+  const list = state.nsModels || [];
+  let active = state.nsActiveModel || '';
+  try {
+    const r = await fetch('/__switch/api/ns/active-model');
+    const j = await r.json();
+    if (j.ok && j.model) { state.nsActiveModel = j.model; active = j.model; }
+  } catch {}
+  const publication = window.MODEL_PUBLICATION || null;
+  const rows = publication?.modelRows
+    ? publication.modelRows({
+        provider: 'nous',
+        models: list,
+        catalog: models ? { models, complete: true } : state.nsCatalog,
+        rowOf: row => row.source || row,
+      }).rows
+    : list.map(row => ({ ...row, availability: 'listed' }));
+  const verdictBadge = id => {
+    const v = NS_FREE_VERDICT[id];
+    if (!v) return '';
+    return v === 'plan'
+      ? '<span class="text-[9px] font-semibold px-1 rounded bg-amber/10 border border-amber/40 text-amber" title="Живая проба 13.12.2026: HTTP 403, модель открывается только платным планом">платный план</span>'
+      : '<span class="text-[9px] font-semibold px-1 rounded bg-crimson/10 border border-crimson/40 text-crimson" title="Живая проба 13.12.2026: HTTP 502, каталог модель отдаёт, шлюз по ней не отвечает">шлюз 502</span>';
+  };
+  const entries = rows.map(m => {
+    const id = m.id;
+    const blocked = !!NS_FREE_VERDICT[id];
+    const isActive = active && id === active;
+    // 🪤 Акцент вкладки - purple, а purple же во всём дашборде значит «активно».
+    // Красить неактивные чипы в акцент, как это делают go/jw/sk, здесь нельзя: активная
+    // модель перестала бы отличаться от остальных. Неактивные - нейтральные.
+    const cls = blocked
+      ? 'bg-elevated/50 border border-line-soft text-faint opacity-70 cursor-not-allowed'
+      : 'cursor-pointer ' + (isActive ? 'bg-purple/15 border border-purple/50 text-purple' : 'bg-elevated border border-line-soft text-muted hover:border-line');
+    const click = blocked ? '' : `onclick='nsSelectModel(${JSON.stringify(id)})'`;
+    const chip = modelPublicationChip('nous', id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono ${cls}"
+      ${click}
+      title="${blocked ? 'недоступна на Free — клик не применяется' : 'клик = применить модель (settings.json + nous-active-model.txt) · 📋 = копия'}">
+      ${esc(id)}${verdictBadge(id)}
+      <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "nous")' title="Копировать /model id[1m]"
+        class="text-faint hover:text-ink px-1">📋</button>
+    </span>`);
+    return { blocked, html: publication?.decorateChip ? publication.decorateChip(chip, m.availability) : chip };
+  });
+  const fit = entries.filter(e => !e.blocked);
+  const poor = entries.filter(e => e.blocked);
+  let html = fit.map(e => e.html).join('') || (rows.length ? '' : 'Каталог пуст');
+  // Недоступные уходят под свёрнутый спойлер: клик по ним всё равно получит 403/502,
+  // а в общем списке они мешают выбирать. Копия ID остаётся доступной.
+  if (poor.length) {
+    html += `<details id="ns-models-blocked" class="w-full rounded-lg bg-elevated/40 border border-line-soft px-3 py-2">
+      <summary class="cursor-pointer text-xs font-semibold text-muted select-none">🔒 Недоступны на Free (${poor.length}) - 403 «платный план» или 502 от шлюза</summary>
+      <div class="mt-2 flex flex-wrap gap-1.5">${poor.map(e => e.html).join('')}</div>
+    </details>`;
+  }
+  $('ns-models-list').innerHTML = html;
+
+  // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
+  // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
+  renderNsModelMap();
+}
+async function nsSelectModel(id) {
+  if (!id) return toast('нет model id', 'warn');
+  try {
+    toast('⏳ применяю ' + id + '…', 'info', 2000);
+    const res = await fetch('/__switch/api/ns/set-model', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: id, modelMap: state.nsModelMap || {} }),
+    });
+    const data = await res.json();
+    if (!data.ok) return toast('Модель: ' + (data.error || '?'), 'error', 5000);
+    state.nsActiveModel = data.model || id;
+    const written = data.settingsModel && data.settingsModel !== data.model
+      ? ` (в settings.json как ${data.settingsModel})` : '';
+    toast('✓ ' + (data.model || id) + written + ' записана. ПЕРЕЗАПУСТИ Claude Code — '
+      + 'живая сессия модель не меняет (или /model ' + (data.model || id) + ' внутри неё)', 'success', 9000);
+    renderNsModels(state.nsModels);
+  } catch (e) { toast('nsSelectModel: ' + e.message, 'error'); }
+}
+
+function renderNs() {
+  const { list: all, total, q } = newapiRows(state.nous, 'ns');
+  if (!all.length) {
+    $('ns-list').innerHTML = `<div class="p-12 text-center text-faint text-xs">${q
+      ? `по фильтру «${esc(q)}» ничего — 0 из ${total}`
+      : 'пусто — нажми ➕ Добавить (ключ можно не вписывать: откроется регистрация по рефке)'}</div>`;
+    return;
+  }
+  const rows = all.map(s => {
+    const active = !!s.active;
+    const email = s.email || s.name || '';
+    const kJ = JSON.stringify(s.api_key);
+    const idJ = JSON.stringify(s.id || '');
+    const noKey = !isRealKey(s.api_key);   // заглушка вместо ключа — регистрация ещё впереди
+    const keyMask = s.api_key.length > 18 ? '…' + s.api_key.slice(-8) : s.api_key;
+    const statusCell = noKey
+      ? NO_KEY_BADGE
+      : s.status === 'live'
+      ? '<span class="text-purple text-[11px] font-medium">🟢 LIVE</span>'
+      : s.status === 'dead'
+      ? '<span class="text-crimson text-[11px] font-medium">🔴 DEAD</span>'
+      : '<span class="text-faint text-[11px]">⚪ —</span>';
+    const rowClass = s.status === 'dead' ? 'bg-crimson/5' : active ? 'bg-purple/5' : '';
+    const activeTag = active ? '<span class="text-purple mr-1" title="активный">🌟</span>' : '';
+    const balanceCell = nsBalanceCell(s, kJ);
+    // Неактивный ключ нейтральный, а не в акценте вкладки — см. пояснение в renderNsModels.
+    const keyCell = noKey ? noKeyCell(`nsSetKey(${idJ})`) : `<button onclick='nsActivate(${kJ})' title="Сделать активным (keepalive :20198 → nousai.site)"
+          class="font-mono text-[11px] px-2 py-1 rounded border ${active ? 'bg-purple/10 border-purple/50 text-purple' : 'bg-surface border-line-soft text-muted hover:border-line'} transition">${esc(keyMask)}</button>`;    return `<tr data-acct-id="${esc(s.id || '')}" class="hover:bg-elevated/40 transition ${rowClass}">
+      <td class="px-3 py-2.5 text-sm text-ink truncate max-w-[220px]" title="${esc(email)}">
+        ${activeTag}${esc(email)}
+      </td>
+      <td class="px-3 py-2.5">
+        ${keyCell}
+      </td>
+      <td class="px-3 py-2.5 text-center">${statusCell}</td>
+      <td class="px-3 py-2.5 text-center whitespace-nowrap">${balanceCell}</td>
+      <td class="px-3 py-2.5 text-center whitespace-nowrap">${newapiGhBadge(s, 'ns')}</td>
+      <td class="px-3 py-2.5 text-center">${newapiCreatedCell(s)}</td>
+      <td class="px-3 py-2.5 text-right whitespace-nowrap space-x-1">
+        ${noKey ? '' : actBtn(`nsCopyKey(${kJ})`, 'Скопировать API-ключ', '📋', 'sky')}
+        ${actBtn(`nsShare(${idJ})`,     'Поделиться аккаунтом (base64, отдать другу)', '🔗', 'violet')}
+        ${actBtn(`nsSetKey(${idJ})`,    'Вставить/сменить API-ключ', '🔑', 'sky')}
+        ${actBtn(`nsRename(${idJ})`,    'Редактировать email и подпись', '✏️', 'sky')}
+        ${noKey ? '' : actBtn(`nsActivate(${kJ})`, 'Сделать активным', '🤝', 'amber')}
+        ${noKey ? '' : actBtn(`nsPing(${kJ})`,     'Проверить ключ',   '🩺', 'sky')}
+        ${ghCredBtn(s, 'ns', idJ)}
+        ${actBtn(`nsOpenLk(${idJ})`,    noKey ? 'Зарегистрироваться по рефке (браузер аккаунта)' : 'Открыть браузер аккаунта (баланс nous)', '🌐', 'violet')}
+        ${actBtn(`nsDelete(${idJ})`,    'Удалить аккаунт',        '🗑', 'crimson')}
+      </td>
+    </tr>`;
+  }).join('');
+
+  $('ns-list').innerHTML = table(
+    [
+      { label: 'Email', sort: 'email' },
+      { label: 'API Key' },
+      { label: 'Status', align: 'center', w: 'w-16', sort: 'status' },
+      { label: 'Баланс', align: 'center', w: 'w-24', sort: 'bal-desc' },
+      { label: 'GitHub', align: 'center', w: 'w-28' },
+      { label: 'Добавлен', align: 'center', w: 'w-24', sort: 'date-desc' },
+      { label: 'Actions', align: 'right' },
+    ],
+    rows,
+    newapiFooter(all, total, 'ns', q),
+    { sortProv: 'ns', accent: 'purple' }
+  );
+}
+
+function nsBalanceCell(s, kJ) { return newapiBalanceCell(s, kJ, 'ns'); }
+
+function nsShowAdd(show = true) {
+  $('ns-add-form').classList.toggle('hidden', !show);
+  newapiAddGhReset('ns');
+  if (show) { $('ns-add-email').value = ''; $('ns-add-key').value = ''; $('ns-add-email').focus(); }
+}
+async function nsAdd() {
+  const email = $('ns-add-email').value.trim();
+  const api_key = $('ns-add-key').value.trim();
+  if (!email) return toast('email обязателен', 'warn');
+  try {
+    const res = await fetch('/__switch/api/ns/add', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, api_key, ghId: ghAddPick.ns }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      toast(data.noKey ? '✓ добавлен без ключа — открываю регистрацию по рефке' : '✓ добавлен', 'success');
+      nsShowAdd(false);
+      loadNsSessions(false);
+      // Ключа нет → сразу гоним в браузер аккаунта на регистрацию по рефке.
+      if (data.noKey && data.id) nsOpenLk(data.id);
+    }
+    else toast('Ошибка: ' + data.error, 'error');
+  } catch (e) { toast('Add: ' + e.message, 'error'); }
+}
+
+async function nsDelete(id) {
+  if (!id) return;
+  if (!confirm('Удалить аккаунт?')) return;
+  try {
+    const res = await fetch('/__switch/api/ns/delete', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    const data = await res.json();
+    if (data.ok) { toast('удалён', 'info'); loadNsSessions(false); }
+    else toast('Ошибка: ' + data.error, 'error');
+  } catch (e) { toast('Delete: ' + e.message, 'error'); }
+}
+// Поделиться аккаунтом: снять live-сессию профиля (cookies + localStorage) на
+// бэке и отдать компактный base64-код — авто-копия + окно с кодом (см.
+// openShareCodeModal). Друг вставит его у себя кнопкой 📥.
+async function nsShare(id) {
+  const cur = state.nous.find(x => x.id === id);
+  if (!cur) return toast('аккаунт не найден', 'error');
+  toast('🔗 снимаю сессию профиля…', 'info', 3000);
+  try {
+    const res = await fetch('/__switch/api/ns/share', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    const note = data.hasSession
+      ? ` (${data.cookieCount} cookies · ${data.originCount} origins)`
+      : ' (без сессии — получателю придётся залогиниться)';
+    // Авто-копия тут ненадёжна (прошло ~7 с с клика — user gesture истёк,
+    // окно могло потерять фокус), поэтому код ВСЕГДА показываем в окне.
+    const copied = await copyToClipboard(data.share, '', { silent: true });
+    openShareCodeModal({
+      provider: 'Nous',
+      // Показываем, что уезжает вместе с кодом: выдача/бонус/баланс теперь в meta,
+      // получателю не нужно задавать их заново.
+      subtitle: (cur.email || cur.name || id) + ' ·' + note
+        + (typeof cur.balance === 'number' ? ` · баланс $${cur.balance.toFixed(2)} уедет с кодом` : ''),
+      code: data.share,
+      copied,
+    });
+    toast(copied
+      ? '✓ share-код скопирован. Отправь его другу — он вставит его кнопкой 📥' + note
+      : '⚠ авто-копия не сработала — скопируй код из окна (📋 или Ctrl+C)' + note,
+      copied ? 'success' : 'warn', 6000);
+  } catch (e) { toast('share: ' + e.message, 'error'); }
+}
+
+function nsShowImport(show = true) {
+  $('ns-import-form').classList.toggle('hidden', !show);
+  if (show) {
+    $('ns-import-text').value = '';
+    $('ns-import-preview').innerHTML = '';
+    $('ns-import-text').focus();
+  }
+}
+// Импорт чужого share-кода: бэк разбирает base64, кладёт аккаунт в пул и
+// сохраняет его live-сессию — при первом открытии браузера GitHub залогинен.
+async function nsImport() {
+  const share = $('ns-import-text').value.trim();
+  if (!share) return toast('вставь share-код', 'warn');
+  $('ns-import-preview').innerHTML = '<span class="text-violet">импортирую…</span>';
+  try {
+    const res = await fetch('/__switch/api/ns/import', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ share }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    $('ns-import-preview').innerHTML = '';
+    nsShowImport(false);
+    // Выдача/бонус/баланс приезжают в share-коде (meta) — переспрашивать нечего.
+    const bal = typeof data.balance === 'number' ? ` · баланс $${data.balance.toFixed(2)}` : '';
+    toast(`✓ импортирован ${data.email}${data.hasSession ? ' (с сессией)' : ''}${bal}`, 'success', 4000);
+    loadNsSessions(false);
+  } catch (e) {
+    $('ns-import-preview').innerHTML = `<span class="text-crimson">${esc(e.message)}</span>`;
+    toast('import: ' + e.message, 'error');
+  }
+}
+
+// Вставить/сменить API-ключ у существующего аккаунта (берётся в консоли nous).
+async function nsSetKey(id) {
+  const cur = state.nous.find(x => x.id === id);
+  if (!cur) return toast('аккаунт не найден', 'error');
+  const msg = [
+    `Вставь API-ключ для аккаунта ${cur.email || cur.name || '?'} (берётся в консоли nous после GitHub-входа).`,
+    '',
+    `Сейчас: ***${cur.api_key.slice(-6)}`,
+    'Оставь поле пустым и нажми Отмена — ничего не менять.',
+  ].join('\n');
+  // 🪤 Ни префилла 'sk-', ни проверки /^sk-/ — ключ Nous это nous-sk-…, и предзаполненное
+  // поле превращало вставленный ключ в sk-nous-sk-…, после чего бэкенд видел «нет ключа».
+  const val = prompt(msg);
+  if (val === null || val.trim() === '') return;
+  const newKey = val.trim();
+  if (!isRealKey(newKey)) {
+    if (!confirm('Ключ не похож на ключ Nous. Всё равно сохранить?')) return;
+  }
+  try {
+    const res = await fetch('/__switch/api/ns/key', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, api_key: newKey }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    toast(`✓ ключ обновлён ***${newKey.slice(-6)}${data.wasActive ? ' (активный ключ тоже обновлён)' : ''}`, 'success', 4000);
+    loadNsSessions(false);
+  } catch (e) { toast('set-key: ' + e.message, 'error'); }
+}
+// Редактировать аккаунт (подпись) — email и name. В таблице показывается email (fallback на
+// name), поэтому спрашиваем оба: сначала email, потом подпись. Профиль браузера привязан к id,
+// поэтому переименование не рвёт привязку. API-ключ меняется отдельной кнопкой 🔑 (nsSetKey).
+async function nsRename(id) {
+  const cur = state.nous.find(x => x.id === id);
+  if (!cur) return toast('аккаунт не найден', 'error');
+  const emailVal = prompt('Редактировать аккаунт 1/2.\n\nemail (показывается в таблице):', cur.email || '');
+  if (emailVal === null) return;
+  const email = emailVal.trim();
+  if (!email) return toast('email не может быть пустым', 'warn');
+  const nameVal = prompt('Редактировать аккаунт 2/2.\n\nname (подпись):', cur.name || '');
+  if (nameVal === null) return;
+  const name = nameVal.trim();
+  if (!name) return toast('name не может быть пустым', 'warn');
+  try {
+    const res = await fetch('/__switch/api/ns/rename', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, email, name }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    toast(`✓ аккаунт обновлён → ${data.email} (${data.name})`, 'success', 3000);
+    loadNsSessions(false);
+  } catch (e) { toast('rename: ' + e.message, 'error'); }
+}
+
+async function nsActivate(api_key) {
+  try {
+    const res = await fetch('/__switch/api/ns/activate', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ api_key }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      toast(`🌟 Активен: ${data.email} (${data.mask}) — на следующем запросе`, 'success', 5000);
+      state.current = 'nous';
+      state.urls.nous = 'http://localhost:20198';
+      paintStatus();
+      loadNsSessions(false);
+    } else toast('Ошибка: ' + data.error, 'error');
+  } catch (e) { toast('Activate: ' + e.message, 'error'); }
+}
+async function nsPing(api_key) {
+  try {
+    toast('🩺 проверяю один ключ…', 'info', 2000);
+    const res = await fetch('/__switch/api/ns/ping?api_key=' + encodeURIComponent(api_key));
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    const idx = state.nous.findIndex(x => x.api_key === api_key);
+    if (idx >= 0) state.nous[idx].status = data.status;
+    renderNs();
+    renderNsGauge();
+    toast(data.status === 'live' ? '🟢 ключ живой' : '🔴 ключ мёртв', data.status === 'live' ? 'success' : 'error', 3000);
+  } catch (e) { toast('ping: ' + e.message, 'error'); }
+}
+
+async function nsCheckBalance(api_key) {
+  try {
+    toast('💰 считаю баланс…', 'info', 2000);
+    const res = await fetch('/__switch/api/ns/balance?api_key=' + encodeURIComponent(api_key));
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    const s = state.nous.find(x => x.api_key === api_key);
+    if (s) {
+      s.status = data.status;
+      if (data.status === 'live') {
+        s.spent = data.spent; s.balance = data.balance;
+        s.balanceSource = data.balanceSource; s.granted = data.granted; s.selfError = data.selfError;
+        applySelfSeen(s, data);
+      }
+      s.balanceCheckedAt = new Date().toISOString();
+    }
+    renderNs();
+    renderNsGauge();
+    if (data.status === 'live') {
+      const lbl = balSrcLabel(data);
+      toast(`💰 баланс ${Number(data.balance).toFixed(2)} (${lbl} · потрачено ${Number(data.spent).toFixed(2)})`, 'success', 4000);
+    }
+    else if (data.status === 'dead') toast('🔴 ключ мёртв', 'error', 3000);
+    else toast('⚪ не удалось посчитать: ' + (data.error || 'неизвестно'), 'warn', 4000);
+  } catch (e) { toast('balance: ' + e.message, 'error'); }
+}
+async function nsCheckAllBalances() {
+  $('ns-list').innerHTML = `<div class="p-12 text-center text-amber text-xs">💳 считаю балансы всех ключей…</div>`;
+  try {
+    const res = await fetch('/__switch/api/ns/sessions?balance=1');
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+    state.nous = data.sessions || [];
+    renderNs();
+    renderNsGauge();
+    balanceBatchToast(state.nous);
+  } catch (e) {
+    $('ns-list').innerHTML = `<div class="p-6 text-crimson text-xs">${esc(e.message)}</div>`;
+    toast('балансы: ' + e.message, 'error');
+  }
+}
+
+function nsSetBalance(api_key) {
+  return newapiSetBalanceUI('ns', api_key, () => state.nous, () => { renderNs(); renderNsGauge(); });
+}
+
+function nsMapProfiles() {
+  return newapiMapProfilesUI('ns', () => loadNsSessions(false));
+}
+
+async function nsOpenLk(id) {
+  if (!id) return;
+  try {
+    const res = await fetch('/__switch/api/ns/session/open', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    toast(data.already
+      ? '🌐 браузер этого аккаунта уже открыт'
+      : data.mode === 'register'
+      ? '🌐 открылась регистрация по рефке — зарегайся через GitHub, потом вставь ключ кнопкой 🔑'
+      : '🌐 браузер аккаунта открыт на балансе', 'success', 7000);
+  } catch (e) { toast('ЛК: ' + e.message, 'error'); }
+}
+
+async function nsCopyKey(api_key) {
+  try {
+    await navigator.clipboard.writeText(api_key);
+    toast(`📋 ключ ***${api_key.slice(-6)} скопирован`, 'success', 2500);
+  } catch (e) { toast('копировать: ' + e.message, 'error'); }
+}
+// Настраиваемый маппинг opus/sonnet/haiku → nous-модели (как в Custom).
+// Каталог тут opus-only, поэтому «правильный» набор — opus → claude-opus-5,
+// sonnet и haiku → claude-opus-4-8. Пустой тир = «model not supported» без ретрая.
+async function loadNsModelMap() {
+  try {
+    const res = await fetch('/__switch/api/ns/modelmap');
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || '?');
+    state.nsModelMap = data.modelMap || {};
+    renderNsModelMap();
+  } catch (e) { /* модельмап может отсутствовать — не критично */ }
+}
+
+async function renderNsModelMap() {
+  const mm = state.nsModelMap || {};
+  const models = (state.nsModels || []).map(m => m.id);
+  // Сохранённые цели держим в опциях ВСЕГДА: /ns/models ходит в апстрим и приезжает
+  // позже локального modelmap, а select без своей option показывает «— как есть —»,
+  // т.е. маппинг выглядит выключённым, хотя nous-modelmap.json на месте (и
+  // 💾 Сохранить в этот момент затирал его null'ами). Дубли режет Set.
+  const opts = [...new Set(['', ...models, mm.opus, mm.sonnet, mm.haiku].filter(v => typeof v === 'string'))];
+  const sel = (name) => {
+    const val = mm[name] || '';
+    const o = opts.map(id => `<option value="${esc(id)}"${id === val ? ' selected' : ''}>${id ? esc(id) : '— как есть —'}</option>`).join('');
+    return `<label class="flex flex-col gap-1"><span class="text-[10px] text-faint">${name}</span>
+      <select id="ns-mm-${name}" class="text-xs bg-elevated border border-line-soft rounded-lg px-2 py-1.5 w-full">${o}</select></label>`;
+  };
+  $('ns-modelmap-sel').innerHTML = `<div class="flex gap-2 items-end flex-wrap">
+    ${sel('opus')}${sel('sonnet')}${sel('haiku')}
+    <button onclick='nsSaveModelMap()' class="text-xs px-3 py-2 bg-purple/10 border border-purple/50 text-purple rounded-lg hover:bg-purple/20 font-medium">💾 Сохранить</button>
+  </div>`;
+}
+
+async function nsSaveModelMap() {
+  const mm = {
+    opus: $('ns-mm-opus')?.value || '',
+    sonnet: $('ns-mm-sonnet')?.value || '',
+    haiku: $('ns-mm-haiku')?.value || '',
+  };
+  try {
+    const res = await fetch('/__switch/api/ns/modelmap', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ opus: mm.opus, sonnet: mm.sonnet, haiku: mm.haiku }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      state.nsModelMap = data.modelMap || mm;
+      toast('✓ маппинг сохранён', 'success', 4000);
+    } else toast('Ошибка: ' + data.error, 'error');
+  } catch (e) { toast('modelmap: ' + e.message, 'error'); }
+}
+function iwPoolStats(sessions) {
+  let live = 0, dead = 0, total = 0;
+  let sumBalance = 0, sumGrant = 0, withBalance = 0, deadBalance = 0;
+  for (const s of (sessions || [])) {
+    total++;
+    if (s.status === 'live') live++;
+    else if (s.status === 'dead') dead++;
+    if (balanceUsable(s)) {
+      sumBalance += s.balance;
+      // Знаменатель по умолчанию $5 — тот же шаг, которым бэкенд округляет расход в
+      // резерве (IW_GRANT_STEP). Подставлять сюда $70, как у шлюзов с грантом, нельзя:
+      // авторотация приняла бы пустой аккаунт за полный.
+      sumGrant += balanceDenom(s, 5);
+      withBalance++;
+    } else if (typeof s.balance === 'number') deadBalance += s.balance;
+  }
+  const remPct = sumGrant > 0 ? Math.round((sumBalance / sumGrant) * 100) : (total ? Math.round((live / total) * 100) : 0);
+  return { live, dead, total, withBalance, sumBalance, sumGrant, deadBalance, remPct };
+}
+function renderIwGauge() {
+  moneyAutoFetch('inferway').then(() => moneyRotateToHistory('inferway')).catch(() => {});
+  const st = iwPoolStats(state.inferway);
+  renderEnergyGauge($('iw-energy'), {
+    title: 'Inferway · запас пула',
+    pct: st.remPct,
+    sub: [
+      `<span><span class="text-ink font-semibold">${st.total}</span> ключей</span>`,
+      `<span class="text-azure">${st.live} 🟢 LIVE</span>`,
+      st.dead > 0 ? `<span class="text-crimson/80">${st.dead} 🔴 DEAD</span>` : '',
+      st.sumBalance > 0 ? `<span class="text-azure">$${st.sumBalance.toFixed(2)} доступно</span>` : '',
+      st.withBalance ? `<span class="text-faint">${st.withBalance} с балансом</span>` : '',
+    ].filter(Boolean).join(''),
+    note: st.withBalance && st.withBalance < st.total
+      ? 'Запас считается по известным балансам (Σ balance / Σ grant). Клик 💰 у ключа = чек баланса.'
+      : 'Активация → keepalive http://localhost:20197 → api.inferway.ai (напрямую). Ретраи keepalive обязательны: каждый четвёртый запрос кромка Cloudflare отдаёт пустым 403.',
+  });
+}
+
+async function loadIwSessions(probe) {
+  if (probe) $('iw-list').innerHTML = `<div class="p-12 text-center text-sky text-xs">📡 пингую ключи…</div>`;
+  try {
+    const res = await fetch('/__switch/api/iw/sessions' + (probe ? '?probe=1' : ''));
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    state.inferway = data.sessions || [];
+    if ($('nav-count-inferway')) $('nav-count-inferway').textContent = state.inferway.length;
+    await newapiEnsureGhNames(state.inferway);
+    renderIw();
+    renderIwGauge();
+    loadIwModels();
+    loadIwModelMap();
+    if (probe) toast('✓ Inferway: статусы обновлены', 'success');
+  } catch (e) {
+    $('iw-list').innerHTML = `<div class="p-6 text-crimson text-xs">${esc(e.message)}</div>`;
+  }
+}
+
+async function loadIwSessionsLight() {
+  try {
+    const res = await fetch('/__switch/api/iw/sessions');
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    state.inferway = data.sessions || [];
+    if ($('nav-count-inferway')) $('nav-count-inferway').textContent = state.inferway.length;
+    renderIw();
+    renderIwGauge();
+    paintSideBalance();   // сайдбар: цифра активного аккаунта и пул — из тех же данных
+  } catch (e) { /* молча — следующий тик повторит */ }
+}
+async function loadIwModels(force) {
+  const keys = state.inferway
+    .slice()
+    .sort((a, b) => (b.active ? 1 : 0) - (a.active ? 1 : 0))
+    .map(s => s.api_key)
+    .filter(Boolean);
+  if (!keys.length) return $('iw-models-list').innerHTML = '<span class="text-[10px] text-faint">нет ключей</span>';
+  $('iw-models-list').innerHTML = '<span class="text-[10px] text-faint">загрузка…</span>';
+  let lastNote = 'нет данных';
+  for (const key of keys) {
+    try {
+      const res = await fetch('/__switch/api/iw/models?api_key=' + encodeURIComponent(key) + (force ? '&force=1' : ''));
+      const data = await res.json();
+      if (data.ok && data.models?.length) { renderIwModels(data.models); return; }
+      if (data.note) lastNote = data.note;
+    } catch (e) { lastNote = e.message; }
+  }
+  $('iw-models-list').innerHTML = `<span class="text-[10px] text-faint">${esc(lastNote)} · все ключи не вернули моделей</span>`;
+}
+
+async function renderIwModels(models) {
+  if (models) state.iwCatalog = { models, complete: true };
+  if (models) state.iwModels = models;
+  const list = state.iwModels || [];
+  let active = state.iwActiveModel || '';
+  try {
+    const r = await fetch('/__switch/api/iw/active-model');
+    const j = await r.json();
+    if (j.ok && j.model) { state.iwActiveModel = j.model; active = j.model; }
+  } catch {}
+  const publication = window.MODEL_PUBLICATION || null;
+  if (!publication?.renderModelList) return;
+  publication.renderModelList({
+    provider: "inferway",
+    container: 'iw-models-list',
+    models: list,
+    catalog: models ? { models, complete: true } : state.iwCatalog,
+    active,
+    chipOf: (id, row, ctx) => { const isActive = ctx.active;
+    const m = row?.source || row || { id };
+    // 🪤 Акцент вкладки — azure, а azure же во всём дашборде значит «активно».
+    // Красить неактивные чипы в акцент, как это делают go/jw/sk, здесь нельзя: активная
+    // модель перестала бы отличаться от остальных. Неактивные — нейтральные.
+    return modelPublicationChip("inferway", id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer ${isActive ? 'bg-azure/15 border border-azure/50 text-azure' : 'bg-elevated border border-line-soft text-muted hover:border-line'}"
+      onclick='iwSelectModel(${JSON.stringify(id)})'
+      title="клик = применить модель (settings.json + inferway-active-model.txt) · 📋 = копия">
+      ${esc(id)}
+      <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "inferway")' title="Копировать /model id[1m]"
+        class="text-faint hover:text-ink px-1">📋</button>
+    </span>`);
+    },
+  });
+
+  // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
+  // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
+  renderIwModelMap();
+}
+async function iwSelectModel(id) {
+  if (!id) return toast('нет model id', 'warn');
+  try {
+    toast('⏳ применяю ' + id + '…', 'info', 2000);
+    const res = await fetch('/__switch/api/iw/set-model', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: id, modelMap: state.iwModelMap || {} }),
+    });
+    const data = await res.json();
+    if (!data.ok) return toast('Модель: ' + (data.error || '?'), 'error', 5000);
+    state.iwActiveModel = data.model || id;
+    const written = data.settingsModel && data.settingsModel !== data.model
+      ? ` (в settings.json как ${data.settingsModel})` : '';
+    toast('✓ ' + (data.model || id) + written + ' записана. ПЕРЕЗАПУСТИ Claude Code — '
+      + 'живая сессия модель не меняет (или /model ' + (data.model || id) + ' внутри неё)', 'success', 9000);
+    renderIwModels(state.iwModels);
+  } catch (e) { toast('iwSelectModel: ' + e.message, 'error'); }
+}
+
+function renderIw() {
+  const { list: all, total, q } = newapiRows(state.inferway, 'iw');
+  if (!all.length) {
+    $('iw-list').innerHTML = `<div class="p-12 text-center text-faint text-xs">${q
+      ? `по фильтру «${esc(q)}» ничего — 0 из ${total}`
+      : 'пусто — нажми ➕ Добавить (ключ можно не вписывать: откроется регистрация по рефке)'}</div>`;
+    return;
+  }
+  const rows = all.map(s => {
+    const active = !!s.active;
+    const email = s.email || s.name || '';
+    const kJ = JSON.stringify(s.api_key);
+    const idJ = JSON.stringify(s.id || '');
+    const noKey = !isRealKey(s.api_key);   // заглушка вместо ключа — регистрация ещё впереди
+    const keyMask = s.api_key.length > 18 ? '…' + s.api_key.slice(-8) : s.api_key;
+    const statusCell = noKey
+      ? NO_KEY_BADGE
+      : s.status === 'live'
+      ? '<span class="text-azure text-[11px] font-medium">🟢 LIVE</span>'
+      : s.status === 'dead'
+      ? '<span class="text-crimson text-[11px] font-medium">🔴 DEAD</span>'
+      : '<span class="text-faint text-[11px]">⚪ —</span>';
+    const rowClass = s.status === 'dead' ? 'bg-crimson/5' : active ? 'bg-azure/5' : '';
+    const activeTag = active ? '<span class="text-azure mr-1" title="активный">🌟</span>' : '';
+    const balanceCell = iwBalanceCell(s, kJ);
+    // Неактивный ключ нейтральный, а не в акценте вкладки — см. пояснение в renderIwModels.
+    const keyCell = noKey ? noKeyCell(`iwSetKey(${idJ})`) : `<button onclick='iwActivate(${kJ})' title="Сделать активным (keepalive :20197 → api.inferway.ai)"
+          class="font-mono text-[11px] px-2 py-1 rounded border ${active ? 'bg-azure/10 border-azure/50 text-azure' : 'bg-surface border-line-soft text-muted hover:border-line'} transition">${esc(keyMask)}</button>`;    return `<tr data-acct-id="${esc(s.id || '')}" class="hover:bg-elevated/40 transition ${rowClass}">
+      <td class="px-3 py-2.5 text-sm text-ink truncate max-w-[220px]" title="${esc(email)}">
+        ${activeTag}${esc(email)}
+      </td>
+      <td class="px-3 py-2.5">
+        ${keyCell}
+      </td>
+      <td class="px-3 py-2.5 text-center">${statusCell}</td>
+      <td class="px-3 py-2.5 text-center whitespace-nowrap">${balanceCell}</td>
+      <td class="px-3 py-2.5 text-center whitespace-nowrap">${newapiGhBadge(s, 'iw')}</td>
+      <td class="px-3 py-2.5 text-center">${newapiCreatedCell(s)}</td>
+      <td class="px-3 py-2.5 text-right whitespace-nowrap space-x-1">
+        ${noKey ? '' : actBtn(`iwCopyKey(${kJ})`, 'Скопировать API-ключ', '📋', 'sky')}
+        ${actBtn(`iwShare(${idJ})`,     'Поделиться аккаунтом (base64, отдать другу)', '🔗', 'violet')}
+        ${actBtn(`iwSetKey(${idJ})`,    'Вставить/сменить API-ключ', '🔑', 'sky')}
+        ${actBtn(`iwRename(${idJ})`,    'Редактировать email и подпись', '✏️', 'sky')}
+        ${noKey ? '' : actBtn(`iwActivate(${kJ})`, 'Сделать активным', '🤝', 'amber')}
+        ${noKey ? '' : actBtn(`iwPing(${kJ})`,     'Проверить ключ',   '🩺', 'sky')}
+        ${ghCredBtn(s, 'iw', idJ)}
+        ${actBtn(`iwOpenLk(${idJ})`,    noKey ? 'Зарегистрироваться по рефке (браузер аккаунта)' : 'Открыть браузер аккаунта (баланс inferway)', '🌐', 'violet')}
+        ${actBtn(`iwDelete(${idJ})`,    'Удалить аккаунт',        '🗑', 'crimson')}
+      </td>
+    </tr>`;
+  }).join('');
+
+  $('iw-list').innerHTML = table(
+    [
+      { label: 'Email', sort: 'email' },
+      { label: 'API Key' },
+      { label: 'Status', align: 'center', w: 'w-16', sort: 'status' },
+      { label: 'Баланс', align: 'center', w: 'w-24', sort: 'bal-desc' },
+      { label: 'GitHub', align: 'center', w: 'w-28' },
+      { label: 'Добавлен', align: 'center', w: 'w-24', sort: 'date-desc' },
+      { label: 'Actions', align: 'right' },
+    ],
+    rows,
+    newapiFooter(all, total, 'iw', q),
+    { sortProv: 'iw', accent: 'azure' }
+  );
+}
+
+function iwBalanceCell(s, kJ) { return newapiBalanceCell(s, kJ, 'iw'); }
+
+function iwShowAdd(show = true) {
+  $('iw-add-form').classList.toggle('hidden', !show);
+  newapiAddGhReset('iw');
+  if (show) { $('iw-add-email').value = ''; $('iw-add-key').value = ''; $('iw-add-email').focus(); }
+}
+async function iwAdd() {
+  const email = $('iw-add-email').value.trim();
+  const api_key = $('iw-add-key').value.trim();
+  if (!email) return toast('email обязателен', 'warn');
+  try {
+    const res = await fetch('/__switch/api/iw/add', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, api_key, ghId: ghAddPick.iw }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      toast(data.noKey ? '✓ добавлен без ключа — открываю регистрацию по рефке' : '✓ добавлен', 'success');
+      iwShowAdd(false);
+      loadIwSessions(false);
+      // Ключа нет → сразу гоним в браузер аккаунта на регистрацию по рефке.
+      if (data.noKey && data.id) iwOpenLk(data.id);
+    }
+    else toast('Ошибка: ' + data.error, 'error');
+  } catch (e) { toast('Add: ' + e.message, 'error'); }
+}
+
+async function iwDelete(id) {
+  if (!id) return;
+  if (!confirm('Удалить аккаунт?')) return;
+  try {
+    const res = await fetch('/__switch/api/iw/delete', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    const data = await res.json();
+    if (data.ok) { toast('удалён', 'info'); loadIwSessions(false); }
+    else toast('Ошибка: ' + data.error, 'error');
+  } catch (e) { toast('Delete: ' + e.message, 'error'); }
+}
+// Поделиться аккаунтом: снять live-сессию профиля (cookies + localStorage) на
+// бэке и отдать компактный base64-код — авто-копия + окно с кодом (см.
+// openShareCodeModal). Друг вставит его у себя кнопкой 📥.
+async function iwShare(id) {
+  const cur = state.inferway.find(x => x.id === id);
+  if (!cur) return toast('аккаунт не найден', 'error');
+  toast('🔗 снимаю сессию профиля…', 'info', 3000);
+  try {
+    const res = await fetch('/__switch/api/iw/share', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    const note = data.hasSession
+      ? ` (${data.cookieCount} cookies · ${data.originCount} origins)`
+      : ' (без сессии — получателю придётся залогиниться)';
+    // Авто-копия тут ненадёжна (прошло ~7 с с клика — user gesture истёк,
+    // окно могло потерять фокус), поэтому код ВСЕГДА показываем в окне.
+    const copied = await copyToClipboard(data.share, '', { silent: true });
+    openShareCodeModal({
+      provider: 'Inferway',
+      // Показываем, что уезжает вместе с кодом: выдача/бонус/баланс теперь в meta,
+      // получателю не нужно задавать их заново.
+      subtitle: (cur.email || cur.name || id) + ' ·' + note
+        + (typeof cur.balance === 'number' ? ` · баланс $${cur.balance.toFixed(2)} уедет с кодом` : ''),
+      code: data.share,
+      copied,
+    });
+    toast(copied
+      ? '✓ share-код скопирован. Отправь его другу — он вставит его кнопкой 📥' + note
+      : '⚠ авто-копия не сработала — скопируй код из окна (📋 или Ctrl+C)' + note,
+      copied ? 'success' : 'warn', 6000);
+  } catch (e) { toast('share: ' + e.message, 'error'); }
+}
+
+function iwShowImport(show = true) {
+  $('iw-import-form').classList.toggle('hidden', !show);
+  if (show) {
+    $('iw-import-text').value = '';
+    $('iw-import-preview').innerHTML = '';
+    $('iw-import-text').focus();
+  }
+}
+// Импорт чужого share-кода: бэк разбирает base64, кладёт аккаунт в пул и
+// сохраняет его live-сессию — при первом открытии браузера GitHub залогинен.
+async function iwImport() {
+  const share = $('iw-import-text').value.trim();
+  if (!share) return toast('вставь share-код', 'warn');
+  $('iw-import-preview').innerHTML = '<span class="text-violet">импортирую…</span>';
+  try {
+    const res = await fetch('/__switch/api/iw/import', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ share }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    $('iw-import-preview').innerHTML = '';
+    iwShowImport(false);
+    // Выдача/бонус/баланс приезжают в share-коде (meta) — переспрашивать нечего.
+    const bal = typeof data.balance === 'number' ? ` · баланс $${data.balance.toFixed(2)}` : '';
+    toast(`✓ импортирован ${data.email}${data.hasSession ? ' (с сессией)' : ''}${bal}`, 'success', 4000);
+    loadIwSessions(false);
+  } catch (e) {
+    $('iw-import-preview').innerHTML = `<span class="text-crimson">${esc(e.message)}</span>`;
+    toast('import: ' + e.message, 'error');
+  }
+}
+
+// Вставить/сменить API-ключ у существующего аккаунта (берётся в консоли inferway).
+async function iwSetKey(id) {
+  const cur = state.inferway.find(x => x.id === id);
+  if (!cur) return toast('аккаунт не найден', 'error');
+  const msg = [
+    `Вставь API-ключ для аккаунта ${cur.email || cur.name || '?'} (берётся в консоли inferway после GitHub-входа).`,
+    '',
+    `Сейчас: ***${cur.api_key.slice(-6)}`,
+    'Оставь поле пустым и нажми Отмена — ничего не менять.',
+  ].join('\n');
+  // 🪤 Ни префилла 'sk-', ни проверки /^sk-/ — ключ Inferway это inferway_live_…, и
+  // предзаполненное поле превращало вставленный ключ в sk-inferway_live_…, после чего
+  // бэкенд видел «нет ключа».
+  const val = prompt(msg);
+  if (val === null || val.trim() === '') return;
+  const newKey = val.trim();
+  if (!isRealKey(newKey)) {
+    if (!confirm('Ключ не похож на ключ Inferway. Всё равно сохранить?')) return;
+  }
+  try {
+    const res = await fetch('/__switch/api/iw/key', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, api_key: newKey }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    toast(`✓ ключ обновлён ***${newKey.slice(-6)}${data.wasActive ? ' (активный ключ тоже обновлён)' : ''}`, 'success', 4000);
+    loadIwSessions(false);
+  } catch (e) { toast('set-key: ' + e.message, 'error'); }
+}
+// Редактировать аккаунт (подпись) — email и name. В таблице показывается email (fallback на
+// name), поэтому спрашиваем оба: сначала email, потом подпись. Профиль браузера привязан к id,
+// поэтому переименование не рвёт привязку. API-ключ меняется отдельной кнопкой 🔑 (iwSetKey).
+async function iwRename(id) {
+  const cur = state.inferway.find(x => x.id === id);
+  if (!cur) return toast('аккаунт не найден', 'error');
+  const emailVal = prompt('Редактировать аккаунт 1/2.\n\nemail (показывается в таблице):', cur.email || '');
+  if (emailVal === null) return;
+  const email = emailVal.trim();
+  if (!email) return toast('email не может быть пустым', 'warn');
+  const nameVal = prompt('Редактировать аккаунт 2/2.\n\nname (подпись):', cur.name || '');
+  if (nameVal === null) return;
+  const name = nameVal.trim();
+  if (!name) return toast('name не может быть пустым', 'warn');
+  try {
+    const res = await fetch('/__switch/api/iw/rename', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, email, name }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    toast(`✓ аккаунт обновлён → ${data.email} (${data.name})`, 'success', 3000);
+    loadIwSessions(false);
+  } catch (e) { toast('rename: ' + e.message, 'error'); }
+}
+
+async function iwActivate(api_key) {
+  try {
+    const res = await fetch('/__switch/api/iw/activate', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ api_key }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      toast(`🌟 Активен: ${data.email} (${data.mask}) — на следующем запросе`, 'success', 5000);
+      state.current = 'inferway';
+      state.urls.inferway = 'http://localhost:20197';
+      paintStatus();
+      loadIwSessions(false);
+    } else toast('Ошибка: ' + data.error, 'error');
+  } catch (e) { toast('Activate: ' + e.message, 'error'); }
+}
+async function iwPing(api_key) {
+  try {
+    toast('🩺 проверяю один ключ…', 'info', 2000);
+    const res = await fetch('/__switch/api/iw/ping?api_key=' + encodeURIComponent(api_key));
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    const idx = state.inferway.findIndex(x => x.api_key === api_key);
+    if (idx >= 0) state.inferway[idx].status = data.status;
+    renderIw();
+    renderIwGauge();
+    toast(data.status === 'live' ? '🟢 ключ живой' : '🔴 ключ мёртв', data.status === 'live' ? 'success' : 'error', 3000);
+  } catch (e) { toast('ping: ' + e.message, 'error'); }
+}
+
+async function iwCheckBalance(api_key) {
+  try {
+    toast('💰 считаю баланс…', 'info', 2000);
+    const res = await fetch('/__switch/api/iw/balance?api_key=' + encodeURIComponent(api_key));
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    const s = state.inferway.find(x => x.api_key === api_key);
+    if (s) {
+      s.status = data.status;
+      if (data.status === 'live') {
+        s.spent = data.spent; s.balance = data.balance;
+        s.balanceSource = data.balanceSource; s.granted = data.granted; s.selfError = data.selfError;
+        applySelfSeen(s, data);
+      }
+      s.balanceCheckedAt = new Date().toISOString();
+    }
+    renderIw();
+    renderIwGauge();
+    if (data.status === 'live') {
+      const lbl = balSrcLabel(data);
+      toast(`💰 баланс ${Number(data.balance).toFixed(2)} (${lbl} · потрачено ${Number(data.spent).toFixed(2)})`, 'success', 4000);
+    }
+    else if (data.status === 'dead') toast('🔴 ключ мёртв', 'error', 3000);
+    else toast('⚪ не удалось посчитать: ' + (data.error || 'неизвестно'), 'warn', 4000);
+  } catch (e) { toast('balance: ' + e.message, 'error'); }
+}
+async function iwCheckAllBalances() {
+  $('iw-list').innerHTML = `<div class="p-12 text-center text-amber text-xs">💳 считаю балансы всех ключей…</div>`;
+  try {
+    const res = await fetch('/__switch/api/iw/sessions?balance=1');
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+    state.inferway = data.sessions || [];
+    renderIw();
+    renderIwGauge();
+    balanceBatchToast(state.inferway);
+  } catch (e) {
+    $('iw-list').innerHTML = `<div class="p-6 text-crimson text-xs">${esc(e.message)}</div>`;
+    toast('балансы: ' + e.message, 'error');
+  }
+}
+
+function iwSetBalance(api_key) {
+  return newapiSetBalanceUI('iw', api_key, () => state.inferway, () => { renderIw(); renderIwGauge(); });
+}
+
+function iwMapProfiles() {
+  return newapiMapProfilesUI('iw', () => loadIwSessions(false));
+}
+
+async function iwOpenLk(id) {
+  if (!id) return;
+  try {
+    const res = await fetch('/__switch/api/iw/session/open', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    toast(data.already
+      ? '🌐 браузер этого аккаунта уже открыт'
+      : data.mode === 'register'
+      ? '🌐 открылась регистрация по рефке — зарегайся через GitHub, потом вставь ключ кнопкой 🔑'
+      : '🌐 браузер аккаунта открыт на балансе', 'success', 7000);
+  } catch (e) { toast('ЛК: ' + e.message, 'error'); }
+}
+
+async function iwCopyKey(api_key) {
+  try {
+    await navigator.clipboard.writeText(api_key);
+    toast(`📋 ключ ***${api_key.slice(-6)} скопирован`, 'success', 2500);
+  } catch (e) { toast('копировать: ' + e.message, 'error'); }
+}
+// Настраиваемый маппинг opus/sonnet/haiku → inferway-модели (как в Custom).
+// Каталог тут opus-only, поэтому «правильный» набор — opus → claude-opus-5,
+// sonnet и haiku → claude-opus-4-8. Пустой тир = «model not supported» без ретрая.
+async function loadIwModelMap() {
+  try {
+    const res = await fetch('/__switch/api/iw/modelmap');
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || '?');
+    state.iwModelMap = data.modelMap || {};
+    renderIwModelMap();
+  } catch (e) { /* модельмап может отсутствовать — не критично */ }
+}
+
+async function renderIwModelMap() {
+  const mm = state.iwModelMap || {};
+  const models = (state.iwModels || []).map(m => m.id);
+  // Сохранённые цели держим в опциях ВСЕГДА: /iw/models ходит в апстрим и приезжает
+  // позже локального modelmap, а select без своей option показывает «— как есть —»,
+  // т.е. маппинг выглядит выключённым, хотя inferway-modelmap.json на месте (и
+  // 💾 Сохранить в этот момент затирал его null'ами). Дубли режет Set.
+  const opts = [...new Set(['', ...models, mm.opus, mm.sonnet, mm.haiku].filter(v => typeof v === 'string'))];
+  const sel = (name) => {
+    const val = mm[name] || '';
+    const o = opts.map(id => `<option value="${esc(id)}"${id === val ? ' selected' : ''}>${id ? esc(id) : '— как есть —'}</option>`).join('');
+    return `<label class="flex flex-col gap-1"><span class="text-[10px] text-faint">${name}</span>
+      <select id="iw-mm-${name}" class="text-xs bg-elevated border border-line-soft rounded-lg px-2 py-1.5 w-full">${o}</select></label>`;
+  };
+  $('iw-modelmap-sel').innerHTML = `<div class="flex gap-2 items-end flex-wrap">
+    ${sel('opus')}${sel('sonnet')}${sel('haiku')}
+    <button onclick='iwSaveModelMap()' class="text-xs px-3 py-2 bg-azure/10 border border-azure/50 text-azure rounded-lg hover:bg-azure/20 font-medium">💾 Сохранить</button>
+  </div>`;
+}
+
+async function iwSaveModelMap() {
+  const mm = {
+    opus: $('iw-mm-opus')?.value || '',
+    sonnet: $('iw-mm-sonnet')?.value || '',
+    haiku: $('iw-mm-haiku')?.value || '',
+  };
+  try {
+    const res = await fetch('/__switch/api/iw/modelmap', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ opus: mm.opus, sonnet: mm.sonnet, haiku: mm.haiku }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      state.iwModelMap = data.modelMap || mm;
       toast('✓ маппинг сохранён', 'success', 4000);
     } else toast('Ошибка: ' + data.error, 'error');
   } catch (e) { toast('modelmap: ' + e.message, 'error'); }
@@ -39632,6 +41513,8 @@ const GH_USE_META = {
   go: { icon: '🌐', short: 'GO', label: 'GoRouter',    badge: 'bg-violet/15 text-violet border-violet/40' },
   jw: { icon: '👷', short: 'JW', label: 'JustWoker',   badge: 'bg-amber/15  text-amber  border-amber/40' },
   kk: { icon: '🪙', short: 'KK', label: 'KKtoken',     badge: 'bg-emerald/15 text-emerald border-emerald/40' },
+  ns: { icon: '🌌', short: 'NS', label: 'Nous',     badge: 'bg-purple/15 text-purple border-purple/40' },
+  iw: { icon: '🧭', short: 'IW', label: 'Inferway',     badge: 'bg-azure/15 text-azure border-azure/40' },
   mb: { icon: '🏄', short: 'MB', label: 'Malibu',     badge: 'bg-teal/15 text-teal border-teal/40' },
   tq: { icon: '⚡', short: 'TQ', label: 'TalosAPI',     badge: 'bg-fuchsia/15 text-fuchsia border-fuchsia/40' },
   fg: { icon: '🐴', short: 'FG', label: 'FreeGG',     badge: 'bg-red/15 text-red border-red/40' },
@@ -39693,7 +41576,7 @@ async function ghOpenUsed(id) {
   // Пулы нужны, чтобы предложить конкретную запись для привязки. Тянем только те,
   // которых ещё нет в памяти: вкладку шлюза могли и не открывать за сессию.
   for (const [tag, meta] of Object.entries(NEWAPI_SEED_PROV)) {
-    const key = { ar: 'agentrouter', go: 'gorouter', tb: 'tabi', xp: 'xpeach', jw: 'justwoker', sk: 'seekai', ts: 'truesota', kk: 'kktoken', mb: 'malibu', tq: 'talos', fg: 'freegg', kv: 'kvotum', pm: 'premier', cp: 'cleanapis', ab: 'artbloom', fx: 'fxqidian', bd: 'budsin', nv: 'nova' }[tag];
+    const key = { ar: 'agentrouter', go: 'gorouter', tb: 'tabi', xp: 'xpeach', jw: 'justwoker', sk: 'seekai', ts: 'truesota', kk: 'kktoken', ns: 'nous', iw: 'inferway', mb: 'malibu', tq: 'talos', fg: 'freegg', kv: 'kvotum', pm: 'premier', cp: 'cleanapis', ab: 'artbloom', fx: 'fxqidian', bd: 'budsin', nv: 'nova' }[tag];
     if (state.loaded[key]) continue;
     try { await meta.reload(); } catch (e) { /* пул недоступен — покажем без списка записей */ }
   }
@@ -41899,84 +43782,80 @@ function moneyAutoAnyKnown() {
   for (const k of Object.keys(moneyAutoLast)) if (moneyAutoLast[k] && moneyAutoLast[k].shared) return moneyAutoLast[k];
   return null;
 }
+// Тумблер живёт в футере сайдбара, а НЕ в карточке ACTIVE: в бэкенде он один общий на
+// все шлюзы (moneyAutoShared.enabled), и внутри карточки мульти-провайдера он читался
+// как «к какому из шести шлюзов он относится?». Здесь он стоит в блоке глобальных ручек
+// панели, работает на любой вкладке и не отнимает у карточки ни пикселя под модели.
 function paintSideAuto() {
   const row = $('side-auto'), btn = $('side-auto-toggle'), knob = $('side-auto-knob'), lbl = $('side-auto-label');
   if (!row || !btn || !knob || !lbl) return;
-  const kind = sideAutoKind();
-  if (!kind) { row.classList.add('hidden'); return; }
   row.classList.remove('hidden');
 
-  let on = false, title = '';
-  if (kind === 'money') {
-    const mp = MONEY_PROVIDERS[state.current];
-    const st = moneyAutoLast[state.current];
-    // Тумблер на бэкенде общий, поэтому его состояние известно из статуса ЛЮБОГО шлюза.
-    // Нужно ровно в момент смены провайдера: статус нового ещё не пришёл (тик 10с), и без
-    // этого строка мигала бы «выключено» на том, что владелец только что включил.
-    const flag = st || moneyAutoAnyKnown();
-    on = !!(flag && flag.enabled);
-    // А вот ЦИФРЫ пула — только свои: чужие соврали бы про этот шлюз.
-    lbl.textContent = `авторотация · rotate ${st && Number.isFinite(st.switches) ? st.switches : 0}`;
-    const ready = st && typeof st.poolReady === 'number' ? st.poolReady : null;
-    const quotaUnit = !!mp.quotaUnit;
-    const poolTail = !quotaUnit && st && st.poolBalance != null ? ` (${mp.sym || '$'}${st.poolBalance.toFixed(2)} в пуле)` : '';
-    title = `${mp.label}: авторотация аккаунтов внутри этого шлюза.\n`
-      + (quotaUnit
-        ? `Шлюз отказал по дневному лимиту → прокси уходит на следующий аккаунт пула и повторяет запрос, `
-        : `Шлюз отказал «нет баланса» или ключ мёртв → прокси уходит на следующий аккаунт с деньгами и повторяет запрос, `)
-      + `Claude Code ошибки не видит.\n`
-      + `Тумблер ОДИН на все шлюзы: включил здесь — работает и на AgentRouter, GoRouter, JustWoker, Tabi, XPeach, Premier. Смена провайдера его не выключает.\n`
-      + (quotaUnit
-        ? `Порога в долларах нет. Среди аккаунтов с известной ненулевой квотой первым проверяется тот, у кого меньше всего осталось в процентах.`
-        : `Порога по балансу нет — реагируем на отказ, а не на цифру в кеше (она обновляется раз в минуту и врёт).\n`
-          + `Кандидат — самый маленький баланс, которому хватает: доедаем огрызки, жирные аккаунты остаются в резерве.`)
-      + (ready != null ? `\nГодных к подмене сейчас у ${mp.label}: ${ready}${poolTail}.` : '')
-      + (st && st.lastSwitch ? `\nПоследняя подмена: ${fmAgo(st.lastSwitch)}.` : '');
-  } else {
-    on = !!(fmAutoLast && fmAutoLast.enabled);
-    lbl.textContent = 'авто-подмена $0';
-    title = 'FreeModel: подмена аккаунта, когда на активном кончились деньги или выжрано окно.\n'
-      + 'Настройки и журнал подмен — на вкладке FreeModel.';
-  }
+  // Тумблер общий, поэтому состояние годится из статуса ЛЮБОГО шлюза с `shared: true`.
+  // Статус активного шлюза приоритетнее: он обновляется тиком чаще остальных.
+  const own = moneyAutoLast[state.current];
+  const flag = (own && own.shared ? own : null) || ((own && !own.shared) ? own : moneyAutoAnyKnown());
+  const on = !!(flag && flag.enabled);
+  const cntEl = $('side-auto-count');
+  const total = flag && Number.isFinite(flag.totalSwitches) ? flag.totalSwitches : null;
+
+  const kind = sideAutoKind();
+  const mp = kind === 'money' ? MONEY_PROVIDERS[state.current] : null;
+  lbl.textContent = 'Авторотация';
+  if (cntEl) cntEl.textContent = on ? (total != null ? `· ${total}` : '') : '· выкл';
+
   btn.setAttribute('aria-checked', on ? 'true' : 'false');
-  btn.title = title;
-  btn.className = 'shrink-0 relative w-9 h-5 rounded-full border transition-colors disabled:opacity-50 '
+  btn.title = 'Общая авторотация пулов на всех шлюзах (AgentRouter, GoRouter, Premier, Malibu, KVOTUM…).\n'
+    + 'При отказе по балансу или суточному лимиту прокси сам берёт следующий живой ключ — Claude Code ошибки не видит.\n'
+    + 'Смена провайдера её не выключает.'
+    + (total != null ? `\nПодмен с открытия панели: ${total}.` : '')
+    + (mp ? `\nСейчас активен ${mp.label}.` : '');
+  btn.className = 'shrink-0 relative w-8 h-[18px] rounded-full border transition-colors disabled:opacity-50 '
     + (on ? 'bg-azure/25 border-azure/70' : 'bg-elevated border-line-soft hover:border-azure/50');
   knob.className = 'absolute top-1/2 -translate-y-1/2 w-3 h-3 rounded-full transition-all duration-200 '
-    + (on ? 'left-[19px] bg-azure' : 'left-[3px] bg-dim');
-  lbl.className = 'truncate ' + (on ? 'text-azure' : 'text-dim');
+    + (on ? 'left-[15px] bg-azure' : 'left-[2px] bg-dim');
+  lbl.className = 'font-medium truncate ' + (on ? 'text-azure' : 'text-muted');
+}
+// Шлюз, через который дёргаем общий флаг: ручка живёт на любом денежном шлюзе, а флаг в
+// файле один. Берём активный, иначе любой известный — иначе на вкладке Health тумблер
+// оказался бы мёртвым.
+function sideAutoEndpoints() {
+  const kind = sideAutoKind();
+  if (kind === 'fm') return { kind: 'fm', p: 'fm' };
+  if (kind === 'money') return { kind: 'money', p: MONEY_PROVIDERS[state.current].p };
+  const ready = Object.keys(moneyAutoLast).find(k => moneyAutoLast[k] && moneyAutoLast[k].shared);
+  const prov = ready || Object.keys(MONEY_PROVIDERS).find(k => MONEY_PROVIDERS[k].p === 'ar') || Object.keys(MONEY_PROVIDERS)[0];
+  return { kind: 'money', p: MONEY_PROVIDERS[prov].p, prov };
 }
 async function sideAutoToggle() {
-  const kind = sideAutoKind();
-  if (!kind) return;
+  const { kind, p, prov } = sideAutoEndpoints();
   if (kind === 'fm') return fmAutoToggle();   // у FreeModel своя ручка, дублировать нечего
-  const p = state.current;
-  const mp = MONEY_PROVIDERS[p];
   const btn = $('side-auto-toggle');
-  const enable = !(moneyAutoLast[p] && moneyAutoLast[p].enabled);
-  btn.disabled = true;
+  const known = moneyAutoLast[prov] || moneyAutoAnyKnown();
+  const enable = !(known && known.enabled);
+  if (btn) btn.disabled = true;
   try {
-    const res = await fetch(`/__switch/api/${mp.p}/auto/${enable ? 'start' : 'stop'}`, { method: 'POST' });
+    const res = await fetch(`/__switch/api/${p}/auto/${enable ? 'start' : 'stop'}`, { method: 'POST' });
     const st = await res.json();
     if (!res.ok) throw new Error(st.error || 'не применилось');
-    moneyAutoLast[p] = st;
-    // Тумблер на бэкенде общий на все шлюзы, а кеш статусов здесь — по шлюзу, и тик
-    // обновляет только АКТИВНЫЙ провайдер. Без этой строки заголовок журнала подмен на
-    // соседней вкладке показывал бы «выключена» до её собственного опроса.
-    // `shared` — чтобы не соврать в паре со старым процессом :8200 (там флаг по шлюзу).
+    if (prov) moneyAutoLast[prov] = st;
+    // Флаг общий: после клика состояние соседних шлюзов известно без их собственного опроса.
     if (st.shared) for (const k of Object.keys(moneyAutoLast)) {
-      if (moneyAutoLast[k] && k !== p) moneyAutoLast[k].enabled = st.enabled;
+      if (moneyAutoLast[k]) {
+        moneyAutoLast[k].enabled = st.enabled;
+        if (st.totalSwitches != null) moneyAutoLast[k].totalSwitches = st.totalSwitches;
+      }
     }
     paintSideAuto();
-    if (typeof moneyRotateToHistory === 'function') moneyRotateToHistory(p);
-    const scope = st.shared ? 'на всех шлюзах' : `у ${mp.label}`;
+    if (prov && typeof moneyRotateToHistory === 'function') moneyRotateToHistory(prov);
+    const scope = st.shared ? 'на всех шлюзах' : 'у активного шлюза';
     toast(enable
-      ? `✓ Авторотация включена ${scope}${st.poolReady ? ` · у ${mp.label} ${st.poolReady} аккаунтов готовы подхватить` : ''}`
+      ? `✓ Авторотация включена ${scope}`
       : `Авторотация выключена ${scope}`, enable ? 'success' : 'warn');
   } catch (e) {
     toast('Авторотация: ' + e.message, 'error');
   } finally {
-    btn.disabled = false;
+    if (btn) btn.disabled = false;
   }
 }
 // Совместимость с fmAutoApplyStatus: тот зовёт updateSideAuto на каждом своём тике.
@@ -42096,6 +43975,8 @@ const MONEY_PROVIDERS = {
   // заявлено), но бэкенд в резерве округляет расход вверх до $5 (KK_GRANT_STEP), и
   // знаменатель шкалы должен совпадать с этим шагом, иначе процент запаса поедет.
   kktoken:     { id: 'kktoken',     p: 'kk', stateKey: 'kktoken',     base: 5,   sym: '$',  label: 'KKtoken',     icon: '🪙', color: 'emerald', reload: () => loadKkSessionsLight() },
+  nous:     { id: 'nous',     p: 'ns', stateKey: 'nous',     base: 5,   sym: '$',  label: 'Nous',     icon: '🌌', color: 'purple', reload: () => loadNsSessionsLight() },
+  inferway:     { id: 'inferway',     p: 'iw', stateKey: 'inferway',     base: 5,   sym: '$',  label: 'Inferway',     icon: '🧭', color: 'azure', reload: () => loadIwSessionsLight() },
   // quotaUnit: у Malibu нет денег на donation-аккаунте, зато есть дневная квота
   // токенов (1M/сутки) - она и есть «баланс» для авторотации и карточки сайдбара.
   malibu:     { id: 'malibu',     p: 'mb', stateKey: 'malibu',     base: 5,   sym: '$',  label: 'Malibu',     icon: '🏄', color: 'teal', quotaUnit: true, reload: () => loadMbSessionsLight() },
@@ -42172,79 +44053,14 @@ async function moneySessions(id, force = false) {
 // (решение владельца — обход всех 22 аккаунтов = пачка запросов в billing каждую
 // минуту, это похоже на абуз). Значит цифра пула считается по кешу, где неактивные
 // ключи могут быть двухдневными. Это сказано в подсказке, а не спрятано.
+// Баланс активного аккаунта больше НЕ рисуется в сайдбаре отдельным блоком: те же деньги
+// теперь стоят строкой в «Индексе шлюзов», а их приносит бэкенд (/__switch/api/active-feed)
+// сразу по всем шлюзам, через которые реально шли запросы. Функция оставлена именем-заглушкой:
+// её зовут из каждого загрузчика пула (34 места), и вычищать эти вызовы значило бы править
+// рабочие вкладки ради косметики. Шим просто перечитывает ленту — цифра обновляется сразу
+// после перезагрузки пула, как раньше.
 function paintSideBalance() {
-  const box = $('side-balance');
-  if (!box) return;
-  const mp = MONEY_PROVIDERS[state.current];
-  const accounts = mp ? (state[mp.stateKey] || []) : [];
-  const act = accounts.find(s => s && s.active);
-  // Квота токенов (Malibu): у donation-аккаунта денег $0, но это не «пусто» -
-  // дневной лимит и есть запас. Ветка стоит ДО денежной, иначе карточка честно
-  // рисовала бы «$0.00» при 867k доступных токенов.
-  const q = act && act.quota;
-  if (mp && act && q && q.unit === 'tokens' && Number.isFinite(q.remaining) && Number.isFinite(q.limit) && q.limit > 0) {
-    const pct = Math.max(0, Math.min(100, Math.round((q.remaining / q.limit) * 100)));
-    const num = `${fmtTok(q.remaining)} / ${fmtTok(q.limit)}`;
-    const barColor = energyColorName(pct);
-    const sig = `q|${num}|${pct}|${barColor}|${q.checkedAt || act.balanceCheckedAt || ''}`;
-    box.classList.remove('hidden');
-    if (box.dataset.sbSig === sig) return;
-    box.dataset.sbSig = sig;
-    const numEl = $('side-bal-num'), freshEl = $('side-bal-fresh'), poolEl = $('side-bal-pool'), barEl = $('side-bal-bar');
-    if (numEl) {
-      numEl.textContent = num;
-      numEl.className = `font-semibold ${pct <= 10 ? 'text-crimson' : pct <= 30 ? 'text-amber' : 'text-teal'}`;
-    }
-    if (freshEl) freshEl.innerHTML = balanceFreshMark(act);
-    if (poolEl) poolEl.textContent = `токенов/сутки · ${pct}%`;
-    if (barEl) {
-      barEl.style.width = pct + '%';
-      barEl.style.background = `var(--color-${barColor})`;
-    }
-    box.title = `${mp.label}: активный аккаунт ${act.name || act.email || '—'} - дневной бесплатный лимит ${fmtTok(q.limit)} токенов.`
-      + `\nОсталось ${q.remaining} (${pct}%)${q.resetAt ? `, сброс ${new Date(q.resetAt).toLocaleString('ru-RU')}` : ''}.`
-      + `\nПотрачено ${Number.isFinite(q.used) ? q.used : Math.max(0, q.limit - q.remaining)} токенов за день.`
-      + `\nДеньги аккаунта - отдельная цифра (для депозита и платных моделей).`;
-    return;
-  }
-  if (!mp || mp.noMoney || !act || typeof act.balance !== 'number') { box.classList.add('hidden'); return; }
-
-  const st = poolMoneyStat(accounts, mp.base);
-  const pct = st.sumGrant > 0 ? Math.max(0, Math.min(100, Math.round((st.sumBalance / st.sumGrant) * 100))) : 0;
-  const shown = Math.max(0, act.balance);   // минус физически невозможен, см. newapiBalanceCell
-  const sym = mp.sym || '$';
-  // Деньги на мёртвом/безключевом аккаунте — не деньги (balanceUsable): забрать нельзя,
-  // и в пул они не идут. Поймано на XPeach: активный ключ dead, а бейдж бодро показывал
-  // 🍑10.00 при пуле 🍑0.00. Показываем 🔴, как это делает ячейка баланса в таблице.
-  const usable = balanceUsable(act);
-  const num = usable ? `${sym}${shown.toFixed(2)}` : '🔴';
-  const pool = `пул ${sym}${st.sumBalance.toFixed(2)} · ${st.withBalance}`;
-  const barColor = energyColorName(pct);
-
-  // Diff-обновление: тик ходит каждые 10с, а paintStatus — каждые 5с. Переписывать
-  // разметку на каждый проход = мерцание текста и рестарт CSS-перехода полосы.
-  const sig = `${num}|${pool}|${pct}|${barColor}|${act.balanceCheckedAt || ''}`;
-  box.classList.remove('hidden');
-  if (box.dataset.sbSig === sig) return;
-  box.dataset.sbSig = sig;
-
-  const numEl = $('side-bal-num'), freshEl = $('side-bal-fresh'), poolEl = $('side-bal-pool'), barEl = $('side-bal-bar');
-  if (numEl) {
-    numEl.textContent = num;
-    numEl.className = `font-semibold ${usable ? balanceColor(shown, mp.minBal) : 'text-crimson'}`;
-  }
-  if (freshEl) freshEl.innerHTML = balanceFreshMark(act);
-  if (poolEl) poolEl.textContent = pool;
-  if (barEl) {
-    barEl.style.width = pct + '%';
-    barEl.style.background = `var(--color-${barColor})`;
-  }
-  box.title = `${mp.label}: активный аккаунт ${act.name || act.email || '—'} — `
-    + (usable ? `${num} (та же цифра, что в статус-баре Claude Code)`
-              : `ключ ${act.status === 'no_key' ? 'отсутствует' : 'мёртв'}, остаток забрать нельзя`)
-    + `\nПул: ${sym}${st.sumBalance.toFixed(2)} на ${st.withBalance} живых ключах из ${st.total}`
-    + `, запас ${pct}% от выданного (${sym}${st.sumGrant.toFixed(0)})`
-    + `\nПересчитывается только активный ключ — у остальных цифра из кеша, может быть вчерашней.`;
+  try { if (typeof activeFeedTick === 'function') activeFeedTick(); } catch (e) { console.warn('[active] refresh fail', e); }
 }
 
 // Свой тик для бейджа. Зачем отдельный, когда state[stateKey] и так наполняют
@@ -42265,7 +44081,15 @@ async function sideBalanceTick() {
   // на вкладке «Финансы», и должен работать даже когда открыт не денежный шлюз.
   try { topUpWatch(); } catch (e) { console.warn('[fin] top-up watch fail', e); }
   const prov = state.current;
-  if (!MONEY_PROVIDERS[prov]) return;
+  if (!MONEY_PROVIDERS[prov]) {
+    // Не денежный шлюз: детект подмены и состояние общего тумблера всё равно нужны —
+    // тумблер общий, и его флаг читается с любого шлюза (см. sideAutoEndpoints).
+    if (!Object.keys(moneyAutoLast).length) {
+      await moneyAutoFetch(Object.keys(MONEY_PROVIDERS)[0]);
+      paintSideAuto();
+    }
+    return;
+  }
   // Троттл, потому что зовут из двух мест: свой интервал и paintStatus (тот дёргается
   // каждые 5с). Смена провайдера троттл обходит — цифра должна переехать сразу.
   const switched = prov !== _sideBalProv;
@@ -42273,7 +44097,6 @@ async function sideBalanceTick() {
   _sideBalLastAt = Date.now();
   _sideBalProv = prov;
   const accounts = await moneySessions(prov, true);
-  paintSideBalance();
   // Подмену активного аккаунта видно сразу, без F5 (см. sideDetectRotation).
   const rotated = sideDetectRotation(prov, accounts);
   // Состояние тумблера авторотации того же провайдера. Дёшево (чтение памяти
@@ -45709,7 +47532,7 @@ const TABS_CONFIG_KEY = 'dashboard-tabs-config-v1';
 // 10.09: `media` добавлена сразу за `custom` — она потребляет каталог моделей тех же
 // кастом-провайдеров. Заменила `video` и `image`, которых в этом списке не было НИКОГДА:
 // обе были хранилищами ключей без генерации и в сайдбаре по умолчанию не показывались.
-const DEFAULT_TABS_VISIBLE = ['fin', 'league', 'github', 'outlook', 'google', 'gemini', 'agentrouter', 'gorouter', 'justwoker', 'kktoken', 'malibu', 'talos', 'uncensoredlabs', 'xingchi', 'freegg', 'apinex', 'kvotum', 'threerouter', 'premier', 'vani', 'dacall', 'cleanapis', 'artbloom', 'fxqidian', 'lsapi', 'budsin', 'nova', 'odyssey', 'bai', 'getunikey', 'aipm', 'hcnsec', 'aikeysapi', 'rumeng', 'tabi', 'seekai', 'custom', 'a6api', 'media', 'gazai', 'plugins', 'health', 'models', 'api-gateway', 'routes', 'settings'];
+const DEFAULT_TABS_VISIBLE = ['fin', 'league', 'github', 'outlook', 'google', 'gemini', 'agentrouter', 'gorouter', 'justwoker', 'kktoken', 'nous', 'inferway', 'malibu', 'talos', 'uncensoredlabs', 'xingchi', 'freegg', 'apinex', 'kvotum', 'threerouter', 'premier', 'vani', 'dacall', 'cleanapis', 'artbloom', 'fxqidian', 'lsapi', 'budsin', 'nova', 'odyssey', 'bai', 'getunikey', 'aipm', 'hcnsec', 'aikeysapi', 'rumeng', 'tabi', 'seekai', 'custom', 'a6api', 'media', 'gazai', 'plugins', 'health', 'models', 'api-gateway', 'routes', 'settings'];
 const EXTRA_NAV = [
   { key: 'whoami', icon: '🔍', label: 'Whoami' },
   { key: 'memory', icon: '🕯', label: 'Чтим память' },
@@ -46307,6 +48130,8 @@ function autoRefreshTick() {
       case 'seekai':        loadSkSessionsLight(); break;
       case 'truesota':      loadTsSessionsLight(); break;
       case 'kktoken':       loadKkSessionsLight(); break;
+      case 'nous':       loadNsSessionsLight(); break;
+      case 'inferway':       loadIwSessionsLight(); break;
       case 'malibu':       loadMbSessionsLight(); break;
       case 'talos':       loadTqSessionsLight(); loadTqModels(); break;
       case 'uncensoredlabs':       loadUcSessionsLight(); break;
@@ -46357,6 +48182,394 @@ function autoRefreshTick() {
   // значит active-ключ известен даже на первом тике после открытия вкладки.
   try { nudgeActiveBalance(tab); } catch (e) { console.warn('[auto] bal-nudge fail', tab, e); }
 }
+
+// ══ ACTIVE: Индекс шлюзов ════════════════════════════════════════════════════
+// Одна строка = один шлюз: слева имя, справа остаток; под ним веткой └ те модели,
+// которые прямо сейчас генерируют. Список строится по РЕАЛЬНЫМ запросам за последние
+// 30 минут (token-usage.jsonl), а не по «активному провайдеру»: в двух окнах разных
+// харнессов легко работают разные шлюзы одновременно, и карточка одного активного
+// провайдера про них молчала. Данные собирает бэкенд /__switch/api/active-feed —
+// дашборд не ходит в чужие API и не жжёт WAF-рейт-лимит.
+const ACTIVE_FEED_POLL_MS = 7000;
+const ACTIVE_BASE_H = 137;
+const ACTIVE_MAX_H = 400;
+const ACTIVE_TAB_ALIAS = {
+  apihelper: 'freemodel', freemodel_rotator: 'freemodel', fm_openai: 'freemodel',
+  vyce_openai: 'vyceai', omniroute: 'omniroute-pool', official: 'claude',
+};
+let _activeFeedData = null;
+let _activeFeedSig = '';
+let _activeFold = localStorage.getItem('opencode_active_folded') === '1';
+let _activeH = Number(localStorage.getItem('opencode_active_h')) || ACTIVE_BASE_H;
+// Остаток денег показывается всегда — это главная цифра строки. Переключается только
+// СКОРОСТЬ на строках моделей: 'live' — текущая, 'avg' — средняя за окно.
+// Баланс: 'pool' — весь пул (по умолчанию), 'account' — текущий аккаунт. Скорость больше не
+// переключается: текущая и средняя стоят рядом (см. activeReadingNode).
+let _balanceMode = localStorage.getItem('opencode_active_balance_mode') === 'account' ? 'account' : 'pool';
+
+// Скорость генерации: число (в том числе честный 0) — голубое, «нет генерации» —
+// измерений не было в живом окне, «нет замера» — замер невозможен (не стрим/оборвался).
+// Разделение важно: 0 ток/с — это работающий, но застрявший стрим, и путать его с
+// простоем нельзя.
+// Скорость показывается ОБОИМИ значениями сразу: «68 · ~54 ток/с». Владелец поднял именно
+// этот вопрос, поэтому среднее не спрятано за кликом — оно стоит рядом и помечено тильдой,
+// а живая цифра остаётся первой, потому что она про «сейчас».
+function activeReadingNode(rate, avg) {
+  const wrap = document.createElement('span');
+  wrap.className = 'live-reading';
+  const visual = document.createElement('span');
+  visual.setAttribute('aria-hidden', 'true');
+  const spoken = document.createElement('span');
+  spoken.className = 'sr-only';
+  const hasLive = typeof rate === 'number';
+  const hasAvg = typeof avg === 'number';
+  if (hasLive || hasAvg) {
+    if (hasLive) {
+      const num = document.createElement('span');
+      num.className = 'live-reading__number';
+      num.textContent = String(rate);
+      visual.append(num);
+    }
+    if (hasLive && hasAvg) {
+      const sep = document.createElement('span');
+      sep.className = 'live-reading__sep';
+      sep.textContent = ' · ';
+      visual.append(sep);
+    }
+    if (hasAvg) {
+      const avgWrap = document.createElement('span');
+      avgWrap.className = 'live-reading__avg';
+      avgWrap.textContent = `~${avg}`;
+      visual.append(avgWrap);
+    }
+    visual.append(document.createTextNode(hasLive ? ' ток/с' : ' ток/с')); 
+    spoken.textContent = [
+      hasLive ? `Токенов в секунду: ${rate}` : null,
+      hasAvg ? `в среднем ${avg}` : null,
+    ].filter(Boolean).join(', ');
+  } else if (rate === 'idle') {
+    visual.textContent = 'нет генерации';
+    spoken.textContent = 'Нет генерации';
+  } else {
+    visual.textContent = 'нет замера';
+    spoken.textContent = 'Нет замера скорости';
+  }
+  wrap.append(visual, spoken);
+  return wrap;
+}
+
+function activeProviderTab(id) {
+  const name = ACTIVE_TAB_ALIAS[id] || id;
+  return document.querySelector(`.nav-btn[data-tab="${name}"]`) ? name : null;
+}
+
+// Эмодзи шлюза. Берём из MONEY_PROVIDERS (там он уже заведён для вкладок), чтобы не
+// держать второй словарь иконок. Нет записи — нет иконки, а не выдуманный символ.
+function activeProviderIcon(id) {
+  const mp = MONEY_PROVIDERS[id];
+  return mp && mp.icon ? mp.icon : '';
+}
+
+// Баланс в строке шлюза. По умолчанию — ПУЛ (сумма по всем годным аккаунтам), клик
+// переключает на текущий аккаунт. Одна цифра на строку, как и просил владелец, но с
+// честным ответом на второй вопрос: «а сколько на том, с которого списывают прямо сейчас».
+// Пустой пул (все ключи мёртвые) показывается как есть — прятать свои же деньги нельзя.
+function activeProviderValue(prov) {
+  const box = document.createElement('span');
+  box.className = 'active-provider__balance';
+
+  const hasBoth = typeof prov.pool === 'string' && typeof prov.account === 'string' && prov.pool !== prov.account;
+  const showAccount = hasBoth && _balanceMode === 'account';
+  const value = showAccount ? prov.account : prov.balance;
+  const isPool = !showAccount;
+
+  const el = document.createElement(hasBoth ? 'button' : 'strong');
+  el.className = 'active-provider__money';
+  if (hasBoth) {
+    el.type = 'button';
+    el.setAttribute('aria-pressed', String(showAccount));
+    el.title = showAccount
+      ? `Баланс текущего аккаунта. Весь пул: ${prov.pool} (${prov.accounts} акк). Клик — показать пул.`
+      : `Баланс всего пула, ${prov.accounts} акк. Текущий аккаунт: ${prov.account}. Клик — показать аккаунт.`;
+    el.addEventListener('click', () => {
+      _balanceMode = _balanceMode === 'account' ? 'pool' : 'account';
+      localStorage.setItem('opencode_active_balance_mode', _balanceMode);
+      _activeFeedSig = '';
+      renderActiveFeed(_activeFeedData);
+    });
+  }
+  el.textContent = value;
+  if (prov.tone && showAccount) el.dataset.tone = prov.tone;
+
+  const spoken = document.createElement('span');
+  spoken.className = 'sr-only';
+  spoken.textContent = isPool
+    ? `Баланс пула: ${value}. Аккаунтов: ${prov.accounts}.`
+    : `Баланс текущего аккаунта: ${value}. Пул: ${prov.pool}.`;
+
+  box.append(spoken);
+  // Постоянную метку «пул · 7» убрали: она занимала 23 px и выжимала имя шлюза в
+  // «UncensoredLa…». В дефолтном состоянии метка не нужна — это норма, а кликабельность
+  // видна по подчёркиванию при наведении и объяснена в title. Показываем ТОЛЬКО когда
+  // владелец переключился на аккаунт: там нужно подтверждение «ты смотришь другое число».
+  if (hasBoth && showAccount) {
+    const tag = document.createElement('span');
+    tag.className = 'active-provider__unit';
+    tag.textContent = 'акк';
+    tag.setAttribute('aria-hidden', 'true');
+    box.append(tag);
+  } else if (prov.unit) {
+    const unit = document.createElement('span');
+    unit.className = 'active-provider__unit';
+    unit.textContent = prov.unit;
+    unit.setAttribute('aria-hidden', 'true');
+    box.append(unit);
+  }
+  box.append(el);
+  return box;
+}
+
+function renderActiveFeed(feed) {
+  const card = $('side-active-card'), body = $('side-active-feed'), count = $('side-active-count'), alertEl = $('side-active-alert');
+  if (!card || !body) return;
+  const providers = (feed && feed.providers) || [];
+  const sig = JSON.stringify(providers);
+  card.toggleAttribute('data-empty', !providers.length);
+  // Diff-обновление: тик идёт каждые 7с, а перерисовка сбрасывала бы положение скролла
+  // и перезапускала CSS-переходы.
+  if (sig !== _activeFeedSig) {
+    _activeFeedSig = sig;
+    const list = document.createElement('div');
+    list.className = 'active-feed';
+    for (const prov of providers) {
+      const group = document.createElement('section');
+      group.className = 'active-provider';
+      const head = document.createElement('div');
+      head.className = 'active-provider__head';
+      const tab = activeProviderTab(prov.id);
+      if (tab) {
+        head.dataset.tab = tab;
+        head.title = `Открыть вкладку ${prov.label}`;
+        head.addEventListener('click', () => showTab(tab));
+      }
+      const icon = activeProviderIcon(prov.id);
+      if (icon) {
+        const ic = document.createElement('span');
+        ic.className = 'active-provider__icon';
+        ic.textContent = icon;
+        ic.setAttribute('aria-hidden', 'true');
+        head.append(ic);
+      }
+      const name = document.createElement('span');
+      name.className = 'active-provider__name';
+      name.textContent = prov.label || prov.id;
+      head.append(name, activeProviderValue(prov));
+
+      const models = document.createElement('div');
+      models.className = 'active-models';
+      for (const m of prov.models || []) {
+        const line = document.createElement('div');
+        line.className = 'active-model-line';
+        const mn = document.createElement('span');
+        mn.className = 'active-model-name';
+        mn.textContent = m.name;
+        mn.title = m.name;
+        // Строка модели живёт в том же режиме, что и строка шлюза: иначе в «Среднее»
+        // шлюз показывал бы 28, а его модель рядом — 31, и цифры спорили бы друг с другом.
+        line.append(mn, activeReadingNode(m.rate, m.avg));
+        models.append(line);
+      }
+      group.append(head, models);
+      list.append(group);
+    }
+    if (providers.length) body.replaceChildren(list);
+    else {
+      // Пусто бывает только на самом первом запуске: дальше бэкенд отдаёт кеш прошлого
+      // среза (см. readCache в active-feed.js), потому что «нет запросов за 30 минут» —
+      // не повод показывать владельцу пустую карточку.
+      const empty = document.createElement('div');
+      empty.className = 'active-empty';
+      const strong = document.createElement('strong');
+      strong.textContent = 'Срез ещё не собран';
+      const small = document.createElement('small');
+      small.textContent = 'Хаб ни разу не видел трафика — появится с первым запросом';
+      empty.append(strong, small);
+      body.replaceChildren(empty);
+    }
+  }
+  // В свёрнутом виде строка заголовка — единственное место, где видно число шлюзов, а
+  // низкий остаток важнее числа: он и уезжает в шапку.
+  // Данные из кеша (свежих запросов за окно нет) — помечаем возрастом среза, иначе
+  // цифра «$91.73, нет генерации» читается как «проверено только что».
+  const ageEl = $('side-active-age');
+  if (ageEl) {
+    if (feed && feed.stale && feed.ageMs != null) {
+      const min = Math.round(feed.ageMs / 60000);
+      ageEl.hidden = false;
+      ageEl.textContent = min < 60 ? `кеш ${min} мин` : `кеш ${Math.round(min / 60)} ч`;
+      ageEl.title = 'Последний срез, в котором были запросы. Живых запросов за 30 минут нет.';
+    } else ageEl.hidden = true;
+  }
+  // Эквалайзер в шапке: бежит, пока хоть одна модель реально выдаёт токены. Это и
+  // заменяет подпись «Остатки/Баланс» — слово занимало место и ничего не сообщало.
+  const wave = $('side-active-wave');
+  if (wave) {
+    // data-live переключаем ТОЛЬКО при реальной смене состояния: запись того же значения
+    // в dataset — уже атрибутная мутация, а любая смена атрибута перезапускает CSS-анимацию
+    // с нуля. Именно это и выглядело как «анимация прервалась и застыла точками».
+    const live = providers.some(p => (p.models || []).some(m => typeof m.rate === 'number' && m.rate > 0));
+    const next = live ? '1' : '0';
+    if (wave.dataset.live !== next) {
+      wave.dataset.live = next;
+      wave.title = live ? 'Есть живая генерация' : 'Сейчас никто не генерирует — тихо пульсирует';
+    }
+    // hidden тоже не трогаем без надобности: снятие hidden — перезапуск анимации.
+    // В свёрнутом виде эквалайзер НУЖЕН: там нет ни одной цифры, и полоски — единственное,
+    // что говорит «монитор живой». Прячем только когда шлюзов нет вовсе.
+    const shouldHide = !providers.length;
+    if (wave.hidden !== shouldHide) wave.hidden = shouldHide;
+  }
+  const low = _activeFold ? providers.find(p => p.tone === 'low') : null;
+  if (count) {
+    count.hidden = !_activeFold || Boolean(low);
+    count.textContent = providers.length ? `${providers.length} шл.` : 'пусто';
+  }
+  // В свёрнутой строке нет места двум подписям: если данные из кеша, показываем возраст
+  // вместо числа шлюзов — «кеш 1 ч» важнее, чем «2 шл.».
+  const foldNote = $('side-active-fold-note');
+  if (foldNote) {
+    const stale = _activeFold && feed && feed.stale && feed.ageMs != null;
+    foldNote.hidden = !stale;
+    if (stale) {
+      const min = Math.round(feed.ageMs / 60000);
+      foldNote.textContent = min < 60 ? `кеш ${min} мин` : `кеш ${Math.round(min / 60)} ч`;
+      if (count && stale) count.hidden = true;
+    }
+  }
+  if (alertEl) {
+    alertEl.hidden = !low;
+    if (low) {
+      alertEl.replaceChildren();
+      const nm = document.createElement('span');
+      nm.textContent = low.label;
+      const val = document.createElement('strong');
+      val.textContent = low.balance;
+      alertEl.append(nm, val);
+    }
+  }
+  activeFeedApplySize();
+}
+
+function activeFeedSyncScroll() {
+  const body = $('side-active-feed');
+  if (!body) return;
+  if (!_activeFold && body.scrollHeight > body.clientHeight + 1) body.tabIndex = 0;
+  else body.removeAttribute('tabindex');
+}
+
+// Тянется ТОЛЬКО высота. Ширину карточка не меняет: колонка сайдбара фиксированная
+// (260 px в сетке), и растягивать её ручкой значило бы двигать весь контент справа ради
+// одной карточки. Горизонтального ресайза здесь нет намеренно.
+function activeFeedApplySize() {
+  const card = $('side-active-card');
+  if (!card) return;
+  card.style.setProperty('--active-card-cap', `${Math.round(_activeH)}px`);
+  card.toggleAttribute('data-collapsed', _activeFold);
+  const body = $('side-active-feed'), grip = $('side-active-grip');
+  if (body) body.hidden = _activeFold;
+  if (grip) grip.hidden = _activeFold;
+  activeFeedSyncScroll();
+}
+
+function activeFeedResize(height) {
+  _activeH = Math.round(Math.max(ACTIVE_BASE_H, Math.min(height, ACTIVE_MAX_H)));
+  localStorage.setItem('opencode_active_h', String(_activeH));
+  // Старый ключ ширины (opencode_sidebar_w) больше не читается: он остался у тех, кто
+  // тянул карточку за угол до этой правки. Чистим, чтобы не путать следующую сессию.
+  localStorage.removeItem('opencode_sidebar_w');
+  localStorage.removeItem('opencode_active_w');
+  activeFeedApplySize();
+}
+
+function activeFeedWire() {
+  const card = $('side-active-card'), fold = $('side-active-collapse'), grip = $('side-active-grip'), body = $('side-active-feed');
+  if (!card || !fold || !grip || !body) return;
+  let keepScroll = 0;
+  fold.setAttribute('aria-expanded', String(!_activeFold));
+  fold.addEventListener('click', () => {
+    if (!_activeFold) keepScroll = body.scrollTop;
+    _activeFold = !_activeFold;
+    localStorage.setItem('opencode_active_folded', _activeFold ? '1' : '0');
+    fold.setAttribute('aria-expanded', String(!_activeFold));
+    fold.setAttribute('aria-label', _activeFold ? 'Развернуть виджет' : 'Свернуть виджет');
+    renderActiveFeed(_activeFeedData);
+    if (!_activeFold) body.scrollTop = keepScroll;
+    activeFeedApplySize();
+  });
+  if (_activeFold) fold.setAttribute('aria-label', 'Развернуть виджет');
+
+  let drag = null;
+  let skipClick = false;
+  grip.addEventListener('pointerdown', e => {
+    if (!e.isPrimary || e.button !== 0) return;
+    // Стартуем от ТЕКУЩЕГО лимита высоты, а не от высоты карточки: если она сжалась по
+    // содержимому (3 шлюза вместо 8), отсчёт от тесной высоты дёргал бы её на каждый пиксель.
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, limit: _activeH, moved: false };
+    skipClick = false;
+    grip.setPointerCapture(e.pointerId);
+  });
+  grip.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    // Любое смещение считается перетаскиванием, даже горизонтальное: иначе жест вбок
+    // превращался в клик и разворачивал карточку вместо того, чтобы ничего не менять.
+    if (!drag.moved && Math.max(Math.abs(dx), Math.abs(dy)) < 4) return;
+    drag.moved = true;
+    grip.setAttribute('data-dragging', '');
+    // По вертикали едет только высота; горизонтальная составляющая игнорируется.
+    if (Math.abs(dy) >= 1) activeFeedResize(drag.limit + dy);
+  });
+  const finish = e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    skipClick = drag.moved;
+    drag = null;
+    grip.removeAttribute('data-dragging');
+  };
+  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) grip.addEventListener(name, finish);
+  // Клик по ручке без перетаскивания — переключатель «по содержимому» ↔ «развёрнуто».
+  grip.addEventListener('click', e => {
+    if (skipClick && e.detail !== 0) { skipClick = false; return; }
+    skipClick = false;
+    if (_activeH > ACTIVE_BASE_H) activeFeedResize(ACTIVE_BASE_H);
+    else activeFeedResize(246);
+  });
+  grip.addEventListener('keydown', e => {
+    const step = e.shiftKey ? 36 : 12;
+    if (e.key === 'Home') activeFeedResize(ACTIVE_BASE_H);
+    else if (e.key === 'ArrowDown') activeFeedResize(_activeH + step);
+    else if (e.key === 'ArrowUp') activeFeedResize(_activeH - step);
+    else return;
+    e.preventDefault();
+  });
+  window.addEventListener('resize', () => activeFeedApplySize());
+  requestAnimationFrame(() => requestAnimationFrame(() => activeFeedApplySize()));
+  document.fonts.ready.then(() => activeFeedSyncScroll()).catch(() => {});
+}
+
+async function activeFeedTick() {
+  if (document.hidden) return;
+  try {
+    const res = await fetch('/__switch/api/active-feed');
+    if (!res.ok) return;
+    _activeFeedData = await res.json();
+    renderActiveFeed(_activeFeedData);
+  } catch (e) { console.warn('[active] feed fail', e); }
+  try { paintSideAuto(); } catch (e) { console.warn('paintSideAuto', e); }
+}
+
+try { activeFeedWire(); activeFeedApplySize(); activeFeedTick(); } catch (e) { console.warn('[active] init fail', e); }
+setInterval(activeFeedTick, ACTIVE_FEED_POLL_MS);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) activeFeedTick(); });
 
 // ═══════════════════ INIT ════════════════════════════════════════════
 loadStatus();
@@ -46409,6 +48622,8 @@ const NAV_COUNT_JOBS = [
   { tab: 'seekai',      fn: () => loadSkSessionsLight() },
   { tab: 'truesota',    fn: () => loadTsSessionsLight() },
   { tab: 'kktoken',     fn: () => loadKkSessionsLight() },
+  { tab: 'nous',     fn: () => loadNsSessionsLight() },
+  { tab: 'inferway',     fn: () => loadIwSessionsLight() },
   { tab: 'malibu',     fn: () => loadMbSessionsLight() },
   { tab: 'talos',     fn: () => loadTqSessionsLight() },
   { tab: 'uncensoredlabs',     fn: () => loadUcSessionsLight() },
@@ -46581,7 +48796,7 @@ function navCountDrop(tab) { _navQ = _navQ.filter(j => j.tab !== tab); }
 // Нет ключей — не судим: это не «не отдаёт каталог», а «нечем спросить».
 const CATALOG_EP = {
   agentrouter: 'ar', gorouter: 'go', justwoker: 'jw', seekai: 'sk', truesota: 'ts',
-  kktoken: 'kk', malibu: 'mb', talos: 'tq', uncensoredlabs: 'uc', xingchi: 'xc', freegg: 'fg', apinex: 'ax', kvotum: 'kv', threerouter: 'tr', premier: 'pm', vani: 'vn', dacall: 'dc', cleanapis: 'cp', artbloom: 'ab', fxqidian: 'fx', lsapi: 'ls', budsin: 'bd', nova: 'nv', odyssey: 'od', bai: 'bai', getunikey: 'uk', aipm: 'ap',
+  kktoken: 'kk', nous: 'ns', inferway: 'iw', malibu: 'mb', talos: 'tq', uncensoredlabs: 'uc', xingchi: 'xc', freegg: 'fg', apinex: 'ax', kvotum: 'kv', threerouter: 'tr', premier: 'pm', vani: 'vn', dacall: 'dc', cleanapis: 'cp', artbloom: 'ab', fxqidian: 'fx', lsapi: 'ls', budsin: 'bd', nova: 'nv', odyssey: 'od', bai: 'bai', getunikey: 'uk', aipm: 'ap',
   hcnsec: 'hn', aikeysapi: 'ak', rumeng: 'rm', tabi: 'tb', xpeach: 'xp',
 };
 const CATALOG_BAD = new Map();   // tab -> причина (уезжает в тултип)
@@ -49844,7 +52059,7 @@ function lgCacheSave() {
     for (const [k, g] of Object.entries(LGC.g)) {
       if (!Array.isArray(g.msgs) || !g.msgs.length) continue;
       groups[k] = { seq: g.seq, gseq: g.gseq, firstSeq: g.firstSeq, title: g.title,
-        gone: !!g.gone, msgs: g.msgs.slice(-LGC_KEEP) };
+        gone: !!g.gone, unread: g.unread | 0, msgs: g.msgs.slice(-LGC_KEEP) };
     }
     const me = (LG.data && LG.data.me) || {};
     window.localStorage.setItem(LGC_CACHE_KEY, JSON.stringify({ at: Date.now(),
@@ -49868,7 +52083,10 @@ function lgCacheRestore() {
       g.firstSeq = Number(v.firstSeq) || 0; g.first = false;
       if (v.title) g.title = String(v.title).slice(0, 64);
       if (v.gone) g.gone = true;
-      if (g.msgs.length) any = true;
+      // Непрочитанное переживает перезагрузку: без него бейдж появлялся только после
+      // первого ответа приёмника, то есть с задержкой в один сетевой круг.
+      g.unread = Math.max(0, Number(v.unread) || 0);
+      if (g.msgs.length || g.unread) any = true;
     }
     return any;
   } catch (e) { return false; }
@@ -50396,7 +52614,15 @@ function lgChatStart() {
   // с keepalive-определением группы не конфликтует: восстановленный gid лишь
   // вспомогательный, настоящим станет список из /me.
   const cached = lgCacheRestore();
-  if (cached && typeof lgChatPaint === 'function') { lgChatPaint(); lgChatState(true); }
+  // Бейдж рисуем СРАЗУ: счётчик восстанавливается из кеша ленты, и ждать первого опроса
+  // значило бы «сообщение есть, а цифры нет» на несколько секунд после открытия панели.
+  // Порядок: восстановили ленту (в ней unread) → покрасили бейдж → уже потом сеть.
+  if (cached) {
+    lgChatBadge();
+    if (typeof lgChatPaint === 'function') { lgChatPaint(); lgChatState(true); }
+  } else {
+    lgChatBadge();
+  }
   // Своя запись у приёмника — ДО первого опроса: от неё зависит форма запроса, и без неё
   // первый тик ушёл бы наследуемой формой, получил 400 в режиме личности и нарисовал
   // «чат не отвечает» на живом приёмнике.
@@ -50410,10 +52636,28 @@ function lgChatStart() {
 // Бейдж один и суммирует по всем группам: его смысл — «кто-то тебе написал», а в какой
 // группе, скажет счётчик у сегмента.
 function lgChatBadge() {
+  const n = LGC.unread > 0 ? (LGC.unread > 99 ? '99+' : String(LGC.unread)) : '';
+  // Два места, один источник: пилюля у кнопки вкладки и счётчик на мини-виджете Лиги.
+  // Бейдж на вкладке не виден, когда сайдбар прокручен к списку шлюзов, а сообщение в чате
+  // — событие, которое ждёт ответа; поэтому дублируем его на саму карточку.
   const el = document.getElementById('nav-unread-league');
-  if (!el) return;
-  el.textContent = LGC.unread > 99 ? '99+' : String(LGC.unread);
-  el.classList.toggle('on', LGC.unread > 0);
+  if (el) {
+    el.textContent = n;
+    el.classList.toggle('on', LGC.unread > 0);
+  }
+  const mini = document.getElementById('league-mini-unread');
+  if (mini) {
+    mini.textContent = n;
+    mini.hidden = !n;
+    mini.title = n ? `Непрочитанных в чате лиги: ${LGC.unread}` : '';
+  }
+  // Карточка Лиги показывается только после первого среза (lgPaintMini), а он ждёт сеть
+  // и таймер 2.5 с. Непрочитанное — единственная причина показать её раньше: иначе бейдж
+  // «появится сразу» технически невозможно, его контейнер ещё скрыт.
+  if (LGC.unread > 0) {
+    const card = document.getElementById('league-mini');
+    if (card) card.classList.remove('hidden');
+  }
 }
 // Кто автор: лицо, ник и версия сборки. Порядок источников — от точного к запасному:
 //   1. состав СВОЕЙ группы (`GET /group/<gid>`) — единственное место, откуда приёмник
@@ -52031,6 +54275,40 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) lgLoad(true);
 });
 // Загрузка готового серверного среза: открытие, startup и фоновый мини-блок.
+// ── Кеш среза Лиги ───────────────────────────────────────────────────────────
+// Карточка в сайдбаре появлялась только после ответа `/__switch/api/league`, а сам запрос
+// уходит через 2.5 с после загрузки — итог: пустое место на каждом F5. Рейтинг живёт
+// сутками, поэтому прошлый срез честно показывается сразу, помеченный возрастом, а свежий
+// приезжает следом и заменяет его.
+const LG_CACHE_KEY = 'abusehub-league-slice';
+const LG_CACHE_TTL_MS = 24 * 3600_000;
+
+function lgCacheSaveSlice() {
+  try {
+    if (!LG.data || !LG.data.me) return;
+    window.localStorage.setItem(LG_CACHE_KEY, JSON.stringify({
+      at: Date.now(), metric: LG.metric, range: LG.range, data: LG.data,
+    }));
+  } catch (e) { /* квота или приватный режим — кеш не обязан работать */ }
+}
+
+function lgCacheRestoreSlice() {
+  try {
+    const raw = window.localStorage.getItem(LG_CACHE_KEY);
+    if (!raw) return false;
+    const j = JSON.parse(raw);
+    if (!j || !j.data || !j.data.me) return false;
+    const at = Number(j.at) || 0;
+    if (Date.now() - at > LG_CACHE_TTL_MS) return false;
+    LG.data = j.data;
+    LG.err = null;
+    LG._cachedAt = at;
+    if (j.metric && LG_M[j.metric]) LG.metric = j.metric;
+    if (j.range && LG_R[j.range]) LG.range = j.range;
+    return true;
+  } catch (e) { return false; }
+}
+
 async function lgLoad(force = false) {
   if (LG.loading) return;
   // Панель шлюзов не зависит от среза: пускаем её рядом, не дожидаясь подсчёта журналов.
@@ -52052,10 +54330,11 @@ async function lgLoad(force = false) {
     const j = await r.json().catch(() => null);
     if (!r.ok) throw new Error('ручка ответила ' + r.status + (j && j.error ? ': ' + j.error : ''));
     if (!j || !j.me) throw new Error('в ответе нет своего среза');
-    LG.data = j; LG.err = null; LG._lastHash = '';
+    LG.data = j; LG.err = null; LG._lastHash = ''; LG._cachedAt = 0;
     // Список групп хаб может отдать и здесь, вместе со срезом. Берём, если он есть: это
     // на один запрос меньше, а `GET /me` в lgChatStart всё равно уточнит.
     if (Array.isArray(j.groups)) { LGC.ident = true; lgGroupsSet(j.groups); }
+    lgCacheSaveSlice();
   } catch (e) {
     LG.err = controller.signal.aborted ? 'срез не ответил за20секунд' : e.message;
   } finally {
@@ -52113,6 +54392,11 @@ function sideOpenCurrentTab(ev) {
 // доезжает до лиги раньше, чем разобран этот блок, и гвард по typeof её отсекает, так что
 // таймер был единственным, кто её вообще включал.
 {
+  // Непрочитанное в чате Лиги восстанавливаем СРАЗУ и независимо от «Лиги»: кеш ленты
+  // лежит в localStorage и читается синхронно, сети не требует. Раньше единственный
+  // старт (`lgChatStart`) жил внутри `lgLoad`, а тот ждёт 2.5 с либо открытия вкладки —
+  // поэтому бейдж «появлялся не сразу», хотя данные всё это время были на диске.
+  try { lgCacheRestore(); lgChatBadge(); } catch (e) { console.warn('[league] unread boot fail', e); }
   const _lgBoot = (localStorage.getItem('opencode_active_tab') || 'claude') === 'league';
   if (_lgBoot) {
     lgRender();                   // «срез считается…» на месте графика, а не пустота
@@ -52120,7 +54404,13 @@ function sideOpenCurrentTab(ev) {
     // Восстановленная вкладка уже показана; каждый следующий вход запрашивает свежий срез.
     state.loaded.league = true;
   } else {
-    setTimeout(() => lgLoad(), 2500);
+    // Кеш среза рисуем СРАЗУ — карточка больше не ждёт ни таймера, ни сети.
+    if (lgCacheRestoreSlice() && typeof lgPaintMini === 'function') {
+      try { const rows = lgRows(); lgPaintMini(rows, rows.findIndex(p => p.isMe)); } catch (e) { console.warn('[league] cached mini fail', e); }
+    }
+    // Сеть по-прежнему с задержкой: на старте дашборд занят пулами, а Лига читает журналы
+    // на 11 МБ. Задержка сокращена — кеш уже на экране, а свежий срез подтягивается раньше.
+    setTimeout(() => lgLoad(), 900);
   }
 }
 

@@ -458,6 +458,22 @@ kktoken/profiles/
 kktoken/sessions/
 kktoken/gh-sessions/
 routing/kktoken-sessions.json
+routing/nous-sessions.json
+routing/inferway-sessions.json
+# Nous и Inferway (12.12.2026): своя панель у каждой, профили держат живые куки
+# GitHub и Clerk/OAuth-сессии. Пулы ключей и копии gh-сессий — тоже не в git.
+nous/profiles/
+nous/sessions/
+nous/gh-sessions/
+inferway/profiles/
+inferway/sessions/
+inferway/gh-sessions/
+# Malibu: пул (живые mp_-ключи), профили с сессией GitHub и снимки входа — вне git.
+# routing/malibu-modelmap.json — безопасный конфиг маппинга, его коммитим.
+routing/malibu-sessions.json
+malibu/profiles/
+malibu/sessions/
+malibu/gh-sessions/
 routing/talos-sessions.json
 # TalosAPI: профили Chromium с живой сессией GitHub (кнопка «Открыть сессию»).
 talos/profiles/
@@ -581,6 +597,14 @@ outlook/accounts.json
 outlook/accounts.json.tmp
 outlook/profiles/
 outlook/sessions/
+
+# AWS Quick Suite (awsquick-farm): вкладка из дашборда убрана 11.12 — пайплайн
+# упирается в AWS-верификацию телефона (#/identityverification: startSMS ->
+# ValidationException INTERMITTENT на двух разных IP, промо «без AWS-аккаунта»
+# неверно). Мейлеры и состояния прогонов остаются локально и НЕ публикуются.
+outlook/aq_outlook_mail.js
+outlook/aq_smailpro_mail.py
+outlook/smailpro-states/
 
 # Отстойник восстановления из транскриптов (05.09) — рабочий мусор, не код репо.
 .recovered/

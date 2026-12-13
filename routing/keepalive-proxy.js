@@ -2207,6 +2207,8 @@ const GW_BY_HOST = {
   'seekai.cc': 'sk',
   'true-sota.com': 'ts',
   'kktoken.cc': 'kk',
+  'nousai.site': 'ns',
+  'api.inferway.ai': 'iw',
   // api.malibu.tech - РОВНО хост апстрима: панель и API у Malibu на разных хостах
   // (`malibu.tech` отдаёт /api/mp/v1/*, `api.malibu.tech` - инференс /v1/messages),
   // а keepalive выводит шлюз из `upstream.hostname`. Строка `malibu.tech` здесь

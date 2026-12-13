@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { isDeepStrictEqual } = require('node:util');
 const durableDefault = require('./durable-write.js');
+const visibility = require('./picker-visibility.js');
 
 const ERROR_DETAILS = Object.freeze({
     api_gateway_invalid_model: { message: 'Invalid API Gateway model ID.', status: 400 },
@@ -122,9 +123,17 @@ function recognizeCallableModel(id, { backendsPath } = {}) {
 }
 
 function validateManifestInternal(doc, providers) {
-    if (!hasExactFields(doc, TOP_LEVEL_FIELDS) || hasDangerousKey(doc)) return false;
+    const hasOff = isPlainObject(doc) && Object.hasOwn(doc, 'autoPublishOff');
+    if (!hasExactFields(doc, hasOff ? [...TOP_LEVEL_FIELDS, 'autoPublishOff'] : TOP_LEVEL_FIELDS) || hasDangerousKey(doc)) return false;
     if (doc.version !== 1 || !isPositiveSafeInteger(doc.revision) || typeof doc.enabled !== 'boolean') return false;
     if (!isPlainObject(doc.models) || hasDangerousKey(doc.models)) return false;
+    if (hasOff) {
+        if (!Array.isArray(doc.autoPublishOff) || !doc.autoPublishOff.length) return false;
+        for (const [i, id] of doc.autoPublishOff.entries()) {
+            parseCanonicalId(id, providers);
+            if (Object.hasOwn(doc.models, id) || (i && doc.autoPublishOff[i - 1] >= id)) return false;
+        }
+    }
 
     for (const id of Reflect.ownKeys(doc.models)) {
         if (typeof id !== 'string') return false;
@@ -153,6 +162,7 @@ function cloneManifest(doc) {
         revision: doc.revision,
         enabled: doc.enabled,
         models,
+        ...(doc.autoPublishOff ? { autoPublishOff: [...doc.autoPublishOff] } : {}),
     };
 }
 
@@ -302,7 +312,7 @@ function canonicalIdForPicker(id, manifest) {
     return Object.hasOwn(manifest.models, base) && pickerModelId(base, manifest.models[base]) === id ? base : id;
 }
 
-function buildModelPicker(manifest, getModelAvailability = () => undefined) {
+function buildModelPicker(manifest) {
     if (!isPlainObject(manifest) || typeof manifest.enabled !== 'boolean' || !isPlainObject(manifest.models)) {
         fail('api_gateway_manifest_invalid');
     }
@@ -310,7 +320,7 @@ function buildModelPicker(manifest, getModelAvailability = () => undefined) {
         replaceBuiltInOptions: true,
         options: manifest.enabled ? sortedModelEntries(manifest).map(([id, metadata]) => ({
             model: pickerModelId(id, metadata),
-            label: metadata.displayName + (PICKER_AVAILABILITY_SUFFIX[getModelAvailability(id)] || ''),
+            label: metadata.displayName,
             description: 'ABUSE HUB',
             behavesAs: metadata.claudeBehavesAs,
         })) : [],
@@ -635,36 +645,44 @@ function recoverManifestAndPicker(options = {}) {
     }
 }
 
-// Catalog refresh owns only labels in the existing generated picker. It must
-// not publish, bump the revision, create settings, or replace a custom picker.
-function refreshClaudePicker({ manifestPath, backendsPath, settingsPath, getModelAvailability,
+// Accept only the exact managed picker (including pre-migration status labels),
+// not an arbitrary subset or a custom picker that happens to contain Hub IDs.
+function matchesManagedPicker(picker, manifest) {
+    const base = buildModelPicker(manifest);
+    if (!Array.isArray(picker?.options) || picker.options.length !== base.options.length) return false;
+    const options = picker.options.map((option, i) => {
+        const label = base.options[i].label;
+        return Object.values(PICKER_AVAILABILITY_SUFFIX).some(suffix => option?.label === label + suffix)
+            ? { ...option, label } : option;
+    });
+    return isDeepStrictEqual({ ...picker, options }, base);
+}
+
+function refreshClaudePicker({ manifestPath, backendsPath, settingsPath, getModelAvailability = () => undefined, refreshOpenCode,
     durableImpl = durableDefault } = {}) {
-    if (!fs.existsSync(manifestPath) || !fs.existsSync(settingsPath)) return { changed: false };
+    if (!fs.existsSync(manifestPath)) return { changed: false };
     const { journal, lock, updateJournal } = transactionPaths(manifestPath);
     const lockFd = acquireLock(lock);
     let stage;
     try {
         if (fs.existsSync(journal) || fs.existsSync(updateJournal)) fail('api_gateway_busy');
         const manifest = readManifest({ manifestPath, backendsPath });
+        const views = visibility.reconcile(manifest, manifestPath, getModelAvailability, durableImpl);
+        if (views.reconcileClients) refreshOpenCode?.(views.next, views.accepted);
+        const done = changed => { views.finish(); return { changed }; };
+        if (!fs.existsSync(settingsPath)) return done(false);
         const original = fs.readFileSync(settingsPath);
         const settings = readSettings(original);
-        const base = buildModelPicker(manifest);
         const picker = settings.modelPicker;
-        if (!Array.isArray(picker?.options) || picker.options.length !== base.options.length) return { changed: false };
-        const normalized = picker.options.map((option, i) => {
-            const label = base.options[i].label;
-            const managed = [label, ...Object.values(PICKER_AVAILABILITY_SUFFIX).map(suffix => label + suffix)];
-            return managed.includes(option?.label) ? { ...option, label } : option;
-        });
-        if (!isDeepStrictEqual({ ...picker, options: normalized }, base)) return { changed: false };
-        const next = buildModelPicker(manifest, getModelAvailability);
-        if (isDeepStrictEqual(picker, next)) return { changed: false };
+        const next = buildModelPicker(views.next);
+        if (isDeepStrictEqual(picker, next)) return done(false);
+        if (![...views.accepted, views.next].some(view => matchesManagedPicker(picker, view))) return done(false);
         const bytes = encodeSettings(patchModelPicker(settings, next), original);
         stage = durableImpl.stageAtomicSync(settingsPath, bytes);
         if (!fs.readFileSync(settingsPath).equals(original)) fail('api_gateway_source_conflict');
         durableImpl.commitAtomicSync(stage);
         if (!fs.readFileSync(settingsPath).equals(bytes)) fail('api_gateway_source_conflict');
-        return { changed: true };
+        return done(true);
     } finally {
         try { if (stage) durableImpl.discardAtomicSync(stage); } finally { releaseLock(lock, lockFd); }
     }
@@ -676,7 +694,8 @@ function saveManifestAndPicker({
     settingsPath,
     expectedRevision,
     draft,
-    getModelAvailability,
+    explicitlyHidden,
+    catalogDiscovery = false,
     onStep = () => {},
     durableImpl = durableDefault,
 } = {}) {
@@ -697,7 +716,8 @@ function saveManifestAndPicker({
         if (pending) recoverManifestAndPickerUnlocked({ manifestPath, settingsPath, durableImpl });
 
         manifestBefore = fs.readFileSync(manifestPath);
-        settingsBefore = fs.readFileSync(settingsPath);
+        try { settingsBefore = fs.readFileSync(settingsPath); }
+        catch (error) { if (!catalogDiscovery || error.code !== 'ENOENT') throw error; }
         const providers = readCanonicalProviders(backendsPath);
         const current = parseManifestBytes(manifestBefore, providers);
         const draftManifest = {
@@ -705,11 +725,23 @@ function saveManifestAndPicker({
             revision: current.revision,
             enabled: draft && draft.enabled,
             models: draft && draft.models,
+            ...(isPlainObject(draft?.models) ? visibility.optOutFields(current, draft.models, explicitlyHidden) : {}),
         };
         const next = prepareManifestUpdate(current, draftManifest, expectedRevision, providers);
-        const settings = readSettings(settingsBefore);
-        const nextSettings = patchModelPicker(settings, buildModelPicker(next, getModelAvailability));
         const manifestAfter = Buffer.from(JSON.stringify(next, null, 2) + '\n', 'utf8');
+        const settings = settingsBefore && readSettings(settingsBefore);
+        if (catalogDiscovery) visibility.rememberDiscovery(manifestPath, current, next, durableImpl);
+        if (catalogDiscovery && (!settings || ![current, visibility.current(current, manifestPath)].some(view => matchesManagedPicker(settings.modelPicker, view)))) {
+            // No managed Claude target: the catalog must still reach Front Door and
+            // managed OpenCode targets. A one-file atomic write needs no two-file journal.
+            const stage = durableImpl.stageAtomicSync(manifestPath, manifestAfter);
+            stages.push(stage);
+            if (!fs.readFileSync(manifestPath).equals(manifestBefore)) fail('api_gateway_source_conflict');
+            durableImpl.commitAtomicSync(stage);
+            if (!fs.readFileSync(manifestPath).equals(manifestAfter)) fail('api_gateway_transaction_failed');
+            return { ok: true, revision: next.revision, enabled: next.enabled, publishedModelCount: Object.keys(next.models).length };
+        }
+        const nextSettings = patchModelPicker(settings, buildModelPicker(visibility.current(next, manifestPath)));
         const settingsAfter = encodeSettings(nextSettings, settingsBefore);
         const transactionId = `${process.pid}-${crypto.randomBytes(6).toString('hex')}`;
         const manifestBackup = backupPath(manifestPath, transactionId);

@@ -599,12 +599,86 @@ test('dashboard fixture mode suppresses every production boot child and timer', 
     assert.ok(start > 0 && guard > start && registry > guard && end > registry);
     const guarded = source.slice(guard, registry);
     for (const action of ['ghWarmIndexOnBoot()', 'newapiWarmProfileKeys', 'arMigrateIds()',
-        'tgHealth.pruneOrphans()', 'fmAutoLoadPersist()', 'moneyLoadPersist()', 'pmQuotaStart()',
+        'tgHealth.pruneOrphans()', 'fmAutoLoadPersist()', 'moneyLoadPersist()', 'pmQuotaStart()', 'setInterval(checkPickerCatalogs',
         'grokLauncherStart()', 'arProxySpawn({ force: true })', 'keepaliveBring(AR_KEEPALIVE_PORT']) {
         assert.ok(guarded.includes(action), `${action} is outside the fixture boot guard`);
     }
     const afterRegistry = source.slice(registry, end);
-    assert.match(afterRegistry, /if \(!skipBootChildren\)[\s\S]*keepaliveBring\(frontdoorPort\(\), \{ force: true \}\)/);
+    assert.match(afterRegistry, /if \(launchBootChildren\)[\s\S]*keepaliveBring\(frontdoorPort\(\), \{ force: true \}\)/);
+});
+
+test('scoped dashboard restart preserves child processes but keeps picker checks and in-process services', async () => {
+    const source = fs.readFileSync(PROXY, 'utf8');
+    const start = source.indexOf('const skipBootChildren =');
+    assert.notEqual(start, -1);
+    async function boot(preserve, fixture) {
+        const calls = [];
+        const hit = name => () => { calls.push(name); };
+        const job = name => async () => { calls.push(name); return { ok: true }; };
+        const ctx = {
+            process: { env: fixture ? { SWITCHER_NO_BOOT_CHILDREN: '1' } : {}, argv: preserve ? ['node', 'dashboard', '--preserve-boot-children'] : [], pid: 1 },
+            server: { listen: (_, ready) => ready() }, console: { log() {} }, LISTEN_PORT: 1, SETTINGS_FILE: '', BACKENDS: {},
+            arQueueRestore: hit('restore'), arNote() {}, currentTarget() {}, apiGatewayOpenCodeRecovery: {},
+            refreshPublishedCatalogs: job('catalog'), setInterval() { calls.push('periodic'); return { unref() {} }; },
+            setTimeout() {}, newapiLib() {}, ghWarmIndexOnBoot() {}, healStatuslinePath() {}, arMigrateIds() {}, tgHealth: { pruneOrphans() {} },
+            fmAutoLoadPersist() { return false; }, moneyLoadPersist() {}, moneyAutoShared: {}, pmQuotaStart: hit('quotaTimer'),
+            grokLauncherStart: job('grok'), arProxySpawn: job('converter'), AR_KEEPALIVE_PORT: 2, frontdoorPort: () => 3,
+            keepaliveBring: port => job('child:' + port)(), bootSpawnActiveBackend: job('active'), bootSweepStaleChildren: job('sweep'),
+            bootRecreateActiveCustomProxy: job('custom'), gazaiRoutes: { spawnShim: job('shim') }, frontdoorConfig: () => ({}),
+            writeBackendsRegistry: hit('registry'),
+        };
+        require('node:vm').runInNewContext(source.slice(start), ctx);
+        await new Promise(resolve => setImmediate(resolve));
+        return calls.sort();
+    }
+    const services = ['restore', 'catalog', 'periodic', 'quotaTimer', 'registry'];
+    assert.deepEqual(await boot(true, false), [...services].sort(), 'targeted boot must not spawn, kill or sweep siblings');
+    assert.deepEqual(await boot(false, false), [...services, 'grok', 'converter', 'child:2', 'child:3', 'active', 'sweep', 'custom', 'shim'].sort());
+    assert.deepEqual(await boot(true, true), ['registry'], 'the fixture guard still suppresses all timers');
+});
+
+test('actual background tick checks only enabled or already-published scheduled catalogs', async () => {
+    const source = fs.readFileSync(PROXY, 'utf8');
+    const start = source.indexOf('async function refreshPublishedCatalogs(');
+    const tick = source.slice(start, source.indexOf('\n}', start) + 2);
+    const calls = [];
+    let enabled = [];
+    const doc = { enabled: true, models: {} };
+    const catalog = id => ({ async refresh() { calls.push(id); } });
+    const scheduled = new Map(['premier', 'talos', 'agentrouter'].map(id => [id, catalog(id)]));
+    const run = new Function('readPublishedApiGatewayManifest', 'apiGatewayProduction', 'scheduledPickerCatalogs', tick + '; return refreshPublishedCatalogs;')(
+        () => doc, { paths: {}, autoAddPolicy: { read: () => ({ enabled }) } }, scheduled);
+    await run();
+    assert.deepEqual(calls, [], 'absent opt-in and no publications: no provider calls');
+    enabled = ['premier'];
+    await run();
+    assert.deepEqual(calls.splice(0), ['premier'], 'an explicit opt-in needs no preexisting publication');
+    enabled = ['talos', 'freegg'];
+    await run();
+    assert.deepEqual(calls.splice(0), ['talos'], 'policy, not a hardcoded Premier allowlist; passive tabs never get polled');
+    doc.models = { 'agentrouter/manually-selected': {}, 'freegg/already-published': {} };
+    await run();
+    assert.deepEqual(calls.splice(0).sort(), ['agentrouter', 'talos'], 'manual publications stay monitored with auto-add OFF');
+    await run('agentrouter');
+    assert.deepEqual(calls.splice(0), ['agentrouter'], 'enabling one provider does not wake the others');
+    doc.enabled = false;
+    await run();
+    assert.deepEqual(calls, []);
+});
+
+test('the enable callback is nonblocking, does not wake passive tabs and cannot poll a live adapter from fixture mode', async () => {
+    const source = fs.readFileSync(PROXY, 'utf8');
+    const start = source.indexOf('function schedulePickerCatalogRefresh(');
+    const code = source.slice(start, source.indexOf('\n}', start) + 2);
+    const calls = [], queued = [];
+    const make = skip => new Function('skipBootChildren', 'scheduledPickerCatalogs', 'setImmediate', 'refreshPublishedCatalogs',
+        'refreshHubPickerVisibility', code + ';return schedulePickerCatalogRefresh;')(skip, new Map([['agentrouter', {}]]),
+        f => queued.push(f), async p => calls.push(p), async () => {});
+    make(true)('agentrouter'); make(false)('freegg');
+    assert.deepEqual(queued, [], 'fixture mode and passive tabs cannot launch a provider call');
+    assert.equal(make(false)('agentrouter'), undefined);
+    assert.deepEqual(calls, [], 'do not re-enter the settings writer synchronously');
+    assert.equal(queued.length, 1); await queued[0](); assert.deepEqual(calls, ['agentrouter']);
 });
 
 test('AgentRouter production keepalive routes exact GPT through its converter', () => {

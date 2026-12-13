@@ -244,6 +244,30 @@ const BACKENDS = {
         // 🪤 Через keepalive обязательно: у kktoken каждый четвёртый ответ — пустой 403,
         // ретраи моста это гасят, прямой baseUrl отдал бы отказ Claude Code в лицо.
     },
+    nous: {
+        label: 'Nous',
+        base_url: 'http://localhost:20198',
+        api_key: 'dummy',           // real key keepalive reads from nous-active-key.txt
+        model: null,
+        clear_helper: true,
+        // SSE keepalive-прокси (keepalive-proxy.js :20198) → nousai.site (БЕЗ /v1).
+        // Активация через handleNsActivate (пишет ANTHROPIC_AUTH_TOKEN='dummy'),
+        // ключ живёт в nous-active-key.txt и инжектится прокси на каждый запрос.
+        // 🪤 Через keepalive обязательно: у nous каждый четвёртый ответ — пустой 403,
+        // ретраи моста это гасят, прямой baseUrl отдал бы отказ Claude Code в лицо.
+    },
+    inferway: {
+        label: 'Inferway',
+        base_url: 'http://localhost:20197',
+        api_key: 'dummy',           // real key keepalive reads from inferway-active-key.txt
+        model: null,
+        clear_helper: true,
+        // SSE keepalive-прокси (keepalive-proxy.js :20197) → api.inferway.ai (БЕЗ /v1).
+        // Активация через handleIwActivate (пишет ANTHROPIC_AUTH_TOKEN='dummy'),
+        // ключ живёт в inferway-active-key.txt и инжектится прокси на каждый запрос.
+        // 🪤 Через keepalive обязательно: у inferway каждый четвёртый ответ — пустой 403,
+        // ретраи моста это гасят, прямой baseUrl отдал бы отказ Claude Code в лицо.
+    },
     malibu: {
         label: 'Malibu',
         base_url: 'http://localhost:20195',
@@ -729,6 +753,8 @@ const CC_MODEL_PREFIX = {
     seekai: 'seekai',
     truesota: 'truesota',
     kktoken: 'kktoken',
+    nous: 'nous',
+    inferway: 'inferway',
     malibu: 'malibu',
     talos: 'talos',
     uncensoredlabs: 'uncensoredlabs',
@@ -1027,7 +1053,7 @@ const BACKENDS_REGISTRY_FILE = path.join(os.homedir(), '.claude', 'backends.json
 const BACKEND_ALIASES = {
     a6: 'a6api',
     ar: 'agentrouter', go: 'gorouter', tb: 'tabi', xp: 'xpeach', jw: 'justwoker',
-    sk: 'seekai', ts: 'truesota', kk: 'kktoken', mb: 'malibu', tq: 'talos', uc: 'uncensoredlabs', xc: 'xingchi', fg: 'freegg', ax: 'apinex', kv: 'kvotum', tr: 'threerouter', pm: 'premier', vn: 'vani', dc: 'dacall', cp: 'cleanapis', ab: 'artbloom', fx: 'fxqidian', ls: 'lsapi', bd: 'budsin', nv: 'nova', od: 'odyssey', bai: 'bai', uk: 'getunikey', hn: 'hcnsec', ap: 'aipm',
+    sk: 'seekai', ts: 'truesota', kk: 'kktoken', ns: 'nous', iw: 'inferway', mb: 'malibu', tq: 'talos', uc: 'uncensoredlabs', xc: 'xingchi', fg: 'freegg', ax: 'apinex', kv: 'kvotum', tr: 'threerouter', pm: 'premier', vn: 'vani', dc: 'dacall', cp: 'cleanapis', ab: 'artbloom', fx: 'fxqidian', ls: 'lsapi', bd: 'budsin', nv: 'nova', od: 'odyssey', bai: 'bai', uk: 'getunikey', hn: 'hcnsec', ap: 'aipm',
     ak: 'aikeysapi',
     gm: 'gemini',
     rm: 'rumeng',
@@ -1206,7 +1232,7 @@ const ROUTE_TIERS = ['default', 'opus', 'sonnet', 'haiku', 'gpt'];
 // (CC_MODEL_PREFIX.gorouter='gorouter'), а эндпоинт — `/go/models`. Держим обе карты.
 const ROUTE_EP = {
     a6api: 'a6api',
-    agentrouter: 'ar', gorouter: 'go', kktoken: 'kk', malibu: 'mb', talos: 'tq', uncensoredlabs: 'uc', xingchi: 'xc', freegg: 'fg', apinex: 'ax', kvotum: 'kv', threerouter: 'tr', premier: 'pm', vani: 'vn', dacall: 'dc', cleanapis: 'cp', artbloom: 'ab', fxqidian: 'fx', lsapi: 'ls', budsin: 'bd', nova: 'nv', odyssey: 'od', bai: 'bai', getunikey: 'uk', aipm: 'ap', hcnsec: 'hn',
+    agentrouter: 'ar', gorouter: 'go', kktoken: 'kk', nous: 'ns', inferway: 'iw', malibu: 'mb', talos: 'tq', uncensoredlabs: 'uc', xingchi: 'xc', freegg: 'fg', apinex: 'ax', kvotum: 'kv', threerouter: 'tr', premier: 'pm', vani: 'vn', dacall: 'dc', cleanapis: 'cp', artbloom: 'ab', fxqidian: 'fx', lsapi: 'ls', budsin: 'bd', nova: 'nv', odyssey: 'od', bai: 'bai', getunikey: 'uk', aipm: 'ap', hcnsec: 'hn',
     aikeysapi: 'ak',
     rumeng: 'rm',
     tabi: 'tb', xpeach: 'xp', justwoker: 'jw', seekai: 'sk', truesota: 'ts',
@@ -2347,6 +2373,8 @@ const keepaliveJw = makeKeepaliveHandlers(Number(process.env.JW_KEEPALIVE_PORT |
 const keepaliveSk = makeKeepaliveHandlers(Number(process.env.SK_KEEPALIVE_PORT || 20159));
 const keepaliveTs = makeKeepaliveHandlers(Number(process.env.TS_KEEPALIVE_PORT || 20160));
 const keepaliveKk = makeKeepaliveHandlers(Number(process.env.KK_KEEPALIVE_PORT || 20161));
+const keepaliveNs = makeKeepaliveHandlers(Number(process.env.NS_KEEPALIVE_PORT || 20198));
+const keepaliveIw = makeKeepaliveHandlers(Number(process.env.IW_KEEPALIVE_PORT || 20197));
 const keepaliveMb = makeKeepaliveHandlers(Number(process.env.MB_KEEPALIVE_PORT || 20195));
 const keepaliveTq = makeKeepaliveHandlers(Number(process.env.TQ_KEEPALIVE_PORT || 20188));
 const keepaliveUc = makeKeepaliveHandlers(Number(process.env.UC_KEEPALIVE_PORT || 20193));
@@ -5452,6 +5480,8 @@ async function handleHealth(res) {
         { name: 'Keepalive SeekAi',   port: Number(process.env.SK_KEEPALIVE_PORT || 20159), path: '/__keepalive/api/status', keepalive: true },
         { name: 'Keepalive TrueSOTA', port: Number(process.env.TS_KEEPALIVE_PORT || 20160), path: '/__keepalive/api/status', keepalive: true },
         { name: 'Keepalive KKtoken',  port: Number(process.env.KK_KEEPALIVE_PORT || 20161), path: '/__keepalive/api/status', keepalive: true },
+        { name: 'Keepalive Nous',  port: Number(process.env.NS_KEEPALIVE_PORT || 20198), path: '/__keepalive/api/status', keepalive: true },
+        { name: 'Keepalive Inferway',  port: Number(process.env.IW_KEEPALIVE_PORT || 20197), path: '/__keepalive/api/status', keepalive: true },
         { name: 'Keepalive Malibu',  port: Number(process.env.MB_KEEPALIVE_PORT || 20195), path: '/__keepalive/api/status', keepalive: true },
         { name: 'Keepalive TalosAPI',  port: Number(process.env.TQ_KEEPALIVE_PORT || 20188), path: '/__keepalive/api/status', keepalive: true },
         { name: 'Keepalive UncensoredLabs',  port: Number(process.env.UC_KEEPALIVE_PORT || 20193), path: '/__keepalive/api/status', keepalive: true },
@@ -7510,7 +7540,7 @@ function ghSessionLib() {
 // Нужны, чтобы не харвестить профиль с открытым браузером: Chromium его не отдаст, а на
 // закрытии ещё и перезапишет банку кук.
 function ghLkPidsByTag() {
-    return { github: ghLkPids, ar: arLkPids, go: goLkPids, tb: tbLkPids, xp: xpLkPids, jw: jwLkPids, sk: skLkPids, ts: tsLkPids, kk: kkLkPids, mb: mbLkPids, tq: tqLkPids, fg: fgLkPids, kv: kvLkPids, pm: pmLkPids, cp: cpLkPids, ab: abLkPids, fx: fxLkPids, bd: bdLkPids, nv: nvLkPids };
+    return { github: ghLkPids, ar: arLkPids, go: goLkPids, tb: tbLkPids, xp: xpLkPids, jw: jwLkPids, sk: skLkPids, ts: tsLkPids, kk: kkLkPids, ns: nsLkPids, iw: iwLkPids, mb: mbLkPids, tq: tqLkPids, fg: fgLkPids, kv: kvLkPids, pm: pmLkPids, cp: cpLkPids, ab: abLkPids, fx: fxLkPids, bd: bdLkPids, nv: nvLkPids };
 }
 
 function ghAnyPidAlive(pid) {
@@ -7622,12 +7652,12 @@ function ghSessionUsage(host) {
 // записи ghId не имеют. Разница принципиальна для UI: запись есть → регистрировать
 // нечего, надо активировать существующую; записи нет, а профиль на диске лежит →
 // вероятно занято, но владелец может знать лучше (регистрация тогда могла не пройти).
-const GH_POOL_LOADERS = { ar: () => arLoad(), go: () => goLoad(), tb: () => tbLoad(), xp: () => xpLoad(), jw: () => jwLoad(), sk: () => skLoad(), ts: () => tsLoad(), kk: () => kkLoad(), mb: () => mbLoad(), tq: () => tqLoad(), fg: () => fgLoad(), kv: () => kvLoad(), pm: () => pmLoad(), cp: () => cpLoad(), ab: () => abLoad(), fx: () => fxLoad(), bd: () => bdLoad(), nv: () => nvLoad(), ap: () => apLoad() };
+const GH_POOL_LOADERS = { ar: () => arLoad(), go: () => goLoad(), tb: () => tbLoad(), xp: () => xpLoad(), jw: () => jwLoad(), sk: () => skLoad(), ts: () => tsLoad(), kk: () => kkLoad(), ns: () => nsLoad(), iw: () => iwLoad(), mb: () => mbLoad(), tq: () => tqLoad(), fg: () => fgLoad(), kv: () => kvLoad(), pm: () => pmLoad(), cp: () => cpLoad(), ab: () => abLoad(), fx: () => fxLoad(), bd: () => bdLoad(), nv: () => nvLoad(), ap: () => apLoad() };
 // Файлы пулов нужны отдельно от загрузчиков: по их mtime инвалидируется кеш usage-карты,
 // и в них же дописывает ghId сверка привязок. Порядок ключей = порядок плашек на карточке.
-const GH_POOL_FILES = { ar: () => AR_SESSIONS_FILE, go: () => GO_SESSIONS_FILE, tb: () => TB_SESSIONS_FILE, xp: () => XP_SESSIONS_FILE, jw: () => JW_SESSIONS_FILE, sk: () => SK_SESSIONS_FILE, ts: () => TS_SESSIONS_FILE, kk: () => KK_SESSIONS_FILE, mb: () => MB_SESSIONS_FILE, tq: () => TQ_SESSIONS_FILE, fg: () => FG_SESSIONS_FILE, kv: () => KV_SESSIONS_FILE, pm: () => PM_SESSIONS_FILE, cp: () => CP_SESSIONS_FILE, ab: () => AB_SESSIONS_FILE, fx: () => FX_SESSIONS_FILE, bd: () => BD_SESSIONS_FILE, nv: () => NV_SESSIONS_FILE, ap: () => AP_SESSIONS_FILE };
-const GH_POOL_SAVERS = { ar: arr => arSave(arr), go: arr => goSave(arr), tb: arr => tbSave(arr), xp: arr => xpSave(arr), jw: arr => jwSave(arr), sk: arr => skSave(arr), ts: arr => tsSave(arr), kk: arr => kkSave(arr), mb: arr => mbSave(arr), tq: arr => tqSave(arr), fg: arr => fgSave(arr), kv: arr => kvSave(arr), pm: arr => pmSave(arr), cp: arr => cpSave(arr), ab: arr => abSave(arr), fx: arr => fxSave(arr), bd: arr => bdSave(arr), nv: arr => nvSave(arr), ap: arr => apSave(arr) };
-const GH_POOL_LABELS = { ar: 'AgentRouter', go: 'GoRouter', tb: 'Tabi Token', xp: 'XPeach', jw: 'JustWoker', sk: 'SeekAi', ts: 'TrueSOTA', kk: 'KKtoken', mb: 'Malibu', tq: 'TalosAPI', fg: 'FreeGG', kv: 'KVOTUM', pm: 'Premier', cp: 'Clean APIs', ab: 'Artbloom', fx: 'Fxqidian', bd: 'BudsAI', nv: 'Nova', ap: 'AIPM' };
+const GH_POOL_FILES = { ar: () => AR_SESSIONS_FILE, go: () => GO_SESSIONS_FILE, tb: () => TB_SESSIONS_FILE, xp: () => XP_SESSIONS_FILE, jw: () => JW_SESSIONS_FILE, sk: () => SK_SESSIONS_FILE, ts: () => TS_SESSIONS_FILE, kk: () => KK_SESSIONS_FILE, ns: () => NS_SESSIONS_FILE, iw: () => IW_SESSIONS_FILE, mb: () => MB_SESSIONS_FILE, tq: () => TQ_SESSIONS_FILE, fg: () => FG_SESSIONS_FILE, kv: () => KV_SESSIONS_FILE, pm: () => PM_SESSIONS_FILE, cp: () => CP_SESSIONS_FILE, ab: () => AB_SESSIONS_FILE, fx: () => FX_SESSIONS_FILE, bd: () => BD_SESSIONS_FILE, nv: () => NV_SESSIONS_FILE, ap: () => AP_SESSIONS_FILE };
+const GH_POOL_SAVERS = { ar: arr => arSave(arr), go: arr => goSave(arr), tb: arr => tbSave(arr), xp: arr => xpSave(arr), jw: arr => jwSave(arr), sk: arr => skSave(arr), ts: arr => tsSave(arr), kk: arr => kkSave(arr), ns: arr => nsSave(arr), iw: arr => iwSave(arr), mb: arr => mbSave(arr), tq: arr => tqSave(arr), fg: arr => fgSave(arr), kv: arr => kvSave(arr), pm: arr => pmSave(arr), cp: arr => cpSave(arr), ab: arr => abSave(arr), fx: arr => fxSave(arr), bd: arr => bdSave(arr), nv: arr => nvSave(arr), ap: arr => apSave(arr) };
+const GH_POOL_LABELS = { ar: 'AgentRouter', go: 'GoRouter', tb: 'Tabi Token', xp: 'XPeach', jw: 'JustWoker', sk: 'SeekAi', ts: 'TrueSOTA', kk: 'KKtoken', ns: 'Nous', iw: 'Inferway', mb: 'Malibu', tq: 'TalosAPI', fg: 'FreeGG', kv: 'KVOTUM', pm: 'Premier', cp: 'Clean APIs', ab: 'Artbloom', fx: 'Fxqidian', bd: 'BudsAI', nv: 'Nova', ap: 'AIPM' };
 // Правило сверки вынесено в предикат, потому что им пользуются двое: модалка заселения
 // (одна находка по одному хосту) и плашки на вкладке GitHub (все находки по всем хостам).
 // Разъедься они — вкладка показывала бы «свободен» там, где заселение отвечает 409.
@@ -8090,6 +8120,12 @@ function handleGoAddGithub(req, res) {
 }
 function handleKkAddGithub(req, res) {
     return newapiAddGithub(req, res, { tag: 'kktoken', host: 'kktoken.cc', prefix: 'kk_', load: kkLoad, save: kkSave, sessionsDir: KK_SESSIONS_DIR });
+}
+function handleNsAddGithub(req, res) {
+    return newapiAddGithub(req, res, { tag: 'nous', host: 'nousai.site', prefix: 'ns_', load: nsLoad, save: nsSave, sessionsDir: NS_SESSIONS_DIR });
+}
+function handleIwAddGithub(req, res) {
+    return newapiAddGithub(req, res, { tag: 'inferway', host: 'api.inferway.ai', prefix: 'iw_', load: iwLoad, save: iwSave, sessionsDir: IW_SESSIONS_DIR });
 }
 function handleMbAddGithub(req, res) {
     return newapiAddGithub(req, res, { tag: 'malibu', host: 'malibu.tech', prefix: 'mb_', load: mbLoad, save: mbSave, sessionsDir: MB_SESSIONS_DIR });
@@ -9387,7 +9423,10 @@ function isRealKey(k) {
     // только такие; prm_ - формат аккаунтов, регистрируемых после 22.10.
     // mp_ — Malibu (11.12.2026): своя панель выдаёт `mp_` + base64url, общего `sk-` там
     // нет. Паттерн узкий, ни один New-API шлюз его не выдаёт — соседние ветки не задеты.
-    return /^sk-/.test(s) || /^vani_[A-Za-z0-9]{40,}$/.test(s) || /^prm_[A-Za-z0-9_-]{40,}$/.test(s) || /^ul_[0-9a-f]{64}$/.test(s) || /^mp_[A-Za-z0-9_-]{20,}$/.test(s);
+    // inferway_ live|test (12.12.2026): своя панель (Next.js + Clerk), ключ вида
+    // `inferway_live_<base64url>`; nous-sk- (12.12.2026): тоже своя панель, уникальный
+    // префикс, ни с чем не пересекается.
+    return /^sk-/.test(s) || /^vani_[A-Za-z0-9]{40,}$/.test(s) || /^prm_[A-Za-z0-9_-]{40,}$/.test(s) || /^ul_[0-9a-f]{64}$/.test(s) || /^mp_[A-Za-z0-9_-]{20,}$/.test(s) || /^inferway_(live|test)_[A-Za-z0-9_-]{20,}$/.test(s) || /^nous-sk-[A-Za-z0-9_-]{16,}$/.test(s);
 }
 function makeNoKeyStub() {
     return 'no-key-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -9702,6 +9741,8 @@ const NEWAPI_PROFILE_DIRS = {
     'true-sota.com':   path.join(__dirname, '..', 'truesota', 'profiles'),
     // KKtoken: панель и API на одном `kktoken.cc`, поддомена нет.
     'kktoken.cc':      path.join(__dirname, '..', 'kktoken', 'profiles'),
+    'nousai.site':      path.join(__dirname, '..', 'nous', 'profiles'),
+    'api.inferway.ai':      path.join(__dirname, '..', 'inferway', 'profiles'),
     'malibu.tech':      path.join(__dirname, '..', 'malibu', 'profiles'),
     // Malibu: как у Xingchi, кабинет и инференс на разных хостах (`malibu.tech` —
     // панель/рефка/ключ, `api.malibu.tech` — шлюз `/v1` и GitHub-обмен). Карта ведёт
@@ -9880,7 +9921,7 @@ function newapiLkBusy(profileLabel) {
     if (!label) return false;
     // Живость pid'а — один общий предикат, а не `<prefix>PidAlive`: у части пулов своей
     // функции нет (aipm зовёт kkPidAlive), и разнобой имён здесь уже стоил детекта.
-    const pools = [arLkPids, goLkPids, tbLkPids, jwLkPids, kkLkPids, mbLkPids, tqLkPids, ucLkPids, xcLkPids, fgLkPids, axLkPids, kvLkPids, trLkPids, pmLkPids, vnLkPids, dcLkPids, cpLkPids, abLkPids, fxLkPids, lsLkPids, bdLkPids, nvLkPids, odLkPids, baiLkPids, ukLkPids, apLkPids, hnLkPids, akLkPids, rmLkPids, skLkPids, tsLkPids, xpLkPids];
+    const pools = [arLkPids, goLkPids, tbLkPids, jwLkPids, kkLkPids, nsLkPids, iwLkPids, mbLkPids, tqLkPids, ucLkPids, xcLkPids, fgLkPids, axLkPids, kvLkPids, trLkPids, pmLkPids, vnLkPids, dcLkPids, cpLkPids, abLkPids, fxLkPids, lsLkPids, bdLkPids, nvLkPids, odLkPids, baiLkPids, ukLkPids, apLkPids, hnLkPids, akLkPids, rmLkPids, skLkPids, tsLkPids, xpLkPids];
     for (const pids of pools) {
         if (!pids || typeof pids.get !== 'function') continue;
         const pid = pids.get(label);
@@ -13853,6 +13894,12 @@ function handleGoMapProfiles(req, res) {
 function handleKkMapProfiles(req, res) {
     return newapiMapProfiles(req, res, { tag: 'kktoken', host: 'kktoken.cc', load: kkLoad, save: kkSave });
 }
+function handleNsMapProfiles(req, res) {
+    return newapiMapProfiles(req, res, { tag: 'nous', host: 'nousai.site', load: nsLoad, save: nsSave });
+}
+function handleIwMapProfiles(req, res) {
+    return newapiMapProfiles(req, res, { tag: 'inferway', host: 'api.inferway.ai', load: iwLoad, save: iwSave });
+}
 function handleMbMapProfiles(req, res) {
     return newapiMapProfiles(req, res, { tag: 'malibu', host: 'malibu.tech', load: mbLoad, save: mbSave });
 }
@@ -13965,6 +14012,12 @@ function handleGoSetGithub(req, res) {
 }
 function handleKkSetGithub(req, res) {
     return newapiSetGithub(req, res, { tag: 'kktoken', load: kkLoad, save: kkSave });
+}
+function handleNsSetGithub(req, res) {
+    return newapiSetGithub(req, res, { tag: 'nous', load: nsLoad, save: nsSave });
+}
+function handleIwSetGithub(req, res) {
+    return newapiSetGithub(req, res, { tag: 'inferway', load: iwLoad, save: iwSave });
 }
 function handleMbSetGithub(req, res) {
     return newapiSetGithub(req, res, { tag: 'malibu', load: mbLoad, save: mbSave });
@@ -16861,6 +16914,56 @@ const KK_GRANT_STEP = 5;
 const KK_DEFAULT_GRANT = 5;
 const KK_MODELS_CACHE = { data: null, ts: 0, TTL: 300_000 };
 
+const NS_SESSIONS_FILE = path.join(__dirname, 'nous-sessions.json');
+const NS_ACTIVE_KEY_FILE = path.join(os.homedir(), '.claude', 'nous-active-key.txt');
+const NS_ACTIVE_MODEL_FILE = path.join(os.homedir(), '.claude', 'nous-active-model.txt');
+const NS_BASE_URL = 'https://nousai.site/api/v1';
+// SSE keepalive proxy для nous (как у tabi :20155): форвардит напрямую в
+// nousai.site, режет [1m]-суффиксы и держит SSE-паузы thinking-моделей.
+// 🔴 Замер 12.12.2026: у площадки диалект живёт ПОД префиксом `/api/v1`, а не в
+// корне. `POST /v1/messages` → HTML 404, `POST /api/v1/messages` → 200; каталог
+// так же (`/v1/models` 404, `/api/v1/models` 200). Поэтому UPSTREAM несёт этот
+// префикс целиком: keepalive склеивает `base + reqPath` (keepalive-proxy.js:3702),
+// и с корнем все запросы уехали бы в HTML-404.
+// 403 от кромки Cloudflare у площадки НЕ наблюдался (против эталона kktoken);
+// keepalive всё равно обязателен ради SSE-пауз thinking-моделей.
+const NS_UPSTREAM = 'https://nousai.site/api';
+const NS_KEEPALIVE_PORT = 20198;
+const NS_KEEPALIVE_URL = `http://localhost:${NS_KEEPALIVE_PORT}`;
+const NS_MODELMAP_FILE = path.join(__dirname, 'nous-modelmap.json');
+// Резерв «угадать грант» (см. newapiBalance). У nous гранта НЕТ: панель платная,
+// бонуса при регистрации не заявлено, деньги вносит владелец. Поэтому резерв просто
+// округляет расход вверх до $5 и честно светится бейджем `~` — врать про $70, как
+// это делают шлюзы с грантом, здесь нельзя: авторотация предпочла бы такой аккаунт
+// живому. Точная цифра приходит из /api/user/self куками профиля.
+const NS_GRANT_STEP = 5;
+const NS_DEFAULT_GRANT = 5;
+const NS_MODELS_CACHE = { data: null, ts: 0, TTL: 300_000 };
+
+const IW_SESSIONS_FILE = path.join(__dirname, 'inferway-sessions.json');
+const IW_ACTIVE_KEY_FILE = path.join(os.homedir(), '.claude', 'inferway-active-key.txt');
+const IW_ACTIVE_MODEL_FILE = path.join(os.homedir(), '.claude', 'inferway-active-model.txt');
+const IW_BASE_URL = 'https://api.inferway.ai/v1';
+// SSE keepalive proxy для inferway (как у tabi :20155): форвардит напрямую в
+// api.inferway.ai, режет [1m]-суффиксы и держит SSE-паузы thinking-моделей.
+// Замер 12.12.2026: `/v1/messages` и `/v1/chat/completions` живые, каталог
+// `/v1/models` — 200 с 23 моделями; Claude-модели реально обслуживаются
+// (opus/sonnet/haiku-5.5, fable-5.2). 403 от кромки Cloudflare не наблюдался.
+// UPSTREAM БЕЗ /v1 — keepalive сам добавляет /v1/messages к корню (см. keepalive-proxy.js:3702).
+const IW_UPSTREAM = 'https://api.inferway.ai';
+const IW_KEEPALIVE_PORT = 20197;
+const IW_KEEPALIVE_URL = `http://localhost:${IW_KEEPALIVE_PORT}`;
+const IW_MODELMAP_FILE = path.join(__dirname, 'inferway-modelmap.json');
+// 🔴 У inferway гранта нет, и ДЕНЕЖНОГО баланса в USD тоже: бесплатный аккаунт
+// живёт на дневных token-equivalents (Qwen3.8 27B — 600 000/сутки, Qwen4 35B-A3B
+// Uncensored — 2 000 000/сутки, сброс 00:00 UTC), и цифру отдаёт только кабинет:
+// `/v1/usage` ключом → 401, `/v1/billing` и `/v1/keys` → 403 endpoint_not_allowed.
+// Значит резерв `$5` здесь ВРЁТ: у бесплатного аккаунта нет $5, он не потратил ни
+// цента. Деньги сюда писать нельзя — цифру недели и так отдаёт сам ответ шлюза.
+const IW_GRANT_STEP = 5;
+const IW_DEFAULT_GRANT = 5;
+const IW_MODELS_CACHE = { data: null, ts: 0, TTL: 300_000 };
+
 const MB_SESSIONS_FILE = path.join(__dirname, 'malibu-sessions.json');
 const MB_ACTIVE_KEY_FILE = path.join(os.homedir(), '.claude', 'malibu-active-key.txt');
 const MB_ACTIVE_MODEL_FILE = path.join(os.homedir(), '.claude', 'malibu-active-model.txt');
@@ -17584,6 +17687,20 @@ const KK_CC_HEADERS = {
     'anthropic-dangerous-direct-browser-access': 'true',
     'x-app': 'cli',
 };
+const NS_CC_HEADERS = {
+    'user-agent': 'claude-cli/2.1.158 (external, sdk-cli)',
+    'anthropic-version': '2023-06-01',
+    'anthropic-beta': 'claude-code-20250219,interleaved-thinking-2025-05-14,effort-2025-11-24,redact-thinking-2026-02-12',
+    'anthropic-dangerous-direct-browser-access': 'true',
+    'x-app': 'cli',
+};
+const IW_CC_HEADERS = {
+    'user-agent': 'claude-cli/2.1.158 (external, sdk-cli)',
+    'anthropic-version': '2023-06-01',
+    'anthropic-beta': 'claude-code-20250219,interleaved-thinking-2025-05-14,effort-2025-11-24,redact-thinking-2026-02-12',
+    'anthropic-dangerous-direct-browser-access': 'true',
+    'x-app': 'cli',
+};
 const MB_CC_HEADERS = {
     'user-agent': 'claude-cli/2.1.158 (external, sdk-cli)',
     'anthropic-version': '2023-06-01',
@@ -17809,6 +17926,58 @@ function kkLoad() {
         if (newapiMigrateAnchors(arr)) changed = true;
         if (changed) {
             try { kkSave(arr); } catch {}
+        }
+        return arr;
+    } catch { return []; }
+}
+function nsLoad() {
+    try {
+        const raw = fs.readFileSync(NS_SESSIONS_FILE, 'utf8');
+        assertNotZeroed(raw, 'Nous');
+        const arr = JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+        if (!Array.isArray(arr)) return [];
+        // id-миграция: старые аккаунты жили только по api_key. Присваиваем стабильный id
+        // (email может повторяться, ключ может меняться). Дублируем id — не трогаем, первый побеждает.
+        let changed = false;
+        const seen = new Set();
+        arr.forEach((s, i) => {
+            if (!s.id || seen.has(s.id)) {
+                const base = 'ns_' + Date.now() + '_' + i;
+                s.id = base + '_' + Math.random().toString(36).slice(2, 6);
+                changed = true;
+            }
+            seen.add(s.id);
+        });
+        // Разовый перенос ручных grantManual/bonus/referral в анкер (см. newapiMigrateAnchors).
+        if (newapiMigrateAnchors(arr)) changed = true;
+        if (changed) {
+            try { nsSave(arr); } catch {}
+        }
+        return arr;
+    } catch { return []; }
+}
+function iwLoad() {
+    try {
+        const raw = fs.readFileSync(IW_SESSIONS_FILE, 'utf8');
+        assertNotZeroed(raw, 'Inferway');
+        const arr = JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+        if (!Array.isArray(arr)) return [];
+        // id-миграция: старые аккаунты жили только по api_key. Присваиваем стабильный id
+        // (email может повторяться, ключ может меняться). Дублируем id — не трогаем, первый побеждает.
+        let changed = false;
+        const seen = new Set();
+        arr.forEach((s, i) => {
+            if (!s.id || seen.has(s.id)) {
+                const base = 'iw_' + Date.now() + '_' + i;
+                s.id = base + '_' + Math.random().toString(36).slice(2, 6);
+                changed = true;
+            }
+            seen.add(s.id);
+        });
+        // Разовый перенос ручных grantManual/bonus/referral в анкер (см. newapiMigrateAnchors).
+        if (newapiMigrateAnchors(arr)) changed = true;
+        if (changed) {
+            try { iwSave(arr); } catch {}
         }
         return arr;
     } catch { return []; }
@@ -18297,6 +18466,12 @@ function baiLoad() {
 function kkSave(arr) {
     durableWriteJson(KK_SESSIONS_FILE, arr);
 }
+function nsSave(arr) {
+    durableWriteJson(NS_SESSIONS_FILE, arr);
+}
+function iwSave(arr) {
+    durableWriteJson(IW_SESSIONS_FILE, arr);
+}
 function mbSave(arr) {
     durableWriteJson(MB_SESSIONS_FILE, arr);
 }
@@ -18382,6 +18557,14 @@ function kkReadActiveModel() {
     try { return fs.readFileSync(KK_ACTIVE_MODEL_FILE, 'utf8').trim() || null; }
     catch { return null; }
 }
+function nsReadActiveModel() {
+    try { return fs.readFileSync(NS_ACTIVE_MODEL_FILE, 'utf8').trim() || null; }
+    catch { return null; }
+}
+function iwReadActiveModel() {
+    try { return fs.readFileSync(IW_ACTIVE_MODEL_FILE, 'utf8').trim() || null; }
+    catch { return null; }
+}
 function mbReadActiveModel() {
     try { return fs.readFileSync(MB_ACTIVE_MODEL_FILE, 'utf8').trim() || null; }
     catch { return null; }
@@ -18460,6 +18643,14 @@ function baiReadActiveModel() {
 }
 function kkReadActiveKey() {
     try { return fs.readFileSync(KK_ACTIVE_KEY_FILE, 'utf8').trim() || null; }
+    catch { return null; }
+}
+function nsReadActiveKey() {
+    try { return fs.readFileSync(NS_ACTIVE_KEY_FILE, 'utf8').trim() || null; }
+    catch { return null; }
+}
+function iwReadActiveKey() {
+    try { return fs.readFileSync(IW_ACTIVE_KEY_FILE, 'utf8').trim() || null; }
     catch { return null; }
 }
 function mbReadActiveKey() {
@@ -18569,6 +18760,66 @@ async function kkKeepaliveSpawn() {
         return { ok: true, pid: child.pid };
     } catch (e) {
         logLine(`kktoken keepalive proxy spawn FAILED: ${e.message}`);
+        return { ok: false, error: e.message };
+    }
+}
+async function nsKeepaliveSpawn() {
+    try {
+        const net = require('net');
+        const free = await new Promise(resolve => {
+            const sock = net.createServer();
+            sock.once('error', () => resolve(false));
+            sock.listen(NS_KEEPALIVE_PORT, '127.0.0.1', () => { sock.close(); resolve(true); });
+        });
+        if (!free) return { ok: true, already: true };
+        const { spawn } = require('child_process');
+        const child = spawn(process.execPath, [path.join(__dirname, KEEPALIVE_PROXY_FILE)], {
+            detached: true, stdio: 'ignore', env: {
+                ...process.env,
+                PORT: String(NS_KEEPALIVE_PORT),
+                UPSTREAM: NS_UPSTREAM,
+                KEY_FILE: NS_ACTIVE_KEY_FILE,
+                SESSIONS_FILE: NS_SESSIONS_FILE,
+                MODELMAP_FILE: NS_MODELMAP_FILE,
+                ...(process.env.NS_PRE_COMMIT_MS ? { PRE_COMMIT_MS: process.env.NS_PRE_COMMIT_MS } : {}),
+            },
+        });
+        watchChildExit(child, 'keepalive Nous', NS_KEEPALIVE_PORT);
+        child.unref();
+        logLine(`nous keepalive proxy spawn: :${NS_KEEPALIVE_PORT} (pid ${child.pid})`);
+        return { ok: true, pid: child.pid };
+    } catch (e) {
+        logLine(`nous keepalive proxy spawn FAILED: ${e.message}`);
+        return { ok: false, error: e.message };
+    }
+}
+async function iwKeepaliveSpawn() {
+    try {
+        const net = require('net');
+        const free = await new Promise(resolve => {
+            const sock = net.createServer();
+            sock.once('error', () => resolve(false));
+            sock.listen(IW_KEEPALIVE_PORT, '127.0.0.1', () => { sock.close(); resolve(true); });
+        });
+        if (!free) return { ok: true, already: true };
+        const { spawn } = require('child_process');
+        const child = spawn(process.execPath, [path.join(__dirname, KEEPALIVE_PROXY_FILE)], {
+            detached: true, stdio: 'ignore', env: {
+                ...process.env,
+                PORT: String(IW_KEEPALIVE_PORT),
+                UPSTREAM: IW_UPSTREAM,
+                KEY_FILE: IW_ACTIVE_KEY_FILE,
+                SESSIONS_FILE: IW_SESSIONS_FILE,
+                MODELMAP_FILE: IW_MODELMAP_FILE,
+                ...(process.env.IW_PRE_COMMIT_MS ? { PRE_COMMIT_MS: process.env.IW_PRE_COMMIT_MS } : {}),
+            },
+        });
+        watchChildExit(child, 'keepalive Inferway', IW_KEEPALIVE_PORT);
+        child.unref();
+        logLine(`inferway keepalive proxy spawn: :${IW_KEEPALIVE_PORT} (pid ${child.pid})`);
+        return { ok: true, pid: child.pid };
+    } catch (e) {
+        logLine(`inferway keepalive proxy spawn FAILED: ${e.message}`);
         return { ok: false, error: e.message };
     }
 }
@@ -19431,6 +19682,32 @@ async function kkProbe(apiKey) {
         return 'unknown';
     } catch { return 'unknown'; }
 }
+async function nsProbe(apiKey) {
+    if (!isRealKey(apiKey)) return 'no_key';   // заглушка вместо ключа — пинговать нечего
+    try {
+        const r = await fetch(`${NS_BASE_URL}/models`, {
+            method: 'GET',
+            headers: { ...NS_CC_HEADERS, 'Authorization': `Bearer ${apiKey}` },
+            signal: AbortSignal.timeout(15000),
+        });
+        if (r.status === 200) return 'live';
+        if (r.status === 401 || r.status === 403) return 'dead';
+        return 'unknown';
+    } catch { return 'unknown'; }
+}
+async function iwProbe(apiKey) {
+    if (!isRealKey(apiKey)) return 'no_key';   // заглушка вместо ключа — пинговать нечего
+    try {
+        const r = await fetch(`${IW_BASE_URL}/models`, {
+            method: 'GET',
+            headers: { ...IW_CC_HEADERS, 'Authorization': `Bearer ${apiKey}` },
+            signal: AbortSignal.timeout(15000),
+        });
+        if (r.status === 200) return 'live';
+        if (r.status === 401 || r.status === 403) return 'dead';
+        return 'unknown';
+    } catch { return 'unknown'; }
+}
 async function mbProbe(apiKey) {
     if (!isRealKey(apiKey)) return 'no_key';   // заглушка вместо ключа — пинговать нечего
     try {
@@ -19694,6 +19971,179 @@ async function kkBalance(target, opts = {}) {
         guessGrant: spent => Math.max(KK_DEFAULT_GRANT, Math.ceil(spent / KK_GRANT_STEP) * KK_GRANT_STEP),
         force: !!opts.force,
     });
+}
+async function nsBalance(target, opts = {}) {
+    void opts;
+    const t = typeof target === 'string' ? { api_key: target } : (target || {});
+    const apiKey = t.api_key;
+    if (!isRealKey(apiKey)) return { status: 'no_key', error: 'ключа ещё нет' };
+
+    // 🔴 Замер 12.12.2026: у Nous НЕТ ни одной JSON-ручки квоты — ни `/api/user/self`,
+    // ни `/v1/dashboard/billing/*`, ни `/api/usage` (все 404; панель рендерит цифры
+    // на сервере). Зато ЛЮБОЙ ответ `/api/v1/*` несёт заголовки:
+    //   x-nous-weekly-limit-usd, x-nous-weekly-remaining-usd, x-nous-weekly-reset,
+    //   x-nous-credit-usd, x-ratelimit-limit-requests …
+    // 🪤 `messages/count_tokens` эти заголовки только ОБЪЯВЛЯЕТ в
+    // access-control-expose-headers, а значений не заполняет (замер 12.12.2026):
+    // читать на нём нечего. Поэтому проба — самый дешёвый настоящий запрос,
+    // `max_tokens: 1` на бесплатной модели: ~30 входных токенов из недельной квоты.
+    // Без него цифры нет вовсе; порог свежести у вкладки 90 с, так что не на каждый промпт.
+    let res;
+    try {
+        res = await fetch('https://nousai.site/api/v1/messages', {
+            method: 'POST',
+            headers: {
+                ...NS_CC_HEADERS,
+                'Authorization': `Bearer ${apiKey}`,
+                'x-api-key': apiKey,
+                'content-type': 'application/json',
+                'anthropic-version': '2023-06-01',
+                'accept': 'application/json',
+            },
+            body: JSON.stringify({ model: 'nous/deepseek-v4.1-flash-free', max_tokens: 1, messages: [{ role: 'user', content: 'p' }] }),
+            signal: AbortSignal.timeout(20000),
+        });
+    } catch (e) { return { status: 'unknown', error: e.message }; }
+    if (res.status === 401 || res.status === 403) return { status: 'dead', error: `HTTP ${res.status}` };
+    // 429 = недельное окно выжрано, но заголовки приходят — цифру читаем и с него.
+    if (res.status !== 200 && res.status !== 429) return { status: 'unknown', error: `HTTP ${res.status}` };
+
+    const num = v => { const n = Number(String(v ?? '').replace(/[^0-9.-]/g, '')); return Number.isFinite(n) ? n : null; };
+    const lim = num(res.headers.get('x-nous-weekly-limit-usd'));
+    const rem = num(res.headers.get('x-nous-weekly-remaining-usd'));
+    if (lim == null || rem == null) return { status: 'unknown', error: 'в ответе нет x-nous-weekly-*' };
+
+    const nowMs = Date.now();
+    const credit = num(res.headers.get('x-nous-credit-usd'));
+    const resetText = res.headers.get('x-nous-weekly-reset') || null;
+
+    // ── Часовое окно: в заголовках его нет, но оно выводимо ─────────────────
+    // Расход за скользящие 60 минут = remaining(сейчас−60мин) − remaining(сейчас).
+    // Ряд точек пишет nsApplyBalance в `target.quotaSeries`; лимит часа — константа
+    // ПЛАНА (у Free $0.50 при неделе $2), а не доля недели: у Go это $15 при $50.
+    // Поэтому лимит берём таблицей по недельному, а незнакомый план — без часового
+    // сегмента: выдуманная цифра хуже отсутствующей.
+    const HOURLY_BY_WEEKLY = { 2: 0.5, 50: 15, 150: 50, 500: 150, 1500: 500 };
+    const hourLimit = Object.prototype.hasOwnProperty.call(HOURLY_BY_WEEKLY, lim) ? HOURLY_BY_WEEKLY[lim] : null;
+    let quotaHour = null;
+    if (hourLimit != null) {
+        const series = Array.isArray(t.quotaSeries) ? t.quotaSeries : [];
+        // Ближайшая точка СТАРШЕ 60 минут (не «самая ранняя вообще»): на коротком ряду
+        // окно ещё не набралось, и печатать по нему цифру значит врать нулём.
+        let base = null;
+        for (const pt of series) {
+            if (!Array.isArray(pt) || pt.length < 2) continue;
+            const ts = Number(pt[0]);
+            if (!Number.isFinite(ts) || !Number.isFinite(Number(pt[1]))) continue;
+            if (nowMs - ts >= 60 * 60 * 1000) { if (!base || ts > Number(base[0])) base = pt; }
+        }
+        if (base) {
+            const used = Math.max(0, Number(base[1]) - rem);
+            quotaHour = { used: +used.toFixed(6), limit: hourLimit };
+        }
+    }
+
+    return {
+        status: 'live',
+        balanceSource: 'headers',
+        balance: rem,
+        granted: lim,
+        // Расход аккаунта = лимит − остаток. Это то же число, что «This week $0 / $2»
+        // в кабинете, только с лагом биллинга (замер 12.12: остаток не двигался между
+        // несколькими вызовами) — поэтому цифра честная, но не мгновенная.
+        spent: Math.max(0, lim - rem),
+        credit: credit == null ? null : credit,
+        resetText,
+        quotaHour,
+        sample: { ts: nowMs, remaining: rem },
+        planName: 'Free · weekly',
+        currency: 'USD', currencySymbol: '$',
+    };
+}
+async function iwBalance(target, opts = {}) {
+    void opts;
+    const t = typeof target === 'string' ? { api_key: target } : (target || {});
+    const apiKey = t.api_key;
+    if (!isRealKey(apiKey)) return { status: 'no_key', error: 'ключа ещё нет' };
+
+    // 🔴 Замер 12.12.2026: у Inferway квота ключом НЕ читается вообще.
+    //   GET /v1/usage   → 401 authentication_error
+    //   GET /v1/billing → 403 endpoint_not_allowed
+    //   GET /v1/keys    → 403 endpoint_not_allowed
+    // Консольный бандл ходит в те же ручки СЕССИЕЙ Clerk (Authorization: Bearer <session>),
+    // а не API-ключом. Так что точную цифру «600k left» можно взять только кабинетом.
+    //
+    // Что есть без кабинета:
+    //   1. Живость ключа — `GET /v1/models` (200 = live, 401 = dead).
+    //   2. Пассивный сигнал исчерпания — заголовок `x-inferway-admission-lane` в ответе
+    //      становится `paid` вместо `free`; при полном нуле шлюз отвечает
+    //      429 `free_quota_exhausted`. Точную цифру это не даёт, но «упёрлись» — даёт.
+    //   3. Расчёт по СВОЕМУ журналу (`token-usage.jsonl`): токены, ушедшие через этот
+    //      шлюз с 00:00 UTC, вычитаются из дневных лимитов моделей.
+    // Третий путь и выбран: ноль сети, ноль браузера. Он НЕ видит запросов мимо хаба
+    // (телефон, чужой клиент) — поэтому на вкладке цифра подписана как расчёт, а кнопка
+    // 💰 открывает кабинет за точной. Это решение владельца 12.12.2026.
+    let res;
+    try {
+        res = await fetch('https://api.inferway.ai/v1/models', {
+            headers: { ...IW_CC_HEADERS, 'Authorization': `Bearer ${apiKey}`, 'x-api-key': apiKey, 'accept': 'application/json' },
+            signal: AbortSignal.timeout(15000),
+        });
+    } catch (e) { return { status: 'unknown', error: e.message }; }
+    if (res.status === 401 || res.status === 403) return { status: 'dead', error: `HTTP ${res.status}` };
+    if (res.status !== 200) return { status: 'unknown', error: `HTTP ${res.status}` };
+
+    const lane = res.headers.get('x-inferway-admission-lane') || '';
+    // Дневные лимиты — свойство ПОЛИТИКИ площадки, а не модели в каталоге: в
+    // `/v1/models` их нет (проверено), они меняются анонсами (11.12 квота Qwen3.8
+    // урезана 1,5M → 600k). Поэтому таблицей здесь, с датой замера.
+    const DAILY = [
+        { match: /qwen3\.8|qwen-3\.8/i, limit: 600_000, label: 'Qwen3.8 27B' },
+        { match: /qwen4|qwen-4/i,       limit: 2_000_000, label: 'Qwen4 35B-A3B' },
+    ];
+    const totalLimit = DAILY.reduce((s, d) => s + d.limit, 0);
+
+    // Наш расход с 00:00 UTC. Считаем по журналу хаба: строка = `bk:'inferway'`,
+    // `in` + `out` (кеш НЕ добавляем: `cr` — это переиспользованный вход, и площадка
+    // его в token-equivalents отдельно не выставляет; расхождение возможно, см. вику).
+    let used = 0; const usedByModel = {};
+    try {
+        const cutoff = Date.now() - (Date.now() % 86400000); // 00:00 UTC сегодня
+        const raw = fs.readFileSync(TOKEN_USAGE_FILE, 'utf-8');
+        for (const ln of raw.split('\n')) {
+            if (!ln || ln.indexOf('"bk":"inferway"') < 0) continue;
+            let e; try { e = JSON.parse(ln); } catch { continue; }
+            const ts = Date.parse(e.t);
+            if (!Number.isFinite(ts) || ts < cutoff) continue;
+            const tok = (Number(e.in) || 0) + (Number(e.out) || 0);
+            used += tok;
+            const m = String(e.m || '');
+            const hit = DAILY.find(d => d.match.test(m));
+            const key = hit ? hit.label : m;
+            usedByModel[key] = (usedByModel[key] || 0) + tok;
+        }
+    } catch { /* журнала нет — считаем, что расхода не было */ }
+
+    const byModel = DAILY.map(d => {
+        const u = usedByModel[d.label] || 0;
+        return { model: d.label, limit: d.limit, used: u, remaining: Math.max(0, d.limit - u) };
+    });
+    const remaining = Math.max(0, totalLimit - used);
+    return {
+        status: 'live',
+        balanceSource: 'journal',
+        // Доля остатка в процентах — чтобы шкала пула и авторотация сравнивали шлюзы
+        // одним числом; абсолютные токены уходят в `quota`, их читает вкладка.
+        balance: Math.round(remaining / totalLimit * 100),
+        quota: {
+            unit: 'tokens', limit: totalLimit, remaining, used,
+            resetAt: new Date(Date.now() - (Date.now() % 86400000) + 86400000).toISOString(),
+            byModel,
+        },
+        admissionLane: lane || null,
+        planName: 'Free · daily tokens',
+        currencySymbol: 'tok',
+    };
 }
 // ── malibu (Malibu): баланс ключом, New-API ручек у площадки нет ─────────────
 // 🔴 Клон эталона ходил в `https://malibu.tech/v1/dashboard/billing/usage` через
@@ -20517,6 +20967,27 @@ async function baiBalance(target, opts = {}) {
 }
 
 function kkApplyBalance(target, bal) { return newapiApplyBalance(target, bal, { provider: 'kktoken' }); }
+function nsApplyBalance(target, bal) {
+    // Ряд недельного остатка для часового окна: одна точка на каждый чек, не больше
+    // 130 (час при чеке раз в 30 с) — иначе запись пула растёт без предела.
+    if (target && bal && bal.sample && Number.isFinite(bal.sample.ts)) {
+        const series = Array.isArray(target.quotaSeries) ? target.quotaSeries.slice(-129) : [];
+        series.push([bal.sample.ts, bal.sample.remaining]);
+        target.quotaSeries = series;
+    }
+    if (target && bal && bal.quotaHour) target.quotaHour = { ...bal.quotaHour, checkedAt: new Date().toISOString() };
+    else if (target && bal) delete target.quotaHour;
+    if (target && bal && bal.resetText != null) target.weeklyReset = bal.resetText;
+    return newapiApplyBalance(target, bal, { provider: 'nous' });
+}
+function iwApplyBalance(target, bal) {
+    // Квоту кладём ДО newapiApplyBalance — как у Malibu: moneyKickOnZero читает
+    // moneyLeft по записи, и на нулевом остатке должен успеть до первого 429.
+    if (target && bal && bal.quota && bal.quota.unit === 'tokens') {
+        target.quota = { ...bal.quota, checkedAt: new Date().toISOString() };
+    }
+    return newapiApplyBalance(target, bal, { provider: 'inferway' });
+}
 function mbApplyBalance(target, bal) {
     // Квоту кладём ДО newapiApplyBalance: внутри него moneyKickOnZero читает
     // moneyLeft по записи и на нулевом остатке зовёт ротацию. После - кик увидел бы
@@ -20862,6 +21333,52 @@ async function handleKkSessions(req, res) {
             kkSave(sessions);
         }
         jsonRes(res, 200, { sessions, activeModel: kkReadActiveModel() });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+    finally { stopKeepalive(); }
+}
+async function handleNsSessions(req, res) {
+    const stopKeepalive = jsonKeepalive(res);
+    try {
+        const params = new URL(req.url, `http://localhost:${LISTEN_PORT}`).searchParams;
+        const probe = params.get('probe') === '1';
+        const balance = params.get('balance') === '1';
+        const sessions = nsLoad();
+        if (probe) {
+            for (let i = 0; i < sessions.length; i += 3) {
+                await Promise.all(sessions.slice(i, i + 3).map(async s => { s.status = await nsProbe(s.api_key); }));
+            }
+            nsSave(sessions);
+        }
+        if (balance) {
+            for (let i = 0; i < sessions.length; i += 3) {
+                await Promise.all(sessions.slice(i, i + 3).map(async s => nsApplyBalance(s, await nsBalance(s))));
+            }
+            nsSave(sessions);
+        }
+        jsonRes(res, 200, { sessions, activeModel: nsReadActiveModel() });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+    finally { stopKeepalive(); }
+}
+async function handleIwSessions(req, res) {
+    const stopKeepalive = jsonKeepalive(res);
+    try {
+        const params = new URL(req.url, `http://localhost:${LISTEN_PORT}`).searchParams;
+        const probe = params.get('probe') === '1';
+        const balance = params.get('balance') === '1';
+        const sessions = iwLoad();
+        if (probe) {
+            for (let i = 0; i < sessions.length; i += 3) {
+                await Promise.all(sessions.slice(i, i + 3).map(async s => { s.status = await iwProbe(s.api_key); }));
+            }
+            iwSave(sessions);
+        }
+        if (balance) {
+            for (let i = 0; i < sessions.length; i += 3) {
+                await Promise.all(sessions.slice(i, i + 3).map(async s => iwApplyBalance(s, await iwBalance(s))));
+            }
+            iwSave(sessions);
+        }
+        jsonRes(res, 200, { sessions, activeModel: iwReadActiveModel() });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
     finally { stopKeepalive(); }
 }
@@ -21434,6 +21951,30 @@ async function handleKkPing(req, res) {
         jsonRes(res, 200, { status });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleNsPing(req, res) {
+    try {
+        const q = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
+        const api_key = q.searchParams.get('api_key');
+        if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
+        const status = await nsProbe(api_key);
+        const sessions = nsLoad();
+        const target = sessions.find(s => s.api_key === api_key);
+        if (target) { target.status = status; nsSave(sessions); }
+        jsonRes(res, 200, { status });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleIwPing(req, res) {
+    try {
+        const q = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
+        const api_key = q.searchParams.get('api_key');
+        if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
+        const status = await iwProbe(api_key);
+        const sessions = iwLoad();
+        const target = sessions.find(s => s.api_key === api_key);
+        if (target) { target.status = status; iwSave(sessions); }
+        jsonRes(res, 200, { status });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleMbPing(req, res) {
     try {
         const q = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
@@ -21679,6 +22220,50 @@ async function handleKkBalance(req, res) {
         // его фоновый curl не доживает до ответа медленного billing-эндпоинта.
         if (q.searchParams.get('nudge') === '1') {
             const queued = nudgeBalanceOnce('kk:' + api_key, recalc);
+            return jsonRes(res, 200, { ok: true, queued });
+        }
+        // Клик по цифре — force: кеш мог быть снят до чек-ина на сайте.
+        jsonRes(res, 200, await recalc(true));
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleNsBalance(req, res) {
+    try {
+        const q = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
+        const api_key = q.searchParams.get('api_key');
+        if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
+        const recalc = async (force = false) => {
+            const sessions = nsLoad();
+            const target = sessions.find(s => s.api_key === api_key);
+            const bal = await nsBalance(target || { api_key }, { force });
+            if (target) { nsApplyBalance(target, bal); nsSave(sessions); }
+            return bal;
+        };
+        // nudge=1: отвечаем мгновенно, считаем в своём процессе. Статусбар живёт ~50мс,
+        // его фоновый curl не доживает до ответа медленного billing-эндпоинта.
+        if (q.searchParams.get('nudge') === '1') {
+            const queued = nudgeBalanceOnce('ns:' + api_key, recalc);
+            return jsonRes(res, 200, { ok: true, queued });
+        }
+        // Клик по цифре — force: кеш мог быть снят до чек-ина на сайте.
+        jsonRes(res, 200, await recalc(true));
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleIwBalance(req, res) {
+    try {
+        const q = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
+        const api_key = q.searchParams.get('api_key');
+        if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
+        const recalc = async (force = false) => {
+            const sessions = iwLoad();
+            const target = sessions.find(s => s.api_key === api_key);
+            const bal = await iwBalance(target || { api_key }, { force });
+            if (target) { iwApplyBalance(target, bal); iwSave(sessions); }
+            return bal;
+        };
+        // nudge=1: отвечаем мгновенно, считаем в своём процессе. Статусбар живёт ~50мс,
+        // его фоновый curl не доживает до ответа медленного billing-эндпоинта.
+        if (q.searchParams.get('nudge') === '1') {
+            const queued = nudgeBalanceOnce('iw:' + api_key, recalc);
             return jsonRes(res, 200, { ok: true, queued });
         }
         // Клик по цифре — force: кеш мог быть снят до чек-ина на сайте.
@@ -22179,6 +22764,12 @@ async function handleBaiBalance(req, res) {
 function handleKkSetBalance(req, res) {
     return newapiSetBalance(req, res, { tag: 'kktoken', load: kkLoad, save: kkSave, balanceFn: kkBalance, applyFn: kkApplyBalance });
 }
+function handleNsSetBalance(req, res) {
+    return newapiSetBalance(req, res, { tag: 'nous', load: nsLoad, save: nsSave, balanceFn: nsBalance, applyFn: nsApplyBalance });
+}
+function handleIwSetBalance(req, res) {
+    return newapiSetBalance(req, res, { tag: 'inferway', load: iwLoad, save: iwSave, balanceFn: iwBalance, applyFn: iwApplyBalance });
+}
 function handleMbSetBalance(req, res) {
     return newapiSetBalance(req, res, { tag: 'malibu', load: mbLoad, save: mbSave, balanceFn: mbBalance, applyFn: mbApplyBalance });
 }
@@ -22238,6 +22829,8 @@ function handleBaiSetBalance(req, res) {
 }
 
 const kkLkPids = new Map();
+const nsLkPids = new Map();
+const iwLkPids = new Map();
 const mbLkPids = new Map();
 const tqLkPids = new Map();
 const ucLkPids = new Map();
@@ -22258,6 +22851,14 @@ const nvLkPids = new Map();
 const odLkPids = new Map();
 const baiLkPids = new Map();
 function kkPidAlive(pid) {
+    if (!pid) return false;
+    try { process.kill(pid, 0); return true; } catch { return false; }
+}
+function nsPidAlive(pid) {
+    if (!pid) return false;
+    try { process.kill(pid, 0); return true; } catch { return false; }
+}
+function iwPidAlive(pid) {
     if (!pid) return false;
     try { process.kill(pid, 0); return true; } catch { return false; }
 }
@@ -22388,6 +22989,112 @@ async function handleKkSessionOpen(req, res) {
         }
         newapiLkVisited(label);   // в ЛК могли пополнить/чекнуться — кеш точной цифры снят
         logLine(`kktoken session/open: ${label} mode=${mode} (pid ${proc.pid})`);
+        jsonRes(res, 200, { ok: true, label, pid: proc.pid, mode });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleNsSessionOpen(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = nsLoad();
+        const idx = sessions.findIndex(s => s.id === id);
+        if (idx < 0) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        const target = sessions[idx];
+        // Профиль браузера привязываем к СТАБИЛЬНОМУ id аккаунта, а не к name/email:
+        // переименование аккаунта не должно рвать привязку к сохранённому профилю.
+        const label = 'acct_' + id;
+
+        const prevPid = nsLkPids.get(label);
+        if (nsPidAlive(prevPid)) {
+            logLine(`nous session/open: ${label} — уже открыт (pid ${prevPid})`);
+            return jsonRes(res, 200, { ok: true, label, already: true, pid: prevPid });
+        }
+
+        const script = path.join(__dirname, '..', 'nous', 'open-session.js');
+        // Ротированные куки — в профиль, иначе браузер стартует с погашенной сессией.
+        newapiSyncProfile('nousai.site', label, 'перед ЛК');
+        // Ключа ещё нет → гоним на регистрацию по рефке; есть — сразу на баланс.
+        // `mode` из тела перебивает это правило: у безключевой записи, заселённой поверх
+        // предупреждения о засвете, аккаунт у провайдера скорее всего УЖЕ есть, и рефка
+        // ему не нужна — нужен вход. Регистрация вместо входа там отвечает «аккаунт уже
+        // создан», и выглядит это как поломка дашборда (разбор 2026-08-21).
+        const wantMode = String(body.mode || '').trim();
+        const mode = (wantMode === 'console' || wantMode === 'register') ? wantMode
+            : isRealKey(target.api_key) ? 'console' : 'register';
+        const proc = spawn(process.execPath, [script, label, mode], { detached: true, stdio: 'pipe' });
+        proc.stdout.on('data', d => logLine(`nous session/open [${label}]: ${String(d).trim()}`));
+        proc.stderr.on('data', d => logLine(`nous session/open ERR [${label}]: ${String(d).trim()}`));
+        proc.on('error', e => logLine(`nous session/open spawn error: ${e.message}`));
+        proc.on('exit', (code, sig) => {
+            nsLkPids.delete(label);
+            logLine(`nous session/open: ${label} — exited (code ${code}, sig ${sig})`);
+            // Замок с куки снят — точный баланс стал читаемым (см. newapiRecheckAfterLk).
+            newapiRecheckAfterLk('ns', id);
+        });
+        proc.unref();
+        nsLkPids.set(label, proc.pid);
+        const failed = await sessionOpenEarlyFailure(proc);
+        if (failed) {
+            nsLkPids.delete(label);
+            logLine(`nous session/open FAIL [${label}]: ${failed}`);
+            return jsonRes(res, 502, { error: failed });
+        }
+        newapiLkVisited(label);   // в ЛК могли пополнить/чекнуться — кеш точной цифры снят
+        logLine(`nous session/open: ${label} mode=${mode} (pid ${proc.pid})`);
+        jsonRes(res, 200, { ok: true, label, pid: proc.pid, mode });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleIwSessionOpen(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = iwLoad();
+        const idx = sessions.findIndex(s => s.id === id);
+        if (idx < 0) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        const target = sessions[idx];
+        // Профиль браузера привязываем к СТАБИЛЬНОМУ id аккаунта, а не к name/email:
+        // переименование аккаунта не должно рвать привязку к сохранённому профилю.
+        const label = 'acct_' + id;
+
+        const prevPid = iwLkPids.get(label);
+        if (iwPidAlive(prevPid)) {
+            logLine(`inferway session/open: ${label} — уже открыт (pid ${prevPid})`);
+            return jsonRes(res, 200, { ok: true, label, already: true, pid: prevPid });
+        }
+
+        const script = path.join(__dirname, '..', 'inferway', 'open-session.js');
+        // Ротированные куки — в профиль, иначе браузер стартует с погашенной сессией.
+        newapiSyncProfile('api.inferway.ai', label, 'перед ЛК');
+        // Ключа ещё нет → гоним на регистрацию по рефке; есть — сразу на баланс.
+        // `mode` из тела перебивает это правило: у безключевой записи, заселённой поверх
+        // предупреждения о засвете, аккаунт у провайдера скорее всего УЖЕ есть, и рефка
+        // ему не нужна — нужен вход. Регистрация вместо входа там отвечает «аккаунт уже
+        // создан», и выглядит это как поломка дашборда (разбор 2026-08-21).
+        const wantMode = String(body.mode || '').trim();
+        const mode = (wantMode === 'console' || wantMode === 'register') ? wantMode
+            : isRealKey(target.api_key) ? 'console' : 'register';
+        const proc = spawn(process.execPath, [script, label, mode], { detached: true, stdio: 'pipe' });
+        proc.stdout.on('data', d => logLine(`inferway session/open [${label}]: ${String(d).trim()}`));
+        proc.stderr.on('data', d => logLine(`inferway session/open ERR [${label}]: ${String(d).trim()}`));
+        proc.on('error', e => logLine(`inferway session/open spawn error: ${e.message}`));
+        proc.on('exit', (code, sig) => {
+            iwLkPids.delete(label);
+            logLine(`inferway session/open: ${label} — exited (code ${code}, sig ${sig})`);
+            // Замок с куки снят — точный баланс стал читаемым (см. newapiRecheckAfterLk).
+            newapiRecheckAfterLk('iw', id);
+        });
+        proc.unref();
+        iwLkPids.set(label, proc.pid);
+        const failed = await sessionOpenEarlyFailure(proc);
+        if (failed) {
+            iwLkPids.delete(label);
+            logLine(`inferway session/open FAIL [${label}]: ${failed}`);
+            return jsonRes(res, 502, { error: failed });
+        }
+        newapiLkVisited(label);   // в ЛК могли пополнить/чекнуться — кеш точной цифры снят
+        logLine(`inferway session/open: ${label} mode=${mode} (pid ${proc.pid})`);
         jsonRes(res, 200, { ok: true, label, pid: proc.pid, mode });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
@@ -23421,6 +24128,8 @@ const DC_SHARE_SCRIPT = path.join(__dirname, '..', 'dacall', 'share-session.js')
 const FX_SHARE_SCRIPT = path.join(__dirname, '..', 'fxqidian', 'share-session.js');
 const BAI_SHARE_SCRIPT = path.join(__dirname, '..', 'bai', 'share-session.js');
 const KK_SESSIONS_DIR = path.join(__dirname, '..', 'kktoken', 'sessions');
+const NS_SESSIONS_DIR = path.join(__dirname, '..', 'nous', 'sessions');
+const IW_SESSIONS_DIR = path.join(__dirname, '..', 'inferway', 'sessions');
 const MB_SESSIONS_DIR = path.join(__dirname, '..', 'malibu', 'sessions');
 const TQ_SESSIONS_DIR = path.join(__dirname, '..', 'talos', 'sessions');
 const UC_SESSIONS_DIR = path.join(__dirname, '..', 'uncensoredlabs', 'sessions');
@@ -23445,6 +24154,20 @@ function kkB64UrlEncode(str) {
     return Buffer.from(str, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 function kkB64UrlDecode(str) {
+    const pad = str.length % 4 === 0 ? '' : '='.repeat(4 - (str.length % 4));
+    return Buffer.from(str.replace(/-/g, '+').replace(/_/g, '/') + pad, 'base64').toString('utf8');
+}
+function nsB64UrlEncode(str) {
+    return Buffer.from(str, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function nsB64UrlDecode(str) {
+    const pad = str.length % 4 === 0 ? '' : '='.repeat(4 - (str.length % 4));
+    return Buffer.from(str.replace(/-/g, '+').replace(/_/g, '/') + pad, 'base64').toString('utf8');
+}
+function iwB64UrlEncode(str) {
+    return Buffer.from(str, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function iwB64UrlDecode(str) {
     const pad = str.length % 4 === 0 ? '' : '='.repeat(4 - (str.length % 4));
     return Buffer.from(str.replace(/-/g, '+').replace(/_/g, '/') + pad, 'base64').toString('utf8');
 }
@@ -23830,6 +24553,88 @@ async function handleLsShare(req, res) {
         };
         const share = lsB64UrlEncode(JSON.stringify(payload));
         logLine(`lsapi share [${label}]: ${target.email} (cookies ${cookieCount}, origins ${originCount}, len ${share.length})`);
+        jsonRes(res, 200, { ok: true, share, hasSession: cookieCount > 0 || originCount > 0, cookieCount, originCount });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleNsShare(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = nsLoad();
+        const target = sessions.find(s => s.id === id);
+        if (!target) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        const label = 'acct_' + id;
+
+        const prevPid = nsLkPids.get(label);
+        if (nsPidAlive(prevPid)) {
+            return jsonRes(res, 409, { error: 'Браузер аккаунта открыт. Закрой его (Ctrl+C) и попробуй ещё раз.' });
+        }
+
+        // Снимок читаем С ДИСКА, а не снимаем headless-скриптом (как это делает kktoken
+        // через share-session.js): снимок состояния входа кладёт сам авторег —
+        // `writeProfileSession()` пишет `nous/sessions/acct_<id>.json` ровно с тем, что
+        // нужно для «открыть ЛК уже залогиненным». Отдельного скрипта у ns нет и не надо.
+        // 🪤 Файла может не быть (аккаунт заведён руками, авторег по нему не бегал) —
+        // тогда отдаём пустой снимок: сам аккаунт передаётся, теряется только вход без
+        // пароля, и это видно по `hasSession` в ответе. Падать тут не за что.
+        let session = { cookies: [], origins: [] };
+        try { session = JSON.parse(fs.readFileSync(path.join(NS_SESSIONS_DIR, label + '.json'), 'utf8')); } catch {}
+        const cookieCount = (session.cookies || []).length;
+        const originCount = (session.origins || []).length;
+
+        const payload = {
+            v: 1,
+            provider: 'nous',
+            email: target.email || '',
+            name: target.name || '',
+            api_key: target.api_key || '',
+            meta: sharePickMeta(target),
+            session,
+        };
+        const share = nsB64UrlEncode(JSON.stringify(payload));
+        logLine(`nous share [${label}]: ${target.email} (cookies ${cookieCount}, origins ${originCount}, len ${share.length})`);
+        jsonRes(res, 200, { ok: true, share, hasSession: cookieCount > 0 || originCount > 0, cookieCount, originCount });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleIwShare(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = iwLoad();
+        const target = sessions.find(s => s.id === id);
+        if (!target) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        const label = 'acct_' + id;
+
+        const prevPid = iwLkPids.get(label);
+        if (iwPidAlive(prevPid)) {
+            return jsonRes(res, 409, { error: 'Браузер аккаунта открыт. Закрой его (Ctrl+C) и попробуй ещё раз.' });
+        }
+
+        // Снимок читаем С ДИСКА, а не снимаем headless-скриптом (как это делает kktoken
+        // через share-session.js): снимок состояния входа кладёт сам авторег —
+        // `writeProfileSession()` пишет `inferway/sessions/acct_<id>.json` ровно с тем, что
+        // нужно для «открыть ЛК уже залогиненным». Отдельного скрипта у iw нет и не надо.
+        // 🪤 Файла может не быть (аккаунт заведён руками, авторег по нему не бегал) —
+        // тогда отдаём пустой снимок: сам аккаунт передаётся, теряется только вход без
+        // пароля, и это видно по `hasSession` в ответе. Падать тут не за что.
+        let session = { cookies: [], origins: [] };
+        try { session = JSON.parse(fs.readFileSync(path.join(IW_SESSIONS_DIR, label + '.json'), 'utf8')); } catch {}
+        const cookieCount = (session.cookies || []).length;
+        const originCount = (session.origins || []).length;
+
+        const payload = {
+            v: 1,
+            provider: 'inferway',
+            email: target.email || '',
+            name: target.name || '',
+            api_key: target.api_key || '',
+            meta: sharePickMeta(target),
+            session,
+        };
+        const share = iwB64UrlEncode(JSON.stringify(payload));
+        logLine(`inferway share [${label}]: ${target.email} (cookies ${cookieCount}, origins ${originCount}, len ${share.length})`);
         jsonRes(res, 200, { ok: true, share, hasSession: cookieCount > 0 || originCount > 0, cookieCount, originCount });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
@@ -24533,6 +25338,124 @@ async function handleKkImport(req, res) {
         } catch (e) { logLine(`kktoken import: не смогли сохранить сессию ${label}: ${e.message}`); }
 
         logLine(`kktoken import: ${mail} (***${key.slice(-6)}${session.cookies.length ? ', cookies ' + session.cookies.length : ''}${typeof rec.balance === 'number' ? ', balance $' + rec.balance : ''})`);
+        jsonRes(res, 200, {
+            ok: true,
+            id,
+            email: mail,
+            hasSession: session.cookies.length > 0 || session.origins.length > 0,
+            balance: typeof rec.balance === 'number' ? rec.balance : null,
+            grant: typeof rec.grant === 'number' ? rec.grant : null,
+        });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleNsImport(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const share = String(body.share || '').trim();
+        if (!share) return jsonRes(res, 400, { error: 'share обязателен' });
+        let payload;
+        try { payload = JSON.parse(nsB64UrlDecode(share)); }
+        catch { return jsonRes(res, 400, { error: 'строка не похожа на share-код (не JSON)' }); }
+        if (payload.provider !== 'nous' || payload.v !== 1) {
+            return jsonRes(res, 400, { error: `не nous-аккаунт (provider=${payload.provider}, v=${payload.v})` });
+        }
+        const mail = String(payload.email || '').trim();
+        const key = String(payload.api_key || '').trim();
+        if (!mail || !key) return jsonRes(res, 400, { error: 'в share-коде нет email/api_key' });
+        const session = (payload.session && typeof payload.session === 'object')
+            ? { cookies: payload.session.cookies || [], origins: payload.session.origins || [] }
+            : { cookies: [], origins: [] };
+
+        const sessions = nsLoad();
+        const dupKey = sessions.find(s => s.api_key === key);
+        const dupEmail = sessions.find(s => (s.email || '').toLowerCase() === mail.toLowerCase());
+        if (dupKey) return jsonRes(res, 409, { error: `такой API-ключ уже есть (${dupKey.email || dupKey.name})` });
+        if (dupEmail) return jsonRes(res, 409, { error: `такой email уже есть (${dupEmail.email})` });
+
+        const id = 'ns_' + Date.now() + '_' + sessions.length;
+        const label = 'acct_' + id;
+        // Цифры (выдача/бонус/потрачено/баланс/статус) приезжают в payload.meta —
+        // аккаунт появляется у получателя ровно таким же, как у автора кода.
+        const rec = shareApplyMeta({
+            id,
+            email: mail,
+            name: String(payload.name || '').trim() || mail.split('@')[0],
+            api_key: key,
+            active: false,
+            status: 'unknown',
+            created: new Date().toISOString(),
+            shared: true,
+            importedAt: new Date().toISOString(),
+        }, payload.meta);
+        sessions.push(rec);
+        nsSave(sessions);
+
+        // «Живую» сессию кладём туда, где её подхватит open-session.js при первом открытии.
+        try {
+            fs.mkdirSync(NS_SESSIONS_DIR, { recursive: true });
+            fs.writeFileSync(path.join(NS_SESSIONS_DIR, label + '.json'), JSON.stringify(session, null, 2), 'utf8');
+        } catch (e) { logLine(`nous import: не смогли сохранить сессию ${label}: ${e.message}`); }
+
+        logLine(`nous import: ${mail} (***${key.slice(-6)}${session.cookies.length ? ', cookies ' + session.cookies.length : ''}${typeof rec.balance === 'number' ? ', balance $' + rec.balance : ''})`);
+        jsonRes(res, 200, {
+            ok: true,
+            id,
+            email: mail,
+            hasSession: session.cookies.length > 0 || session.origins.length > 0,
+            balance: typeof rec.balance === 'number' ? rec.balance : null,
+            grant: typeof rec.grant === 'number' ? rec.grant : null,
+        });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleIwImport(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const share = String(body.share || '').trim();
+        if (!share) return jsonRes(res, 400, { error: 'share обязателен' });
+        let payload;
+        try { payload = JSON.parse(iwB64UrlDecode(share)); }
+        catch { return jsonRes(res, 400, { error: 'строка не похожа на share-код (не JSON)' }); }
+        if (payload.provider !== 'inferway' || payload.v !== 1) {
+            return jsonRes(res, 400, { error: `не inferway-аккаунт (provider=${payload.provider}, v=${payload.v})` });
+        }
+        const mail = String(payload.email || '').trim();
+        const key = String(payload.api_key || '').trim();
+        if (!mail || !key) return jsonRes(res, 400, { error: 'в share-коде нет email/api_key' });
+        const session = (payload.session && typeof payload.session === 'object')
+            ? { cookies: payload.session.cookies || [], origins: payload.session.origins || [] }
+            : { cookies: [], origins: [] };
+
+        const sessions = iwLoad();
+        const dupKey = sessions.find(s => s.api_key === key);
+        const dupEmail = sessions.find(s => (s.email || '').toLowerCase() === mail.toLowerCase());
+        if (dupKey) return jsonRes(res, 409, { error: `такой API-ключ уже есть (${dupKey.email || dupKey.name})` });
+        if (dupEmail) return jsonRes(res, 409, { error: `такой email уже есть (${dupEmail.email})` });
+
+        const id = 'iw_' + Date.now() + '_' + sessions.length;
+        const label = 'acct_' + id;
+        // Цифры (выдача/бонус/потрачено/баланс/статус) приезжают в payload.meta —
+        // аккаунт появляется у получателя ровно таким же, как у автора кода.
+        const rec = shareApplyMeta({
+            id,
+            email: mail,
+            name: String(payload.name || '').trim() || mail.split('@')[0],
+            api_key: key,
+            active: false,
+            status: 'unknown',
+            created: new Date().toISOString(),
+            shared: true,
+            importedAt: new Date().toISOString(),
+        }, payload.meta);
+        sessions.push(rec);
+        iwSave(sessions);
+
+        // «Живую» сессию кладём туда, где её подхватит open-session.js при первом открытии.
+        try {
+            fs.mkdirSync(IW_SESSIONS_DIR, { recursive: true });
+            fs.writeFileSync(path.join(IW_SESSIONS_DIR, label + '.json'), JSON.stringify(session, null, 2), 'utf8');
+        } catch (e) { logLine(`inferway import: не смогли сохранить сессию ${label}: ${e.message}`); }
+
+        logLine(`inferway import: ${mail} (***${key.slice(-6)}${session.cookies.length ? ', cookies ' + session.cookies.length : ''}${typeof rec.balance === 'number' ? ', balance $' + rec.balance : ''})`);
         jsonRes(res, 200, {
             ok: true,
             id,
@@ -25691,6 +26614,66 @@ async function handleKkAdd(req, res) {
         jsonRes(res, 200, { ok: true, id, noKey, ghId: link.ghId || null });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleNsAdd(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const { email, api_key, name } = body;
+        const mail = String(email || '').trim();
+        if (!mail) return jsonRes(res, 400, { error: 'email обязателен' });
+        // Ключ можно не давать: свежий аккаунт получит его только после регистрации.
+        const key = String(api_key || '').trim() || makeNoKeyStub();
+        const noKey = !isRealKey(key);
+        const sessions = nsLoad();
+        if (!noKey && sessions.some(s => s.api_key === key)) return jsonRes(res, 400, { error: 'такой ключ уже есть' });
+        const id = 'ns_' + Date.now() + '_' + sessions.length;
+        const nick = String(name || '').trim() || mail.split('@')[0];
+        const link = ghLinkForNew(body, mail, nick);
+        sessions.push({
+            id,
+            email: mail,
+            name: nick,
+            api_key: key,
+            active: false,
+            status: noKey ? 'no_key' : 'unknown',
+            created: new Date().toISOString(),
+            ...(link.ghId ? { ghId: link.ghId } : {}),
+        });
+        nsSave(sessions);
+        logLine(`nous add: ${mail} (${noKey ? 'без ключа — регистрация по рефке' : '***' + key.slice(-6)})`
+            + (link.how ? ` · ${link.how}` : ''));
+        jsonRes(res, 200, { ok: true, id, noKey, ghId: link.ghId || null });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleIwAdd(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const { email, api_key, name } = body;
+        const mail = String(email || '').trim();
+        if (!mail) return jsonRes(res, 400, { error: 'email обязателен' });
+        // Ключ можно не давать: свежий аккаунт получит его только после регистрации.
+        const key = String(api_key || '').trim() || makeNoKeyStub();
+        const noKey = !isRealKey(key);
+        const sessions = iwLoad();
+        if (!noKey && sessions.some(s => s.api_key === key)) return jsonRes(res, 400, { error: 'такой ключ уже есть' });
+        const id = 'iw_' + Date.now() + '_' + sessions.length;
+        const nick = String(name || '').trim() || mail.split('@')[0];
+        const link = ghLinkForNew(body, mail, nick);
+        sessions.push({
+            id,
+            email: mail,
+            name: nick,
+            api_key: key,
+            active: false,
+            status: noKey ? 'no_key' : 'unknown',
+            created: new Date().toISOString(),
+            ...(link.ghId ? { ghId: link.ghId } : {}),
+        });
+        iwSave(sessions);
+        logLine(`inferway add: ${mail} (${noKey ? 'без ключа — регистрация по рефке' : '***' + key.slice(-6)})`
+            + (link.how ? ` · ${link.how}` : ''));
+        jsonRes(res, 200, { ok: true, id, noKey, ghId: link.ghId || null });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleMbAdd(req, res) {
     try {
         const body = await readJsonBody(req);
@@ -26388,6 +27371,54 @@ async function handleKkSetKey(req, res) {
         jsonRes(res, 200, { ok: true, email: target.email, wasActive });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleNsSetKey(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        const newKey = String(body.api_key || '').trim();
+        if (!id || !newKey) return jsonRes(res, 400, { error: 'id и api_key обязательны' });
+        const sessions = nsLoad();
+        const target = sessions.find(s => s.id === id);
+        if (!target) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        if (sessions.some(s => s.api_key === newKey && s.id !== id)) {
+            return jsonRes(res, 400, { error: 'такой ключ уже занят другим аккаунтом' });
+        }
+        const wasActive = !!target.active;
+        target.api_key = newKey;
+        // Был аккаунт-заглушка, вписали настоящий ключ → снимаем 'no_key'.
+        if (target.status === 'no_key' && isRealKey(newKey)) target.status = 'unknown';
+        if (wasActive) {
+            fs.writeFileSync(NS_ACTIVE_KEY_FILE, newKey, { encoding: 'utf-8', flag: 'w' });
+        }
+        nsSave(sessions);
+        logLine(`nous set-key: ${target.email} → ***${newKey.slice(-6)}${wasActive ? ' (был активен, обновили активный ключ)' : ''}`);
+        jsonRes(res, 200, { ok: true, email: target.email, wasActive });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleIwSetKey(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        const newKey = String(body.api_key || '').trim();
+        if (!id || !newKey) return jsonRes(res, 400, { error: 'id и api_key обязательны' });
+        const sessions = iwLoad();
+        const target = sessions.find(s => s.id === id);
+        if (!target) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        if (sessions.some(s => s.api_key === newKey && s.id !== id)) {
+            return jsonRes(res, 400, { error: 'такой ключ уже занят другим аккаунтом' });
+        }
+        const wasActive = !!target.active;
+        target.api_key = newKey;
+        // Был аккаунт-заглушка, вписали настоящий ключ → снимаем 'no_key'.
+        if (target.status === 'no_key' && isRealKey(newKey)) target.status = 'unknown';
+        if (wasActive) {
+            fs.writeFileSync(IW_ACTIVE_KEY_FILE, newKey, { encoding: 'utf-8', flag: 'w' });
+        }
+        iwSave(sessions);
+        logLine(`inferway set-key: ${target.email} → ***${newKey.slice(-6)}${wasActive ? ' (был активен, обновили активный ключ)' : ''}`);
+        jsonRes(res, 200, { ok: true, email: target.email, wasActive });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleMbSetKey(req, res) {
     try {
         const body = await readJsonBody(req);
@@ -26876,6 +27907,52 @@ async function handleKkRename(req, res) {
         jsonRes(res, 200, { ok: true, email: target.email, name: target.name });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleNsRename(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = nsLoad();
+        const target = sessions.find(s => s.id === id);
+        if (!target) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        if (body.name !== undefined && body.name !== null) {
+            const n = String(body.name).trim();
+            if (!n) return jsonRes(res, 400, { error: 'name не может быть пустым' });
+            target.name = n;
+        }
+        if (body.email !== undefined && body.email !== null) {
+            const e = String(body.email).trim();
+            if (!e) return jsonRes(res, 400, { error: 'email не может быть пустым' });
+            target.email = e;
+        }
+        nsSave(sessions);
+        logLine(`nous rename: ${target.email} (${target.name})`);
+        jsonRes(res, 200, { ok: true, email: target.email, name: target.name });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleIwRename(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = iwLoad();
+        const target = sessions.find(s => s.id === id);
+        if (!target) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        if (body.name !== undefined && body.name !== null) {
+            const n = String(body.name).trim();
+            if (!n) return jsonRes(res, 400, { error: 'name не может быть пустым' });
+            target.name = n;
+        }
+        if (body.email !== undefined && body.email !== null) {
+            const e = String(body.email).trim();
+            if (!e) return jsonRes(res, 400, { error: 'email не может быть пустым' });
+            target.email = e;
+        }
+        iwSave(sessions);
+        logLine(`inferway rename: ${target.email} (${target.name})`);
+        jsonRes(res, 200, { ok: true, email: target.email, name: target.name });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleMbRename(req, res) {
     try {
         const body = await readJsonBody(req);
@@ -27337,6 +28414,38 @@ async function handleKkDelete(req, res) {
         jsonRes(res, 200, { ok: true });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleNsDelete(req, res) {
+    try {
+        const { id } = await readJsonBody(req);
+        const idKey = String(id || '').trim();
+        if (!idKey) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = nsLoad();
+        const target = sessions.find(s => s.id === idKey);
+        nsSave(sessions.filter(s => s.id !== idKey));
+        if (target && target.api_key === nsReadActiveKey()) {
+            try { fs.rmSync(NS_ACTIVE_KEY_FILE, { force: true }); } catch {}
+            try { fs.rmSync(NS_ACTIVE_MODEL_FILE, { force: true }); } catch {}
+        }
+        logLine(`nous delete: ${target ? target.email : '?'}`);
+        jsonRes(res, 200, { ok: true });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleIwDelete(req, res) {
+    try {
+        const { id } = await readJsonBody(req);
+        const idKey = String(id || '').trim();
+        if (!idKey) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = iwLoad();
+        const target = sessions.find(s => s.id === idKey);
+        iwSave(sessions.filter(s => s.id !== idKey));
+        if (target && target.api_key === iwReadActiveKey()) {
+            try { fs.rmSync(IW_ACTIVE_KEY_FILE, { force: true }); } catch {}
+            try { fs.rmSync(IW_ACTIVE_MODEL_FILE, { force: true }); } catch {}
+        }
+        logLine(`inferway delete: ${target ? target.email : '?'}`);
+        jsonRes(res, 200, { ok: true });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleMbDelete(req, res) {
     try {
         const { id } = await readJsonBody(req);
@@ -27695,6 +28804,112 @@ async function handleKkActivate(req, res) {
         jsonRes(res, 200, {
             ok: true, email: target.email, mask: '***' + key.slice(-6), settingsUpdated: settingsOk, viaProxy: true,
             keepalive: { up: kkKa.ok, port: KK_KEEPALIVE_PORT, error: kkKa.ok ? null : (kkKa.error || null) },
+        });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleNsActivate(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const key = String(body.api_key || '').trim();
+        if (!key) return jsonRes(res, 400, { error: 'api_key обязателен' });
+        // Заглушка вместо ключа: активировать нечего (иначе уедет в nous-active-key.txt).
+        if (!isRealKey(key)) return jsonRes(res, 400, { error: 'у аккаунта ещё нет ключа — зарегистрируйся (🌐) и вставь ключ кнопкой 🔑' });
+        const sessions = nsLoad();
+        const target = sessions.find(s => s.api_key === key);
+        if (!target) return jsonRes(res, 404, { error: 'ключ не найден' });
+
+        fs.writeFileSync(NS_ACTIVE_KEY_FILE, key, { encoding: 'utf-8', flag: 'w' });
+        sessions.forEach(s => { s.active = s.api_key === key; });
+        nsSave(sessions);
+
+        let settingsOk = false;
+        try {
+            const raw = fs.readFileSync(SETTINGS_FILE, 'utf-8');
+            const settings = JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+            makeSettingsBackup('settings-ns');
+            settings.env = settings.env || {};
+            settings.env.ANTHROPIC_BASE_URL = NS_KEEPALIVE_URL;   // keepalive :20198 → nousai.site напрямую
+            delete settings.apiKeyHelper;
+            // Модель НЕ удаляем, если есть выбранная: delete = дефолт Claude Code, а он
+            // без [1m] → окно 200k. Источник правды — nous-active-model.txt (образец —
+            // handleArActivate). Суффикс дотянет writeSettings(). Если модель не выбрана,
+            // пинить claude-opus-5 нельзя: в каталоге шлюза её может не быть.
+            const nsCurModel = nsReadActiveModel() || '';
+            if (nsCurModel) settings.model = nsCurModel;
+            else { delete settings.model; logLine('nous activate: активной модели нет → settings.model снят, Claude Code поедет на 200k'); }
+            delete settings.env.CLAUDE_CODE_API_KEY_HELPER_TTL_MS;
+            delete settings.env.ANTHROPIC_API_KEY;
+            clearOtEnv(settings);
+            settings.env.ANTHROPIC_AUTH_TOKEN = 'dummy';   // реальный ключ берёт keepalive из nous-active-key.txt
+            writeSettings(settings);
+            settingsOk = true;
+        } catch (e) {
+            logLine(`nous activate: settings.json FAILED: ${e.message}`);
+        }
+        // Ждём, что keepalive РЕАЛЬНО ответил. Раньше здесь был голый спавн: он
+        // возвращал ok сразу и считал занятый зомби-порт живым прокси, поэтому
+        // активация «успешно» завершалась на мёртвом :20198, а Claude Code получал 502
+        // на каждый запрос, пока человек не нажмёт «перезапустить» в Health.
+        const nsKa = await keepaliveBring(NS_KEEPALIVE_PORT, { waitMs: 8000 });
+        if (!nsKa.ok) logLine(`nous activate: keepalive :${NS_KEEPALIVE_PORT} НЕ поднялся — ${nsKa.error || '?'}`);
+        if (target.ghId) ghReviveIfNeeded(target.ghId);
+        logLine(`nous activate: ${target.email} → ***${key.slice(-6)} (token dummy, base ${NS_KEEPALIVE_URL})`);
+        jsonRes(res, 200, {
+            ok: true, email: target.email, mask: '***' + key.slice(-6), settingsUpdated: settingsOk, viaProxy: true,
+            keepalive: { up: nsKa.ok, port: NS_KEEPALIVE_PORT, error: nsKa.ok ? null : (nsKa.error || null) },
+        });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleIwActivate(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const key = String(body.api_key || '').trim();
+        if (!key) return jsonRes(res, 400, { error: 'api_key обязателен' });
+        // Заглушка вместо ключа: активировать нечего (иначе уедет в inferway-active-key.txt).
+        if (!isRealKey(key)) return jsonRes(res, 400, { error: 'у аккаунта ещё нет ключа — зарегистрируйся (🌐) и вставь ключ кнопкой 🔑' });
+        const sessions = iwLoad();
+        const target = sessions.find(s => s.api_key === key);
+        if (!target) return jsonRes(res, 404, { error: 'ключ не найден' });
+
+        fs.writeFileSync(IW_ACTIVE_KEY_FILE, key, { encoding: 'utf-8', flag: 'w' });
+        sessions.forEach(s => { s.active = s.api_key === key; });
+        iwSave(sessions);
+
+        let settingsOk = false;
+        try {
+            const raw = fs.readFileSync(SETTINGS_FILE, 'utf-8');
+            const settings = JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+            makeSettingsBackup('settings-iw');
+            settings.env = settings.env || {};
+            settings.env.ANTHROPIC_BASE_URL = IW_KEEPALIVE_URL;   // keepalive :20197 → api.inferway.ai напрямую
+            delete settings.apiKeyHelper;
+            // Модель НЕ удаляем, если есть выбранная: delete = дефолт Claude Code, а он
+            // без [1m] → окно 200k. Источник правды — inferway-active-model.txt (образец —
+            // handleArActivate). Суффикс дотянет writeSettings(). Если модель не выбрана,
+            // пинить claude-opus-5 нельзя: в каталоге шлюза её может не быть.
+            const iwCurModel = iwReadActiveModel() || '';
+            if (iwCurModel) settings.model = iwCurModel;
+            else { delete settings.model; logLine('inferway activate: активной модели нет → settings.model снят, Claude Code поедет на 200k'); }
+            delete settings.env.CLAUDE_CODE_API_KEY_HELPER_TTL_MS;
+            delete settings.env.ANTHROPIC_API_KEY;
+            clearOtEnv(settings);
+            settings.env.ANTHROPIC_AUTH_TOKEN = 'dummy';   // реальный ключ берёт keepalive из inferway-active-key.txt
+            writeSettings(settings);
+            settingsOk = true;
+        } catch (e) {
+            logLine(`inferway activate: settings.json FAILED: ${e.message}`);
+        }
+        // Ждём, что keepalive РЕАЛЬНО ответил. Раньше здесь был голый спавн: он
+        // возвращал ok сразу и считал занятый зомби-порт живым прокси, поэтому
+        // активация «успешно» завершалась на мёртвом :20197, а Claude Code получал 502
+        // на каждый запрос, пока человек не нажмёт «перезапустить» в Health.
+        const iwKa = await keepaliveBring(IW_KEEPALIVE_PORT, { waitMs: 8000 });
+        if (!iwKa.ok) logLine(`inferway activate: keepalive :${IW_KEEPALIVE_PORT} НЕ поднялся — ${iwKa.error || '?'}`);
+        if (target.ghId) ghReviveIfNeeded(target.ghId);
+        logLine(`inferway activate: ${target.email} → ***${key.slice(-6)} (token dummy, base ${IW_KEEPALIVE_URL})`);
+        jsonRes(res, 200, {
+            ok: true, email: target.email, mask: '***' + key.slice(-6), settingsUpdated: settingsOk, viaProxy: true,
+            keepalive: { up: iwKa.ok, port: IW_KEEPALIVE_PORT, error: iwKa.ok ? null : (iwKa.error || null) },
         });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
@@ -29227,6 +30442,76 @@ async function handleKkModels(req, res) {
         else jsonRes(res, 200, { ok: true, models: [], note: e.message });
     }
 }
+async function handleNsModels(req, res) {
+    try {
+        const url = new URL(req.url, `http://${req.headers.host}`);
+        const api_key = url.searchParams.get('api_key');
+        const force = url.searchParams.get('force') === '1';
+        if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
+
+        if (NS_MODELS_CACHE.data && Date.now() - NS_MODELS_CACHE.ts < NS_MODELS_CACHE.TTL && !force) {
+            return jsonRes(res, 200, { ok: true, models: NS_MODELS_CACHE.data, cached: true });
+        }
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 10000);
+        const resp = await fetch(`${NS_BASE_URL}/models`, {
+            signal: controller.signal,
+            headers: { ...NS_CC_HEADERS, 'Authorization': `Bearer ${api_key}` },
+        });
+        clearTimeout(timeout);
+        if (!resp.ok) {
+            return jsonRes(res, 200, { ok: true, models: [], note: `HTTP ${resp.status}` });
+        }
+        const data = await resp.json();
+        const models = (data.data || []).map(m => ({
+            id: m.id,
+            owned_by: m.owned_by,
+            supported_endpoint_types: m.supported_endpoint_types || [],
+        }));
+        NS_MODELS_CACHE.data = models;
+        NS_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'nous', data);
+        jsonRes(res, 200, { ok: true, models, cached: false });
+    } catch (e) {
+        if (NS_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: NS_MODELS_CACHE.data, cached: true, note: e.message });
+        else jsonRes(res, 200, { ok: true, models: [], note: e.message });
+    }
+}
+async function handleIwModels(req, res) {
+    try {
+        const url = new URL(req.url, `http://${req.headers.host}`);
+        const api_key = url.searchParams.get('api_key');
+        const force = url.searchParams.get('force') === '1';
+        if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
+
+        if (IW_MODELS_CACHE.data && Date.now() - IW_MODELS_CACHE.ts < IW_MODELS_CACHE.TTL && !force) {
+            return jsonRes(res, 200, { ok: true, models: IW_MODELS_CACHE.data, cached: true });
+        }
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 10000);
+        const resp = await fetch(`${IW_BASE_URL}/models`, {
+            signal: controller.signal,
+            headers: { ...IW_CC_HEADERS, 'Authorization': `Bearer ${api_key}` },
+        });
+        clearTimeout(timeout);
+        if (!resp.ok) {
+            return jsonRes(res, 200, { ok: true, models: [], note: `HTTP ${resp.status}` });
+        }
+        const data = await resp.json();
+        const models = (data.data || []).map(m => ({
+            id: m.id,
+            owned_by: m.owned_by,
+            supported_endpoint_types: m.supported_endpoint_types || [],
+        }));
+        IW_MODELS_CACHE.data = models;
+        IW_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'inferway', data);
+        jsonRes(res, 200, { ok: true, models, cached: false });
+    } catch (e) {
+        if (IW_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: IW_MODELS_CACHE.data, cached: true, note: e.message });
+        else jsonRes(res, 200, { ok: true, models: [], note: e.message });
+    }
+}
 async function handleMbModels(req, res) {
     try {
         const url = new URL(req.url, `http://${req.headers.host}`);
@@ -29956,6 +31241,70 @@ async function handleKkSetModel(req, res) {
         jsonRes(res, 200, { ok: true, model: m, settingsModel, settingsUpdated: settingsOk, modelFile: KK_ACTIVE_MODEL_FILE, base: KK_KEEPALIVE_URL, needRestart: true, keepalive: { up: kkKaM.ok, port: KK_KEEPALIVE_PORT, error: kkKaM.ok ? null : (kkKaM.error || null) } });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleNsSetModel(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const m = String(body.model || '').trim();
+        if (!m) return jsonRes(res, 400, { error: 'model обязателен' });
+        const settingsModel = /^claude-(opus|sonnet)-/.test(m) && !m.includes('[') ? `${m}[1m]` : m;
+        fs.writeFileSync(NS_ACTIVE_MODEL_FILE, m + '\n', { encoding: 'utf-8', flag: 'w' });
+        let settingsOk = false;
+        try {
+            const raw = fs.readFileSync(SETTINGS_FILE, 'utf-8');
+            const settings = JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+            makeSettingsBackup('settings-ns-model');
+            const mm = (body.modelMap || {});
+            settings.model = mm[m] || settingsModel;
+            settings.env = settings.env || {};
+            settings.env.ANTHROPIC_BASE_URL = NS_KEEPALIVE_URL;
+            delete settings.apiKeyHelper;
+            delete settings.env.CLAUDE_CODE_API_KEY_HELPER_TTL_MS;
+            delete settings.env.ANTHROPIC_API_KEY;
+            clearOtEnv(settings);
+            settings.env.ANTHROPIC_AUTH_TOKEN = 'dummy';
+            writeSettings(settings);
+            settingsOk = true;
+        } catch (e) {
+            logLine(`nous set-model: settings.json FAILED: ${e.message}`);
+        }
+        const nsKaM = await keepaliveBring(NS_KEEPALIVE_PORT, { waitMs: 8000 });
+        if (!nsKaM.ok) logLine(`nous set-model: keepalive :${NS_KEEPALIVE_PORT} НЕ поднялся — ${nsKaM.error || '?'}`);
+        logLine(`nous set-model: ${m} (base ${NS_KEEPALIVE_URL})`);
+        jsonRes(res, 200, { ok: true, model: m, settingsModel, settingsUpdated: settingsOk, modelFile: NS_ACTIVE_MODEL_FILE, base: NS_KEEPALIVE_URL, needRestart: true, keepalive: { up: nsKaM.ok, port: NS_KEEPALIVE_PORT, error: nsKaM.ok ? null : (nsKaM.error || null) } });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleIwSetModel(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const m = String(body.model || '').trim();
+        if (!m) return jsonRes(res, 400, { error: 'model обязателен' });
+        const settingsModel = /^claude-(opus|sonnet)-/.test(m) && !m.includes('[') ? `${m}[1m]` : m;
+        fs.writeFileSync(IW_ACTIVE_MODEL_FILE, m + '\n', { encoding: 'utf-8', flag: 'w' });
+        let settingsOk = false;
+        try {
+            const raw = fs.readFileSync(SETTINGS_FILE, 'utf-8');
+            const settings = JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+            makeSettingsBackup('settings-iw-model');
+            const mm = (body.modelMap || {});
+            settings.model = mm[m] || settingsModel;
+            settings.env = settings.env || {};
+            settings.env.ANTHROPIC_BASE_URL = IW_KEEPALIVE_URL;
+            delete settings.apiKeyHelper;
+            delete settings.env.CLAUDE_CODE_API_KEY_HELPER_TTL_MS;
+            delete settings.env.ANTHROPIC_API_KEY;
+            clearOtEnv(settings);
+            settings.env.ANTHROPIC_AUTH_TOKEN = 'dummy';
+            writeSettings(settings);
+            settingsOk = true;
+        } catch (e) {
+            logLine(`inferway set-model: settings.json FAILED: ${e.message}`);
+        }
+        const iwKaM = await keepaliveBring(IW_KEEPALIVE_PORT, { waitMs: 8000 });
+        if (!iwKaM.ok) logLine(`inferway set-model: keepalive :${IW_KEEPALIVE_PORT} НЕ поднялся — ${iwKaM.error || '?'}`);
+        logLine(`inferway set-model: ${m} (base ${IW_KEEPALIVE_URL})`);
+        jsonRes(res, 200, { ok: true, model: m, settingsModel, settingsUpdated: settingsOk, modelFile: IW_ACTIVE_MODEL_FILE, base: IW_KEEPALIVE_URL, needRestart: true, keepalive: { up: iwKaM.ok, port: IW_KEEPALIVE_PORT, error: iwKaM.ok ? null : (iwKaM.error || null) } });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleMbSetModel(req, res) {
     try {
         const body = await readJsonBody(req);
@@ -30596,6 +31945,30 @@ async function handleKkModelMap(req, res) {
         jsonRes(res, 200, { ok: true, modelMap: mm });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleNsModelMap(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        // 🪤 Слияние, а не перезапись: ручка управляет тремя тирами, а в файле
+        // может лежать `gpt` из вкладки «Маршруты» — полная перезапись стирала его молча.
+        const mm = writeTierMap(NS_MODELMAP_FILE, {
+            opus: body.opus, sonnet: body.sonnet, haiku: body.haiku,
+        }, null);
+        logLine(`nous modelmap: opus→${mm.opus || '-'} sonnet→${mm.sonnet || '-'} haiku→${mm.haiku || '-'}${mm.gpt ? ` gpt→${mm.gpt} (сохранён)` : ''}`);
+        jsonRes(res, 200, { ok: true, modelMap: mm });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleIwModelMap(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        // 🪤 Слияние, а не перезапись: ручка управляет тремя тирами, а в файле
+        // может лежать `gpt` из вкладки «Маршруты» — полная перезапись стирала его молча.
+        const mm = writeTierMap(IW_MODELMAP_FILE, {
+            opus: body.opus, sonnet: body.sonnet, haiku: body.haiku,
+        }, null);
+        logLine(`inferway modelmap: opus→${mm.opus || '-'} sonnet→${mm.sonnet || '-'} haiku→${mm.haiku || '-'}${mm.gpt ? ` gpt→${mm.gpt} (сохранён)` : ''}`);
+        jsonRes(res, 200, { ok: true, modelMap: mm });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleMbModelMap(req, res) {
     try {
         const body = await readJsonBody(req);
@@ -30828,6 +32201,18 @@ async function handleBaiModelMap(req, res) {
 function kkReadModelMap() {
     try {
         const raw = fs.readFileSync(KK_MODELMAP_FILE, 'utf8');
+        return JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+    } catch { return {}; }
+}
+function nsReadModelMap() {
+    try {
+        const raw = fs.readFileSync(NS_MODELMAP_FILE, 'utf8');
+        return JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+    } catch { return {}; }
+}
+function iwReadModelMap() {
+    try {
+        const raw = fs.readFileSync(IW_MODELMAP_FILE, 'utf8');
         return JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
     } catch { return {}; }
 }
@@ -38784,6 +40169,8 @@ function keepaliveInstances() {
         [SK_KEEPALIVE_PORT]: { name: 'SeekAi', spawn: skKeepaliveSpawn },
         [TS_KEEPALIVE_PORT]: { name: 'TrueSOTA', spawn: tsKeepaliveSpawn },
         [KK_KEEPALIVE_PORT]: { name: 'KKtoken', spawn: kkKeepaliveSpawn },
+        [NS_KEEPALIVE_PORT]: { name: 'Nous', spawn: nsKeepaliveSpawn },
+        [IW_KEEPALIVE_PORT]: { name: 'Inferway', spawn: iwKeepaliveSpawn },
         [MB_KEEPALIVE_PORT]: { name: 'Malibu', spawn: mbKeepaliveSpawn },
         [TQ_KEEPALIVE_PORT]: { name: 'TalosAPI', spawn: tqKeepaliveSpawn },
         [UC_KEEPALIVE_PORT]: { name: 'UncensoredLabs', spawn: ucKeepaliveSpawn },
@@ -40253,6 +41640,13 @@ const MONEY_GW = {
     // 🪤 У kktoken host — сам домен: панель и API на одном `kktoken.cc`. Эту же строку
     // keepalive-proxy ищет в GW_BY_HOST по Host апстрима, поэтому байт в байт.
     kk: { tag: 'kktoken',     label: 'KKtoken',     host: 'kktoken.cc',     keyFile: KK_ACTIVE_KEY_FILE, load: kkLoad, save: kkSave, balanceFn: kkBalance, applyFn: kkApplyBalance },
+    // 🪤 Nous: лимит Free — $2 в НЕДЕЛЮ, и общая планка MONEY_MIN_BAL = $2.0 объявила
+    // бы живой аккаунт непригодным (pool-dry при $1.99 остатка) — ровно класс UC 24.11.
+    // Планку здесь задаёт сам отказ шлюза (429), а кеш-пол символический.
+    ns: { tag: 'nous',     label: 'Nous',     host: 'nousai.site',     keyFile: NS_ACTIVE_KEY_FILE, load: nsLoad, save: nsSave, balanceFn: nsBalance, applyFn: nsApplyBalance, minBal: 0.01 },
+    // Inferway ротируется по дневной квоте токенов, а не по предоплате: у бесплатного
+    // аккаунта денег нет вовсе, и денежная планка объявила бы его пустым (класс Malibu).
+    iw: { tag: 'inferway',     label: 'Inferway',     host: 'api.inferway.ai',     keyFile: IW_ACTIVE_KEY_FILE, load: iwLoad, save: iwSave, balanceFn: iwBalance, applyFn: iwApplyBalance, quotaMode: true },
     // Malibu ротируется по дневной бесплатной квоте токенов, а не по предоплате:
     // у donation-аккаунта `available` всегда $0.000000, и денежный порог объявлял
     // живой ключ пустым (найдено 12.12.2026: `unit: usd`, `poolReady: 0` при
@@ -40644,7 +42038,9 @@ function moneyAutoStatus(p) {
         shared: true,
         // Проценты относятся к каждому аккаунту, их нельзя складывать в баланс пула.
         unit: quota ? 'percent' : 'usd',
-        lastSwitch: st.lastAt, switches: st.switches, rotating: !!st.rotating,
+        lastSwitch: st.lastAt, switches: st.switches,
+        totalSwitches: Object.values(moneyAuto).reduce((acc, row) => acc + ((row && Number.isFinite(row.switches)) ? row.switches : 0), 0),
+        rotating: !!st.rotating,
         active, minBal: moneyBar(p, 0),
         poolReady: pool.filter(s => moneyCanAfford(s, p, 0)).length,
         poolBalance: quota ? null : round2(pool.reduce((a, s) => a + Math.max(0, moneyLeft(s, p)), 0)),
@@ -41144,6 +42540,18 @@ const server = http.createServer((req, res) => {
     // ── Вкладка Gemini: весь её HTTP тоже живёт в модуле ──────────────────────
     // Модуль не ходит в Google сам — он говорит с локальным сервером вкладки (:20176).
     if (geminiRoutes.handle(req, res)) return;
+
+    if (req.method === 'GET' && req.url.split('?')[0] === '/__switch/api/active-feed') {
+        try {
+            const { readActiveFeed } = require('./lib/active-feed');
+            return jsonRes(res, 200, readActiveFeed({
+                journalPath: TOKEN_USAGE_FILE,
+                routingDir: __dirname,
+            }));
+        } catch (e) {
+            return jsonRes(res, 500, { ok: false, error: e.message });
+        }
+    }
 
     if (req.method === 'GET' && req.url === '/__switch/api/status') {
         return jsonRes(res, 200, {
@@ -42106,6 +43514,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/ar/set-github') return handleArSetGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/go/set-github') return handleGoSetGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/set-github') return handleKkSetGithub(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/ns/set-github') return handleNsSetGithub(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/iw/set-github') return handleIwSetGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/mb/set-github') return handleMbSetGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/tq/set-github') return handleTqSetGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/fg/set-github') return handleFgSetGithub(req, res);
@@ -42182,6 +43592,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url === '/__switch/api/go/keepalive/state')  return keepaliveGo.state(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/go/keepalive/config') return keepaliveGo.config(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/kk/keepalive/state')  return keepaliveKk.state(req, res);
+    if (req.method === 'GET'  && req.url === '/__switch/api/ns/keepalive/state')  return keepaliveNs.state(req, res);
+    if (req.method === 'GET'  && req.url === '/__switch/api/iw/keepalive/state')  return keepaliveIw.state(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/mb/keepalive/state')  return keepaliveMb.state(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/tq/keepalive/state')  return keepaliveTq.state(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/uc/keepalive/state')  return keepaliveUc.state(req, res);
@@ -42204,6 +43616,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url === '/__switch/api/uk/keepalive/state')  return keepaliveUk.state(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/ap/keepalive/state')  return keepaliveAp.state(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/keepalive/config') return keepaliveKk.config(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/ns/keepalive/config') return keepaliveNs.config(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/iw/keepalive/config') return keepaliveIw.config(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/mb/keepalive/config') return keepaliveMb.config(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/tq/keepalive/config') return keepaliveTq.config(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/keepalive/config') return keepaliveUc.config(req, res);
@@ -42244,6 +43658,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/tb/keepalive/latency')) return keepaliveTb.latency(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/go/keepalive/latency')) return keepaliveGo.latency(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/keepalive/latency')) return keepaliveKk.latency(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/ns/keepalive/latency')) return keepaliveNs.latency(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/iw/keepalive/latency')) return keepaliveIw.latency(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/mb/keepalive/latency')) return keepaliveMb.latency(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/tq/keepalive/latency')) return keepaliveTq.latency(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uc/keepalive/latency')) return keepaliveUc.latency(req, res);
@@ -42310,6 +43726,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/go/import')   return handleGoImport(req, res);
     // ── KKtoken (восьмая вкладка) — те же 22 роута, что у go ───────────────
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/sessions')) return handleKkSessions(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/ns/sessions')) return handleNsSessions(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/iw/sessions')) return handleIwSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/mb/sessions')) return handleMbSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/tq/sessions')) return handleTqSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uc/sessions')) return handleUcSessions(req, res);
@@ -42331,6 +43749,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/bai/sessions')) return handleBaiSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uk/sessions')) return handleUkSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/ping'))     return handleKkPing(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/ns/ping'))     return handleNsPing(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/iw/ping'))     return handleIwPing(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/mb/ping'))     return handleMbPing(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/tq/ping'))     return handleTqPing(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uc/ping'))     return handleUcPing(req, res);
@@ -42352,6 +43772,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/bai/ping'))     return handleBaiPing(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uk/ping'))     return handleUkPing(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/balance'))  return handleKkBalance(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/ns/balance'))  return handleNsBalance(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/iw/balance'))  return handleIwBalance(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/mb/balance'))  return handleMbBalance(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/tq/balance'))  return handleTqBalance(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uc/balance'))  return handleUcBalance(req, res);
@@ -42373,6 +43795,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/bai/balance'))  return handleBaiBalance(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uk/balance'))  return handleUkBalance(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/models'))   return handleKkModels(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/ns/models'))   return handleNsModels(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/iw/models'))   return handleIwModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/mb/models'))   return handleMbModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/tq/models'))   return handleTqModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uc/models'))   return handleUcModels(req, res);
@@ -42396,6 +43820,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/bai/models'))   return handleBaiModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uk/models'))   return handleUkModels(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/kk/active-model') return jsonRes(res, 200, { model: kkReadActiveModel() || null });
+    if (req.method === 'GET'  && req.url === '/__switch/api/ns/active-model') return jsonRes(res, 200, { model: nsReadActiveModel() || null });
+    if (req.method === 'GET'  && req.url === '/__switch/api/iw/active-model') return jsonRes(res, 200, { model: iwReadActiveModel() || null });
     if (req.method === 'GET'  && req.url === '/__switch/api/mb/active-model') return jsonRes(res, 200, { model: mbReadActiveModel() || null });
     if (req.method === 'GET'  && req.url === '/__switch/api/tq/active-model') return jsonRes(res, 200, { model: tqReadActiveModel() || null });
     if (req.method === 'GET'  && req.url === '/__switch/api/uc/active-model') return jsonRes(res, 200, { model: ucReadActiveModel() || null });
@@ -42417,6 +43843,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url === '/__switch/api/bai/active-model') return jsonRes(res, 200, { model: baiReadActiveModel() || null });
     if (req.method === 'GET'  && req.url === '/__switch/api/uk/active-model') return jsonRes(res, 200, { model: ukReadActiveModel() || null });
     if (req.method === 'GET'  && req.url === '/__switch/api/kk/modelmap') return jsonRes(res, 200, { ok: true, modelMap: kkReadModelMap() });
+    if (req.method === 'GET'  && req.url === '/__switch/api/ns/modelmap') return jsonRes(res, 200, { ok: true, modelMap: nsReadModelMap() });
+    if (req.method === 'GET'  && req.url === '/__switch/api/iw/modelmap') return jsonRes(res, 200, { ok: true, modelMap: iwReadModelMap() });
     if (req.method === 'GET'  && req.url === '/__switch/api/mb/modelmap') return jsonRes(res, 200, { ok: true, modelMap: mbReadModelMap() });
     if (req.method === 'GET'  && req.url === '/__switch/api/tq/modelmap') return jsonRes(res, 200, { ok: true, modelMap: tqReadModelMap() });
     if (req.method === 'GET'  && req.url === '/__switch/api/uc/modelmap') return jsonRes(res, 200, { ok: true, modelMap: ucReadModelMap() });
@@ -42439,6 +43867,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url === '/__switch/api/bai/modelmap') return jsonRes(res, 200, { ok: true, modelMap: baiReadModelMap() });
     if (req.method === 'GET'  && req.url === '/__switch/api/uk/modelmap') return jsonRes(res, 200, { ok: true, modelMap: ukReadModelMap() });
     if (req.method === 'POST' && req.url === '/__switch/api/kk/add')       return handleKkAdd(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/ns/add')       return handleNsAdd(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/iw/add')       return handleIwAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/mb/add')       return handleMbAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/tq/add')       return handleTqAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/add')       return handleUcAdd(req, res);
@@ -42460,6 +43890,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/add')       return handleBaiAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/add')       return handleUkAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/key')       return handleKkSetKey(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/ns/key')       return handleNsSetKey(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/iw/key')       return handleIwSetKey(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/mb/key')       return handleMbSetKey(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/tq/key')       return handleTqSetKey(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/key')       return handleUcSetKey(req, res);
@@ -42482,6 +43914,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/key')       return handleBaiSetKey(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/key')       return handleUkSetKey(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/rename')    return handleKkRename(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/ns/rename')    return handleNsRename(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/iw/rename')    return handleIwRename(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/mb/rename')    return handleMbRename(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/tq/rename')    return handleTqRename(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/rename')    return handleUcRename(req, res);
@@ -42503,6 +43937,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/rename')    return handleBaiRename(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/rename')    return handleUkRename(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/delete')    return handleKkDelete(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/ns/delete')    return handleNsDelete(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/iw/delete')    return handleIwDelete(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/mb/delete')    return handleMbDelete(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/tq/delete')    return handleTqDelete(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/delete')    return handleUcDelete(req, res);
@@ -42524,6 +43960,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/delete')    return handleBaiDelete(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/delete')    return handleUkDelete(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/activate')  return handleKkActivate(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/ns/activate')  return handleNsActivate(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/iw/activate')  return handleIwActivate(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/mb/activate')  return handleMbActivate(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/tq/activate')  return handleTqActivate(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/activate')  return handleUcActivate(req, res);
@@ -42545,6 +43983,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/activate')  return handleBaiActivate(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/activate')  return handleUkActivate(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/set-model') return handleKkSetModel(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/ns/set-model') return handleNsSetModel(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/iw/set-model') return handleIwSetModel(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/mb/set-model') return handleMbSetModel(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/tq/set-model') return handleTqSetModel(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/set-model') return handleUcSetModel(req, res);
@@ -42566,6 +44006,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/set-model') return handleBaiSetModel(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/set-model') return handleUkSetModel(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/set-balance') return handleKkSetBalance(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/ns/set-balance') return handleNsSetBalance(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/iw/set-balance') return handleIwSetBalance(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/mb/set-balance') return handleMbSetBalance(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/tq/set-balance') return handleTqSetBalance(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/set-balance') return handleUcSetBalance(req, res);
@@ -42587,6 +44029,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/set-balance') return handleBaiSetBalance(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/set-balance') return handleUkSetBalance(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/map-profiles') return handleKkMapProfiles(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/ns/map-profiles') return handleNsMapProfiles(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/iw/map-profiles') return handleIwMapProfiles(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/mb/map-profiles') return handleMbMapProfiles(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/tq/map-profiles') return handleTqMapProfiles(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/fg/map-profiles') return handleFgMapProfiles(req, res);
@@ -42598,6 +44042,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bd/map-profiles') return handleBdMapProfiles(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/nv/map-profiles') return handleNvMapProfiles(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/modelmap')  return handleKkModelMap(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/ns/modelmap')  return handleNsModelMap(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/iw/modelmap')  return handleIwModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/mb/modelmap')  return handleMbModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/tq/modelmap')  return handleTqModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/modelmap')  return handleUcModelMap(req, res);
@@ -42611,6 +44057,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/dc/modelmap')  return handleDcModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/cp/modelmap')  return handleCpModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/session/open') return handleKkSessionOpen(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/ns/session/open') return handleNsSessionOpen(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/iw/session/open') return handleIwSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/mb/session/open') return handleMbSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/tq/session/open') return handleTqSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/session/open') return handleUcSessionOpen(req, res);
@@ -42636,6 +44084,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/session/open') return handleBaiSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/session/open') return handleUkSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/share')    return handleKkShare(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/ns/share')    return handleNsShare(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/iw/share')    return handleIwShare(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/mb/share')    return handleMbShare(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/tq/share')    return handleTqShare(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/share')    return handleUcShare(req, res);
@@ -42657,6 +44107,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/share')    return handleBaiShare(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/share')    return handleUkShare(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/import')   return handleKkImport(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/ns/import')   return handleNsImport(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/iw/import')   return handleIwImport(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/mb/import')   return handleMbImport(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/tq/import')   return handleTqImport(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uc/import')   return handleUcImport(req, res);
@@ -42969,6 +44421,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/ar/add-github')       return handleArAddGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/go/add-github')       return handleGoAddGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/add-github')       return handleKkAddGithub(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/ns/add-github')       return handleNsAddGithub(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/iw/add-github')       return handleIwAddGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/mb/add-github')       return handleMbAddGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/tq/add-github')       return handleTqAddGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/fg/add-github')       return handleFgAddGithub(req, res);
@@ -43084,7 +44538,7 @@ if (req.method === 'POST' && req.url === '/__switch/api/custom/scan')           
     // в этой строке (nova - с 17.09). Добавлены обе; класс закрыт утверждением в
     // `tools/check-autorotate.js` §18, которое сверяет ВЕСЬ реестр, а не одну `od`.
     {
-        const m = /^\/__switch\/api\/(ar|go|tb|xp|jw|sk|ts|kk|mb|tq|uc|xc|fg|kv|tr|pm|vn|dc|cp|ab|fx|ls|nv|ap|hn|ak|rm|od|bd)\/(rotate|auto\/status|auto\/start|auto\/stop)$/.exec(req.url || '');
+        const m = /^\/__switch\/api\/(ar|go|tb|xp|jw|sk|ts|kk|ns|iw|mb|tq|uc|xc|fg|kv|tr|pm|vn|dc|cp|ab|fx|ls|nv|ap|hn|ak|rm|od|bd)\/(rotate|auto\/status|auto\/start|auto\/stop)$/.exec(req.url || '');
         if (m) {
             const [, p, what] = m;
             if (what === 'rotate') {

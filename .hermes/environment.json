@@ -11,8 +11,10 @@
       "node -e \"const fs=require('node:fs'),vm=require('node:vm');const html=fs.readFileSync('routing/proxy-dashboard.html','utf8');let count=0;for(const match of html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/g)){if(match[1].trim()){new vm.Script(match[1]);count++;}}if(!count)throw new Error('No dashboard scripts found');console.log('Dashboard inline scripts compiled:',count);\""
     ],
     "test": [
-      "node --test --test-reporter=spec tools/check-api-gateway-publication.js tools/check-api-gateway-dashboard.js tools/check-api-gateway-integration.js tools/check-api-gateway-manifest.js tools/check-api-gateway-opencode.js tools/check-api-gateway-sync.js tools/check-keepalive-defaults.js tools/check-model-publication-surface.js",
+      "node --test --test-reporter=spec tools/check-api-gateway-publication.js tools/check-api-gateway-dashboard.js tools/check-api-gateway-integration.js tools/check-api-gateway-manifest.js tools/check-api-gateway-opencode.js tools/check-api-gateway-sync.js tools/check-keepalive-defaults.js tools/check-model-publication-surface.js tools/check-picker-catalog-registry.js tools/check-premier-model-catalog.js tools/check-model-publication-policy.js",
       "node tools/check-model-publication-ui.js",
+      "node tools/check-model-fold-ui.js",
+      "node tools/check-premier-model-publication-ui.js",
       "node tools/check-model-publication-http-ui.js",
       "node tools/check-api-gateway-ui-browser.js",
       "node tools/check-api-gateway-frontdoor.js"

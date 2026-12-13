@@ -47,6 +47,7 @@ const CLAUDE_DIR = path.join(os.homedir(), '.claude');
 const { createLogger } = require('./proxy-logger.js');
 const { logLine } = createLogger('frontdoor');
 const { createTap } = require('./usage-tap.js');
+const pickerVisibility = require('./lib/picker-visibility.js');
 const {
     ApiGatewayError,
     readPublishedManifest,
@@ -681,7 +682,7 @@ function openAiModels(res) {
             backendsPath: REGISTRY_FILE,
             settingsPath: CLAUDE_SETTINGS_FILE,
         });
-        const body = JSON.stringify({ object: 'list', data: toOpenAiModels(manifest) });
+        const body = JSON.stringify({ object: 'list', data: toOpenAiModels(pickerVisibility.current(manifest, API_GATEWAY_FILE)) });
         res.writeHead(200, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) });
         res.end(body);
     } catch (error) {

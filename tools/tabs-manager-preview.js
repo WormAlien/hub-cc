@@ -13,7 +13,12 @@ const ROUTING = path.join(ROOT, 'routing');
 const ORIGIN = 'http://127.0.0.1:45398'; // Interception origin; nothing listens here.
 const KEY = 'dashboard-tabs-config-v1';
 const SENTINEL = 'tabs-manager-fixture-owner-sentinel';
-const DEFAULTS = ['fin', 'league', 'github', 'outlook', 'google', 'gemini', 'agentrouter', 'gorouter', 'justwoker', 'kktoken', 'uncensoredlabs', 'xingchi', 'freegg', 'apinex', 'kvotum', 'threerouter', 'premier', 'vani', 'dacall', 'cleanapis', 'artbloom', 'fxqidian', 'lsapi', 'budsin', 'nova', 'odyssey', 'bai', 'getunikey', 'aipm', 'hcnsec', 'aikeysapi', 'rumeng', 'tabi', 'seekai', 'custom', 'a6api', 'media', 'plugins', 'health', 'models', 'api-gateway', 'routes', 'settings'];
+// Эталон порядка вкладок свежей установки. Копия списка обязана совпадать с
+// DEFAULT_TABS_VISIBLE в routing/proxy-dashboard.html, иначе три сценария
+// (fresh-defaults / reset-confirmed-defaults / malformed-storage-defaults) краснеют
+// на каждом заведении вкладки — и краснеют «не по делу», потому что drag-логика цела.
+// Поэтому список здесь полный и в том же порядке, что в дашборде.
+const DEFAULTS = ['fin', 'league', 'github', 'outlook', 'google', 'gemini', 'agentrouter', 'gorouter', 'justwoker', 'kktoken', 'nous', 'inferway', 'malibu', 'talos', 'uncensoredlabs', 'xingchi', 'freegg', 'apinex', 'kvotum', 'threerouter', 'premier', 'vani', 'dacall', 'cleanapis', 'artbloom', 'fxqidian', 'lsapi', 'budsin', 'nova', 'odyssey', 'bai', 'getunikey', 'aipm', 'hcnsec', 'aikeysapi', 'rumeng', 'tabi', 'seekai', 'custom', 'a6api', 'media', 'gazai', 'plugins', 'health', 'models', 'api-gateway', 'routes', 'settings'];
 const EXTRA = ['whoami', 'memory'];
 
 function snapshotSource(filename = process.env.TABS_MANAGER_DASH || path.join(ROUTING, 'proxy-dashboard.html')) {

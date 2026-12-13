@@ -144,6 +144,7 @@ async function fixture(t, name, options = {}) {
     let syncCalls = 0;
     const product = createProductionApiGateway({
         repoRoot, home, wikiRoot, paths,
+        ...(options.catalogOptions || {}),
         ...(options.manifestApi ? { manifestApi: options.manifestApi } : {}),
         xdgConfigHome: path.join(dir, 'xdg'),
         candidateOptions: { providers: [] },
@@ -152,6 +153,7 @@ async function fixture(t, name, options = {}) {
         opencodeJournalPath: path.join(repoRoot, 'routing', 'runtime', 'opencode.txn'),
         openCodeFactory: serviceOptions => {
             const real = createOpenCodeService({ ...serviceOptions, ...(options.openCodeOptions || {}) });
+            if (options.catalogOptions) return real; // use the synchronous production projection, not the manual-Sync barrier below
             return {
                 ...real,
                 status(manifest) {
@@ -240,6 +242,76 @@ function check(name, run) {
         row.passed = true;
     });
 }
+
+check('provider auto-add is off on a fresh install, independently saved with readback and does not edit publications', async t => {
+    const catalogOptions = { pickerCatalogProviders: () => ['fixturevendor', 'fixtureother'], getPickerCatalog: () => null };
+    const f = await fixture(t, 'auto-add', { catalogOptions });
+    const before = fs.readFileSync(f.paths.manifestPath), settings = fs.readFileSync(f.paths.settingsPath);
+    const state = () => f.product.service.state();
+    assert.deepEqual((await state()).autoAdd, { revision: 0, enabled: [], supported: ['fixtureother','fixturevendor'] });
+    const post = (body, headers) => f.post(body, { pathname: PREFIX + '/auto-add', headers });
+    const on = { expectedRevision: 0, provider: 'fixturevendor', enabled: true };
+    assert.equal((await post(on, { origin: 'https://elsewhere.invalid' })).status, 403);
+    assert.equal((await post({ ...on, models: ['injected'] })).status, 400);
+    assert.equal((await post({ ...on, provider: 'fv' })).status, 404);
+    assert.equal((await post(on)).status, 200);
+    assert.deepEqual((await state()).autoAdd.enabled, ['fixturevendor']);
+    assert.equal((await post({ ...on, provider: 'fixtureother' })).status, 409);
+    assert.equal((await post({ ...on, expectedRevision: 1, provider: 'fixtureother' })).status, 200);
+    assert.equal((await post({ ...on, expectedRevision: 2, enabled: false })).status, 200);
+    const restored = createProductionApiGateway({ ...catalogOptions, paths: f.paths, repoRoot: f.dir, home: f.dir,
+        opencodeTargets: f.opencodeTargets, opencodeJournalPath: path.join(f.dir, 'restart.txn') });
+    assert.deepEqual((await restored.service.state()).autoAdd.enabled, ['fixtureother']);
+    assert.deepEqual(fs.readFileSync(f.paths.manifestPath), before);
+    assert.deepEqual(fs.readFileSync(f.paths.settingsPath), settings);
+});
+
+check('enabling a passive provider consumes its still-fresh snapshot without another tab visit', async t => {
+    const f = await fixture(t, 'auto-add-existing-snapshot', { catalogOptions: {
+        pickerCatalogProviders: () => ['fixturevendor'],
+        getPickerCatalog: () => ({ models: ['available-before-toggle'], freshForMs: 5000, complete: false }),
+    } });
+    const written = await f.post({ provider: 'fixturevendor', enabled: true, expectedRevision: 0 }, { pathname: PREFIX + '/auto-add' });
+    assert.equal(written.status, 200);
+    const id = 'fixturevendor/available-before-toggle';
+    const deadline = Date.now() + 1000;
+    while (!readJson(f.paths.manifestPath).models[id] && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(readJson(f.paths.manifestPath).models[id], 'a verified positive listing needs no other trigger');
+});
+
+check('auto-add switch imports only its provider and verified text IDs and never restores an explicit model OFF', async t => {
+    let snap = { freshForMs: 1000, complete: true, models: ['family/nested/model', 'preview-image-generation', 'new-chat'] };
+    const f = await fixture(t, 'switched-discovery', { catalogOptions: {
+        pickerCatalogProviders: () => ['fixturevendor', 'fixtureother'], getPickerCatalog: () => snap,
+    } });
+    const rule = (enabled, expectedRevision) => f.post({ provider: 'fixturevendor', enabled, expectedRevision }, { pathname: PREFIX + '/auto-add' });
+    const refresh = id => f.product.refreshPickerVisibility(id);
+    const doc = () => readJson(f.paths.manifestPath);
+    await refresh('fixturevendor');
+    assert.deepEqual(doc(), f.initial);
+    assert.equal((await f.post({ id: NEW_ID, published: false, expectedRevision: doc().revision })).status, 200);
+    assert.equal((await rule(true, 0)).status, 200);
+    await refresh('fixtureother');
+    await refresh('fixturevendor');
+    const imported = doc();
+    assert.deepEqual(Object.keys(imported.models).sort(), [KEEP_ID, 'fixturevendor/new-chat'].sort());
+    assert.deepEqual(imported.autoPublishOff, [NEW_ID]);
+    assert.equal((await rule(false, 1)).status, 200);
+    snap = { ...snap, models: [...snap.models, 'later'] };
+    await refresh('fixturevendor');
+    assert.deepEqual(doc(), imported);
+    snap.freshForMs = 0;
+    assert.equal((await rule(true, 2)).status, 200);
+    await refresh('fixturevendor');
+    assert.deepEqual(doc(), imported, 'turning the rule on is not fresh evidence');
+    snap.freshForMs = 1000;
+    await refresh('fixturevendor');
+    assert.ok(doc().models['fixturevendor/later']);
+    assert.equal(doc().models[NEW_ID], undefined);
+    assert.equal((await f.post({ id: NEW_ID, published: true, expectedRevision: doc().revision })).status, 200);
+    assert.equal(doc().autoPublishOff, undefined);
+    assert.deepEqual(doc().models[KEEP_ID], f.initial.models[KEEP_ID]);
+});
 
 check('new exact nested ID publishes over HTTP and automatically syncs native legacy and absent targets', async t => {
     const f = await fixture(t, 'new-nested');
@@ -549,7 +621,7 @@ check('hiding removes only the exact publication and all client picker projectio
     assert.deepEqual(response.dto.model, { id: NEW_ID, published: false });
     assert.equal(response.dto.opencode.ok, true);
     const actual = readJson(f.paths.manifestPath);
-    assert.deepEqual(actual, { version: 1, revision: 8, enabled: true, models: { [KEEP_ID]: f.initial.models[KEEP_ID] } });
+    assert.deepEqual(actual, { version: 1, revision: 8, enabled: true, models: { [KEEP_ID]: f.initial.models[KEEP_ID] }, autoPublishOff: [NEW_ID] });
     assertProjection(f, actual);
     assert.deepEqual(manifestApi.recognizeCallableModel(NEW_ID, f.paths),
         { id: NEW_ID, provider: 'fixturevendor', model: 'family/nested/model' },

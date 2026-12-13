@@ -1,6 +1,8 @@
 'use strict';
 
 const { isDeepStrictEqual } = require('node:util');
+const { textOnly } = require('./routes-catalog');
+const { optOutFields } = require('./picker-visibility');
 
 const BLOCKED_DTO_KEYS = /^(?:api[_-]?key|key|token|access[_-]?token|refresh[_-]?token|password|secret|cookie|authorization|headers?|credentials?|email|path|configPath|fullConfig|config|root|body|raw|content|diff|before|after)$/i;
 const MODEL_INPUT_FIELDS = Object.freeze([
@@ -341,6 +343,12 @@ function cloneModels(models) {
     return result;
 }
 
+function newPublication(id, publishedAt) {
+    const { provider, model } = splitCanonicalId(id);
+    return { displayName: `${provider} / ${model}`, claudeBehavesAs: DEFAULT_CLAUDE_BEHAVES_AS,
+        contextTokens: DEFAULT_CONTEXT_TOKENS, outputTokens: DEFAULT_OUTPUT_TOKENS, publishedAt };
+}
+
 function dependency(options, names, fallback = null) {
     for (const name of names) {
         if (typeof options[name] === 'function') return options[name];
@@ -387,6 +395,28 @@ function createApiGatewayDashboardService(options = {}) {
 
     async function readCurrentManifest() {
         return await readManifest(filePaths);
+    }
+
+    function catalogProviders(canonical) {
+        const active = new Set(canonical);
+        return [...new Set(options.pickerCatalogProviders?.() || [])].filter(p => active.has(p)).sort();
+    }
+
+    async function setAutoAdd(input) {
+        return serializeMutation(async () => {
+            const supported = catalogProviders(await readProviders(filePaths.backendsPath));
+            const observed = options.autoAddPolicy.set(input, supported);
+            // The catalog callback may enter this same mutation queue. Schedule it
+            // after saving the preference; a slow upstream must not hold the switch.
+            if (input.enabled && observed.revision !== input.expectedRevision) {
+                // Some providers supply evidence passively, during a normal tab read.
+                // Consume any fresh listing first; an optional active refresh is independent.
+                setImmediate(() => refreshPickerCatalog(input.provider)
+                    .then(() => options.autoAddPolicy.read().enabled.includes(input.provider) && options.onAutoAddEnabled?.(input.provider))
+                    .catch(() => console.warn('Picker: catalog refresh deferred until the next check.')));
+            }
+            return { ok: true, autoAdd: { ...observed, supported } };
+        });
     }
 
     async function unavailableStatus(call) {
@@ -467,6 +497,7 @@ function createApiGatewayDashboardService(options = {}) {
             public: publicUrls,
             manifest: manifestDto(manifest),
             providers,
+            ...(options.autoAddPolicy ? { autoAdd: { ...options.autoAddPolicy.read(), supported: catalogProviders(providers) } } : {}),
             models: publishedRows(manifest),
             candidatesLoaded: false,
         };
@@ -555,6 +586,7 @@ function createApiGatewayDashboardService(options = {}) {
                 enabled: current.enabled,
                 models,
             },
+            ...(!input.published ? { explicitlyHidden: input.id } : {}),
         });
         return safeDto(result);
     }
@@ -588,14 +620,7 @@ function createApiGatewayDashboardService(options = {}) {
         if (input.published) {
             if (validatePublication) await validatePublication({ id: input.id, published: true });
             if (!Object.hasOwn(models, input.id)) {
-                const { provider, model } = splitCanonicalId(input.id);
-                models[input.id] = {
-                    displayName: `${provider} / ${model}`,
-                    claudeBehavesAs: DEFAULT_CLAUDE_BEHAVES_AS,
-                    contextTokens: DEFAULT_CONTEXT_TOKENS,
-                    outputTokens: DEFAULT_OUTPUT_TOKENS,
-                    publishedAt: new Date(normalizeNow(options.now)).toISOString(),
-                };
+                models[input.id] = newPublication(input.id, new Date(normalizeNow(options.now)).toISOString());
             }
         } else {
             delete models[input.id];
@@ -604,6 +629,7 @@ function createApiGatewayDashboardService(options = {}) {
             ...filePaths,
             expectedRevision: input.expectedRevision,
             draft: { enabled: current.enabled, models },
+            ...(!input.published ? { explicitlyHidden: input.id } : {}),
         });
         let latest;
         try { latest = await readCurrentManifest(); }
@@ -617,6 +643,7 @@ function createApiGatewayDashboardService(options = {}) {
             revision: input.expectedRevision + 1,
             enabled: current.enabled,
             models,
+            ...optOutFields(current, models, input.published ? undefined : input.id),
         };
         if (!result || result.ok !== true || result.revision !== expected.revision
             || !isDeepStrictEqual(latest, expected)) {
@@ -645,6 +672,36 @@ function createApiGatewayDashboardService(options = {}) {
             model: { id: input.id, published: Object.hasOwn(observed.models, input.id) },
             opencode,
         };
+    }
+
+    // Only a fresh snapshot of an explicitly enabled provider may introduce models. Gateway
+    // candidates (including pricing/snapshots) never enter this path.
+    async function publishDiscovered(provider) {
+        const current = await readCurrentManifest();
+        if (!current.enabled || !catalogProviders(await readProviders(filePaths.backendsPath)).includes(provider)) return;
+        const snapshot = options.getPickerCatalog(provider);
+        if (!Number.isFinite(snapshot?.freshForMs) || snapshot.freshForMs <= 0) return;
+        const off = new Set(current.autoPublishOff);
+        const added = textOnly(snapshot.models).filter(raw => typeof raw === 'string').map(raw => `${provider}/${raw}`)
+            .filter(id => splitCanonicalId(id) && !Object.hasOwn(current.models, id) && !off.has(id));
+        if (!added.length) return;
+        const models = cloneModels(current.models);
+        const stamp = new Date(normalizeNow(options.now)).toISOString();
+        for (const id of added) models[id] = newPublication(id, stamp);
+        const saved = await saveManifest({ ...filePaths, expectedRevision: current.revision,
+            draft: { enabled: true, models }, catalogDiscovery: true });
+        const latest = await readCurrentManifest();
+        if (saved?.ok !== true || saved.revision !== current.revision + 1 ||
+            !isDeepStrictEqual(latest, { ...current, revision: saved.revision, models })) {
+            throw new ApiGatewayDashboardError('api_gateway_publication_readback_failed', 'Catalog publication readback failed.', 409);
+        }
+    }
+
+    function refreshPickerCatalog(provider) {
+        return serializeMutation(async () => {
+            if (options.getPickerCatalog && options.autoAddPolicy.read().enabled.includes(provider)) await publishDiscovered(provider);
+            return options.refreshPickerViews();
+        });
     }
 
     async function syncPublication(manifest) {
@@ -701,6 +758,8 @@ function createApiGatewayDashboardService(options = {}) {
         candidates,
         updateModel,
         setPublication,
+        setAutoAdd,
+        refreshPickerCatalog,
         sidecarStatus,
         clientsStatus,
         openCodePreview,

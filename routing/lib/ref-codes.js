@@ -32,6 +32,23 @@ const SHAPES = {
     // KKtoken (2026-08-31) — New API, форма как у остальных: `/sign-up?aff=`.
     // Хост без поддомена: панель и шлюз оба на `kktoken.cc`.
     kktoken:     { host: 'kktoken.cc',        path: '/sign-up?aff=',  label: 'KKtoken' },
+    // Nous (2026-12-12) — форма СВОЯ: `/r/<код>`, как у Premier, а не `/sign-up?aff=`
+    // эталона. Проверено живой ссылкой владельца: `https://nousai.site/r/hnhaapbe` → 200
+    // («You're invited · Nous»); `/r/hnhaapbe/x` → 404. Хост — панель `nousai.site`.
+    nous:     { host: 'nousai.site',          path: '/r/',            label: 'Nous' },
+    // Inferway (2026-12-12) — форма СВОЯ: `/r/<код>` на ПАНЕЛИ `inferway.ai`, а не на
+    // API-хосте `api.inferway.ai` (там рефок нет вовсе). Проверено: живая ссылка
+    // `https://inferway.ai/r/0GZ13N00` → 200 («Sign up · Inferway»).
+    inferway:     { host: 'inferway.ai',        path: '/r/',            label: 'Inferway' },
+    // Malibu (2026-12-11) — форма СВОЯ: рефка ловится на КОРНЕ `/?ref=`, как у KVOTUM,
+    // а не на `/sign-up?aff=` восьми соседей. Подтверждено живой ссылкой владельца:
+    // `https://malibu.tech/?ref=mb1e63bc9f` → 200; `/sign-up?aff=` и `/register?aff=` → 404,
+    // `/signup?ref=` → 307 на `/console/keys/?ref=…`. Сам бандл кладёт код в
+    // localStorage `malibu.referral.attribution` + cookie `malibu_ref` (90 дней) и шлёт
+    // `POST /api/mp/v1/affiliate/click`; реф-код приписывается при обмене GitHub-handoff
+    // (`/auth/handoff/exchange` с `ref` + `first_click_at`). Поэтому порядок обязателен:
+    // сначала рефка, потом вход — иначе exchange уходит без кода и кредит теряется.
+    malibu:      { host: 'malibu.tech',        path: '/?ref=',         label: 'Malibu' },
     // Xingchi (2026-11-21) — форма СВОЯ: `/register?aff=`, как у AgentRouter/ThreeRouter,
     // а не `/sign-up?aff=` эталона. Хост — сам `xingchiapi.com` (панель), а не API-хост
     // `api.xingchiapi.com`: рефка владельца ведёт именно на панель. Проверено живой

@@ -81,6 +81,20 @@
 .mp-toggle input:checked + .mp-track { background: #30d158; }
 .mp-toggle input:checked + .mp-track::after { transform: translateX(12px); }
 .mp-toggle input:focus-visible + .mp-track { outline: 2px solid var(--color-azure, #2997ff); outline-offset: 3px; }
+.mp-auto-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 14px;
+  margin: 0 0 10px;
+  padding: 4px 0 8px;
+  border-bottom: 1px solid var(--color-line-soft, #334155);
+}
+.mp-auto-toggle { gap: 8px; min-height: 32px; color: var(--color-ink, #f1f5f9); font: 600 12px/1.4 system-ui, sans-serif; }
+.mp-auto-note { max-width: 56ch; color: var(--color-muted, #94a3b8); font: 11px/1.45 system-ui, sans-serif; }
+.mp-auto-error { color: var(--color-crimson, #f87171); }
+.mp-auto-toggle input:indeterminate + .mp-track::after { transform: translateX(6px); }
+@media (pointer: coarse) { .mp-auto-add .mp-auto-toggle { min-height: 44px; } }
 .mp-caption { color: var(--color-muted, #94a3b8); font-family: inherit; font-size: 9px; line-height: 1.2; white-space: nowrap; }
 .mp-readonly { opacity: .5; cursor: not-allowed; }
 .mp-saving { opacity: .65; }
@@ -96,3 +110,16 @@
   .mp-message { max-width: 220px; }
 }
 @media (prefers-reduced-motion: reduce) { .mp-track, .mp-track::after { transition: none; } }
+
+/* Shared "Сейчас недоступны (N)" group: one collapsed disclosure per model list. */
+.mp-unavailable { margin-top: 10px; border-top: 1px solid var(--color-line-soft, #2a2a35); padding-top: 2px; }
+.mp-unavailable[hidden] { display: none; }
+.mp-unavailable summary { list-style: none; }
+.mp-unavailable summary::-webkit-details-marker { display: none; }
+.mp-unavailable summary::before { content: "▸ "; }
+.mp-unavailable[open] summary::before { content: "▾ "; }
+.mp-unavailable-list:empty { display: none; }
+
+/* An absent model keeps its label and copy button, but cannot be applied. */
+[data-model-unavailable] { cursor: default; }
+[data-model-unavailable] .pm-model-apply { cursor: default; }

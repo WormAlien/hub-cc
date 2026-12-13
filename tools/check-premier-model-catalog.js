@@ -100,3 +100,44 @@ test('per-key reads do not confuse one key catalog with another or with pool evi
     assert.deepEqual(f.calls, ['active', 'pool'], 'the scope reuses fresh per-key evidence');
     assert.equal(f.catalog.availability()('vendor/exact-model'), 'listed');
 });
+
+test('a failed refresh explains what was checked without returning keys or upstream bodies', async t => {
+    const keys = ['active', 'pool'];
+    const f = fixture(t, keys);
+    f.reply('active', { ok: false, status: 429 });
+    f.reply('pool', { ok: true, json: async () => ({ data: [], has_more: true, next: 'private-cursor' }) });
+    const result = await f.catalog.refresh(true);
+    assert.equal(result.complete, false);
+    assert.deepEqual(result.check, { checkedAt: 1000, verified: 0, total: 2, issues: ['HTTP 429', 'invalid_catalog'] });
+    assert.deepEqual(f.catalog.snapshot().check, result.check);
+    f.answer('active', []); f.answer('pool', []);
+    assert.deepEqual((await f.catalog.refresh(true)).check, { checkedAt: 1000, verified: 2, total: 2, issues: [] });
+    keys.length = 0;
+    assert.deepEqual((await f.catalog.refresh(true)).check, { checkedAt: 1000, verified: 0, total: 0, issues: ['no_keys'] });
+});
+
+test('manual refresh during a background check performs one fresh follow-up for all waiting clicks', async t => {
+    let release, calls = 0;
+    const first = new Promise(resolve => { release = resolve; });
+    const catalog = createPremierModelCatalog({ getKeys: () => ['fixture'], getPublishedModels: () => ['returning'],
+        fetchModels: async () => {
+            const data = ++calls === 1 ? await first : [{ id: 'returning' }];
+            return { ok: true, json: async () => ({ data }) };
+        } });
+    t.after(() => catalog.close());
+    const automatic = catalog.refresh();
+    const clicks = [catalog.refresh(true), catalog.refresh(true)];
+    release([]);
+    assert.deepEqual((await automatic).models, []);
+    for (const result of await Promise.all(clicks)) assert.deepEqual(result.models.map(row => row.id), ['returning']);
+    assert.equal(calls, 2);
+});
+
+test('automatic Premier discovery also finds a new model outside the first key with no publications yet', async t => {
+    const catalog = createPremierModelCatalog({ discoverAllKeys: true, getKeys: () => ['a', 'b'], getPublishedModels: () => [],
+        fetchModels: async key => ({ ok: true, json: async () => ({ data: [{ id: key === 'a' ? 'first-chat' : 'vendor/new-chat' }] }) }) });
+    t.after(() => catalog.close());
+    const snapshot = await catalog.refresh();
+    assert.deepEqual(snapshot.models.map(model => model.id), ['first-chat', 'vendor/new-chat']);
+    assert.equal(snapshot.complete, true);
+});

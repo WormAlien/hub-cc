@@ -267,6 +267,10 @@ case "$helper" in
     *aikeysapi-active-key.txt*)      raw_target="aikeysapi" ;;
     *rumeng-active-key.txt*)         raw_target="rumeng" ;;
     *wisdomsatan-active-key.txt*)    raw_target="wisdomsatan" ;;
+    # Inferway и Nous (12.12.2026): прямой режим без фронт-дора. Без этих строк
+    # apiKeyHelper у них не опознаётся, и провайдер уезжает в `Custom🧪` без шкалы.
+    *inferway-active-key.txt*)       raw_target="inferway" ;;
+    *nous-active-key.txt*)           raw_target="nous" ;;
     *custom-active-key.txt*)         raw_target="custom" ;;
 esac
 if [ -z "$raw_target" ]; then
@@ -310,6 +314,14 @@ if [ -z "$raw_target" ]; then
         *127.0.0.1:20166*)        raw_target="rumeng" ;;
         *localhost:20191*)        raw_target="a6api" ;;
         *127.0.0.1:20191*)        raw_target="a6api" ;;
+        # :20197 (inferway) и :20198 (nous) — ОБЯЗАТЕЛЬНО выше catch-all
+        # `*localhost:201[6-9][0-9]*` (см. строку 327): без явной пары строк порты
+        # попадают в него, и вкладка показывается как `Custom🧪` — без шкалы баланса,
+        # без тир-карты. Та же грабля, что у :20162 и :20164.
+        *localhost:20197*)        raw_target="inferway" ;;
+        *127.0.0.1:20197*)        raw_target="inferway" ;;
+        *localhost:20198*)        raw_target="nous" ;;
+        *127.0.0.1:20198*)        raw_target="nous" ;;
         *tabitoken.com*)          raw_target="tabi" ;;
         *gorouter.app*)           raw_target="gorouter" ;;
         *xpeach.codes*)           raw_target="xpeach" ;;
@@ -517,6 +529,13 @@ cool_str=""     # непустая = аккаунт на перезарядке,
 quota_mode=0    # 1 = в баре не доллары, а дневная квота токенов (Malibu)
 quota_rem=0
 quota_lim=0
+# Второй сегмент квоты. Нужен там, где поверх одной шкалы есть ВТОРОЙ лимит:
+#   Inferway — два дневных бюджета токенов (Qwen3.8 600k, Qwen4 2M): сумма в шкале,
+#              остатки по моделям справа (`⧉600k|2M`);
+#   Nous     — недельный доллар в шкале, часовое окно ($0.50) справа (`⏱0/.50h`).
+# Пустые значения = сегмента нет: старые шлюзы правки не чувствуют.
+quota2_kind=""  # 'models' | 'hour' | ''
+quota2_text=""
 
 parse_dollars_sum() {  # print sum of "$X.XX" values in file
     grep -oE '"available"[[:space:]]*:[[:space:]]*"\$[0-9]+\.[0-9]+"' "$1" 2>/dev/null \
@@ -560,6 +579,28 @@ load_agentrouter_state() {
 # ключа bash-native (0 форков), avail_sum = balance как есть (дашборд уже посчитал точную
 # цифру из /api/user/self либо вывел из вписанного анкера), pct = balance/granted. Ленивый
 # рефреш через GET /__switch/api/<endpoint_path>?api_key=… если кеш протух (> <stale_s>).
+# Хвост записи пула: символы после ключа до закрывающей `}` НА ВЕРХНЕМ уровне.
+# Нужен потому, что запись несёт вложенные объекты (`quota.byModel`, `quotaHour`), а
+# `%%\}*` режет по первой `}` и теряет всё, что внутри вложенных. Считаем глубину
+# вручную: +1 на `{`, −1 на `}`; строковые литералы не разбираем - в записях хаба
+# фигурных скобок внутри значений не бывает (ключ/имя/хост/ISO-дата).
+_obj_tail() {
+    local s="$1" out="" i=0 ch depth=0 n=${#1}
+    while [ "$i" -lt "$n" ]; do
+        ch="${s:i:1}"
+        case "$ch" in
+            '{') depth=$(( depth + 1 )) ;;
+            '}')
+                [ "$depth" -eq 0 ] && { printf '%s' "$out"; return 0; }
+                depth=$(( depth - 1 ))
+                ;;
+        esac
+        out="$out$ch"
+        i=$(( i + 1 ))
+    done
+    printf '%s' "$out"
+}
+
 gauge_from_balance_cache() {
     local sessions_file="$1" active_key_file="$2" endpoint_path="$3" stale_threshold="$4"
     local key raw after before head_obj tail_obj block bal granted anchor grant bonus referral chk bal_i grant_i chk_ts now_s name email id
@@ -588,7 +629,14 @@ gauge_from_balance_cache() {
     after="${raw#*"$key"}"        # хвост от ключа
     before="${raw%%"$key"*}"      # голова до ключа
     head_obj="${before##*\{}"     # от последней { перед ключом
-    tail_obj="${after%%\}*}"      # до первой } после ключа
+    # 🪤 Хвост режется НЕ по первому `}`: запись может нести ВЛОЖЕННЫЕ объекты
+    # (`quota.byModel`, `quotaHour`), и первая закрывающая скобка стоит внутри них.
+    # До 12.12.2026 этого не было видно, потому что у Malibu квота плоская
+    # (`quota:{unit,limit,remaining,…}`), и её `}` заодно закрывала запись. С
+    # массивом byModel обрез по первой `}` терял вторую модель, и бар показывал
+    # `⧉599.8k` вместо двух остатков - снаружи выглядело как «вторая квота не читается».
+    # Берём до `}` на верхнем уровне записи, считая глубину вложенности.
+    tail_obj="$(_obj_tail "$after")"
     block="{$head_obj$key$tail_obj}"
     [ -n "$block" ] || return 0
 
@@ -613,12 +661,69 @@ gauge_from_balance_cache() {
     # показывал «$0.00» при 867k доступных токенов - то есть врал «пусто».
     # Квота лежит вложенным объектом `quota` той же записи пула; её поля - целые.
     quota_mode=0; quota_rem=0; quota_lim=0
+    quota2_kind=""; quota2_text=""
     if [[ "$block" =~ \"unit\"[[:space:]]*:[[:space:]]*\"tokens\" ]]; then
         local qr=0 ql=0
         [[ "$block" =~ \"remaining\"[[:space:]]*:[[:space:]]*([0-9]+) ]] && qr="${BASH_REMATCH[1]}"
         [[ "$block" =~ \"limit\"[[:space:]]*:[[:space:]]*([0-9]+) ]] && ql="${BASH_REMATCH[1]}"
         if [ "${ql:-0}" -gt 0 ] 2>/dev/null; then
             quota_mode=1; quota_rem="$qr"; quota_lim="$ql"
+        fi
+    fi
+    # ── Inferway: остатки по моделям рядом с суммой ───────────────────────────
+    # В записи пула `quota.byModel` = [{model, limit, used, remaining}, …]. Сумма
+    # уже показана шкалой, поэтому печатаем ТОЛЬКО остатки через `|` в короткой
+    # форме (600k / 2M). Лимиты моделей знает вкладка - дублировать их в баре некуда.
+    # Берём хвост ПОСЛЕ `"byModel":`: снаружи объекта `remaining` встречается раньше
+    # (это сумма), и без отсечки она попала бы первым сегментом.
+    #
+    # 🪤 Строку отрезаем по ИНДЕКСУ найденного совпадения, а не `${rest#шаблон}`:
+    # подстановка `#` понимает только glob-шаблоны, а не regex, поэтому
+    # `${rest#*\"remaining\"[[:space:]]*…}` не отрезал НИЧЕГО - цикл крутился на
+    # первой модели, пока не кончался буфер, и вешал статусбар (поймано 12.12.2026
+    # на фикстуре: seg собирался из сотен «599.8k|»).
+    if [ "$provider" = "inferway" ] && [[ "$block" == *'"byModel"'* ]]; then
+        local rest="${block#*\"byModel\"}" rem2 txt seg="" segs=0
+        while [[ "$rest" =~ \"remaining\"[[:space:]]*:[[:space:]]*([0-9]+) ]]; do
+            rem2="${BASH_REMATCH[1]}"
+            # printf -v: подстановочный форк в горячем пути бара запрещён
+            if [ "$rem2" -ge 1000000 ]; then
+                if [ $(( rem2 % 1000000 / 100000 )) -eq 0 ]; then printf -v txt '%sM' $(( rem2 / 1000000 ))
+                else printf -v txt '%s.%sM' $(( rem2 / 1000000 )) $(( rem2 % 1000000 / 100000 )); fi
+            elif [ "$rem2" -ge 1000 ]; then
+                if [ $(( rem2 % 1000 )) -eq 0 ]; then printf -v txt '%sk' $(( rem2 / 1000 ))
+                else printf -v txt '%s.%sk' $(( rem2 / 1000 )) $(( rem2 % 1000 / 100 )); fi
+            else
+                txt="$rem2"
+            fi
+            seg="${seg:+$seg|}$txt"
+            segs=$(( segs + 1 ))
+            # Отрезаем ВСЁ до конца найденного значения: остаток строки начинается
+            # со следующего `remaining` (следующая модель) или кончается вовсе.
+            # 🪤 Сравниваем ДО и ПОСЛЕ отрезания: проверка «не изменилось ли» через
+            # повторную подстановку на уже обрезанной строке всегда давала «не
+            # изменилось» и обрывала цикл на первой же модели (поймано на фикстуре).
+            local prev="$rest"
+            rest="${rest#*${BASH_REMATCH[0]}}"
+            [ "$rest" = "$prev" ] && break     # больше совпадений нет
+            [ "$segs" -ge 8 ] && break         # в бар больше моделей не влезает
+        done
+        [ "$segs" -gt 0 ] && { quota2_kind="models"; quota2_text="$seg"; }
+    fi
+    # ── Nous: часовое окно рядом с недельным ──────────────────────────────────
+    # В записи пула `quotaHour = {used, limit}` - расход за скользящие 60 минут.
+    # Пишет его nsApplyBalance из ряда недельного остатка (в заголовках API часа нет).
+    # Формат короткий: `0/.50h` - расход и лимит часа. Пока ряда нет (первый час
+    # работы) объекта тоже нет, и сегмент просто не печатается - лучше пусто, чем врать нулём.
+    if [ "$provider" = "nous" ] && [[ "$block" == *'"quotaHour"'* ]]; then
+        local hrest="${block#*\"quotaHour\"}" hu hl
+        hu=""; [[ "$hrest" =~ \"used\"[[:space:]]*:[[:space:]]*([0-9]+(\.[0-9]+)?) ]] && hu="${BASH_REMATCH[1]}"
+        hl=""; [[ "$hrest" =~ \"limit\"[[:space:]]*:[[:space:]]*([0-9]+(\.[0-9]+)?) ]] && hl="${BASH_REMATCH[1]}"
+        if [ -n "$hu" ] && [ -n "$hl" ]; then
+            # Без сотых, когда ровно ноль: `0/.50h`, а не `0.00/0.50h`.
+            [[ "$hu" == 0 || "$hu" == 0.0 || "$hu" == 0.00 ]] && hu="0"
+            [[ "$hl" == 0.5* ]] && hl=".50"
+            quota2_kind="hour"; quota2_text="${hu}/${hl}h"
         fi
     fi
     anchor=0;   [[ "$block" =~ \"balanceAnchor\"[[:space:]]*:[[:space:]]*([0-9]+(\.[0-9]+)?) ]] && anchor="${BASH_REMATCH[1]}"
@@ -838,6 +943,10 @@ elif [ "$provider" = "truesota" ] && [ -f "$ROUTING/truesota-sessions.json" ]; t
     gauge_from_balance_cache "$ROUTING/truesota-sessions.json" "$PROF/.claude/truesota-active-key.txt" "ts/balance" 90
 elif [ "$provider" = "kktoken" ] && [ -f "$ROUTING/kktoken-sessions.json" ]; then
     gauge_from_balance_cache "$ROUTING/kktoken-sessions.json" "$PROF/.claude/kktoken-active-key.txt" "kk/balance" 90
+elif [ "$provider" = "nous" ] && [ -f "$ROUTING/nous-sessions.json" ]; then
+    gauge_from_balance_cache "$ROUTING/nous-sessions.json" "$PROF/.claude/nous-active-key.txt" "ns/balance" 90
+elif [ "$provider" = "inferway" ] && [ -f "$ROUTING/inferway-sessions.json" ]; then
+    gauge_from_balance_cache "$ROUTING/inferway-sessions.json" "$PROF/.claude/inferway-active-key.txt" "iw/balance" 90
 elif [ "$provider" = "malibu" ] && [ -f "$ROUTING/malibu-sessions.json" ]; then
     gauge_from_balance_cache "$ROUTING/malibu-sessions.json" "$PROF/.claude/malibu-active-key.txt" "mb/balance" 90
 elif [ "$provider" = "talos" ] && [ -f "$ROUTING/talos-sessions.json" ]; then
@@ -1001,6 +1110,18 @@ if [ "$have_gauge" = "1" ]; then
         printf ' %s│%s %s$%s%s%s' \
             "$SEP" "$RESET" \
             "$money_col" "$avail_display" "$age_mark" "$RESET"
+    fi
+
+    # Второй сегмент квоты. Печатается ПОСЛЕ основного и с тем же цветом денег:
+    #   Inferway - `⧉600k|2M` (остатки двух дневных бюджетов);
+    #   Nous     - `⏱0/.50h` (часовое окно поверх недельного).
+    # Пустой quota2_text = сегмента нет (старый кэш/не тот провайдер), и бар
+    # выглядит ровно как до этой правки. Расход места - один пробел и значок.
+    if [ -n "$quota2_text" ]; then
+        case "$quota2_kind" in
+            models) printf ' %s⧉%s%s%s' "$money_col" "$quota2_text" "$RESET" ;;
+            hour)   printf ' %s⏱%s%s%s' "$money_col" "$quota2_text" "$RESET" ;;
+        esac
     fi
 
     # ⏳ перезарядка: окно выжрано, аккаунт живой и ждёт налива

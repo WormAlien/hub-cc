@@ -243,6 +243,9 @@ const HOST_AUTH = {
     // и точный баланс тихо падает в «угадать грант». Проверить ПЕРВЫМ живым логином:
     // цифра обязана прийти из /api/user/self, а не из guessGrant.
     'kktoken.cc': 'jwt',
+    'nousai.site': 'jwt',
+    'api.inferway.ai': 'jwt',
+    'malibu.tech': 'jwt',
     // talosapi.com — движок sub2api (как api.threerouter.com и rumeng), не New API.
     // Замер 03.12.2026: `/api/user/self`, `/api/status`, `/v1/dashboard/billing/*` →
     // `403 {"code":"unsupported_panel_endpoint"}`, `/v1/me` → `403 unsupported_business_endpoint`.

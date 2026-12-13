@@ -13,7 +13,10 @@ const fs = require('fs');
 const path = require('path');
 
 const HTML = path.join(__dirname, '..', 'routing', 'proxy-dashboard.html');
-const src = fs.readFileSync(HTML, 'utf8');
+// Рабочая копия на Windows выгружена с CRLF (core.autocrlf=true), а в репозитории файл
+// лежит с LF. Проверка режет исходник по '\n}\n' — без нормализации она падала бы на
+// любом чистом worktree, а не на реальной поломке.
+const src = fs.readFileSync(HTML, 'utf8').replace(/\r\n/g, '\n');
 
 let fail = 0;
 const check = (ok, what) => {

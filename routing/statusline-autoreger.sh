@@ -271,6 +271,8 @@ case "$helper" in
     # apiKeyHelper у них не опознаётся, и провайдер уезжает в `Custom🧪` без шкалы.
     *inferway-active-key.txt*)       raw_target="inferway" ;;
     *nous-active-key.txt*)           raw_target="nous" ;;
+    # DeepSeek (официальный API, 14.12.2026): ключ лежит в .claude, как у остальных.
+    *deepseek-active-key.txt*)       raw_target="deepseek" ;;
     *custom-active-key.txt*)         raw_target="custom" ;;
 esac
 if [ -z "$raw_target" ]; then
@@ -322,6 +324,10 @@ if [ -z "$raw_target" ]; then
         *127.0.0.1:20197*)        raw_target="inferway" ;;
         *localhost:20198*)        raw_target="nous" ;;
         *127.0.0.1:20198*)        raw_target="nous" ;;
+        # :20200 (deepseek) — та же причина: без явной пары строк порт попадает под
+        # catch-all `*localhost:202[0-5][0-9]*` ниже и бар покажет `Custom🧪`.
+        *localhost:20200*)        raw_target="deepseek" ;;
+        *127.0.0.1:20200*)        raw_target="deepseek" ;;
         *tabitoken.com*)          raw_target="tabi" ;;
         *gorouter.app*)           raw_target="gorouter" ;;
         *xpeach.codes*)           raw_target="xpeach" ;;
@@ -737,17 +743,47 @@ gauge_from_balance_cache() {
     # ── Nous: часовое окно рядом с недельным ──────────────────────────────────
     # В записи пула `quotaHour = {used, limit}` - расход за скользящие 60 минут.
     # Пишет его nsApplyBalance из ряда недельного остатка (в заголовках API часа нет).
-    # Формат короткий: `0/.50h` - расход и лимит часа. Пока ряда нет (первый час
-    # работы) объекта тоже нет, и сегмент просто не печатается - лучше пусто, чем врать нулём.
+    # 🪤 Печатаем ОСТАТОК, а не расход: рядом стоит недельный остаток `$1.81`, и
+    # `0.47/.50h` читалось как «осталось 0.47» при фактических 0.03 (владелец
+    # 14.12.2026: «визуально не понятно, сколько лимита осталось, сколько из скольких»).
+    # Оба сегмента бара теперь значат одно - сколько ОСТАЛОСЬ из лимита.
     if [ "$provider" = "nous" ] && [[ "$block" == *'"quotaHour"'* ]]; then
         local hrest="${block#*\"quotaHour\"}" hu hl
         hu=""; [[ "$hrest" =~ \"used\"[[:space:]]*:[[:space:]]*([0-9]+(\.[0-9]+)?) ]] && hu="${BASH_REMATCH[1]}"
         hl=""; [[ "$hrest" =~ \"limit\"[[:space:]]*:[[:space:]]*([0-9]+(\.[0-9]+)?) ]] && hl="${BASH_REMATCH[1]}"
         if [ -n "$hu" ] && [ -n "$hl" ]; then
-            # Без сотых, когда ровно ноль: `0/.50h`, а не `0.00/0.50h`.
-            [[ "$hu" == 0 || "$hu" == 0.0 || "$hu" == 0.00 ]] && hu="0"
+            # Считаем в СОТЫХ на целых числах: подстановка команды была бы форком на
+            # каждый промпт, а бар рендерится постоянно.
+            local hi hf li lf hc lc rc rs
+            hi="${hu%%.*}"; hf="${hu#*.}"; [ "$hf" = "$hu" ] && hf="00"
+            li="${hl%%.*}"; lf="${hl#*.}"; [ "$lf" = "$hl" ] && lf="00"
+            hc=$(( 10#${hi:-0} * 100 + 10#${hf:0:2} ))
+            lc=$(( 10#${li:-0} * 100 + 10#${lf:0:2} ))
+            rc=$(( lc - hc )); [ "$rc" -lt 0 ] && rc=0
+            if [ "$rc" -eq 0 ]; then rs="0"
+            else printf -v rs '%d.%02d' $(( rc / 100 )) $(( rc % 100 )); fi
             [[ "$hl" == 0.5* ]] && hl=".50"
-            quota2_kind="hour"; quota2_text="${hu}/${hl}h"
+            quota2_kind="hour"; quota2_text="${rs}/${hl}h"
+        fi
+    fi
+    # ── DeepSeek: юани рядом с долларами ──────────────────────────────────────
+    # 🪤 У официального DeepSeek баланс приходит в ЮАНЯХ, а хаб считает деньги в
+    # долларах. Сервер (`routing/lib/deepseek-balance.js`) кладёт в запись пула ОБА
+    # числа: `balance` (USD, основной сегмент) и `balanceLocal` (CNY, второй).
+    # Курс в баре НЕ запрашивается - бар рендерится на каждый промпт, сеть там
+    # запрещена; курс держит сервер и отдаёт готовую цифру.
+    # Печатаем ОСТАТОК, как у Nous: второй сегмент значит то же, что первый.
+    if [ "$provider" = "deepseek" ] && [[ "$block" == *'"balanceLocal"'* ]]; then
+        local dloc
+        dloc=""; [[ "$block" =~ \"balanceLocal\"[[:space:]]*:[[:space:]]*([0-9]+(\.[0-9]+)?) ]] && dloc="${BASH_REMATCH[1]}"
+        # Один знак после точки: юань мелкая на глаз, а «¥93.48» в бар не влезает
+        # рядом с долларом. Целочисленная арифметика - форков в горячем пути нет.
+        if [ -n "$dloc" ]; then
+            local di df dr
+            di="${dloc%%.*}"; df="${dloc#*.}"; [ "$df" = "$dloc" ] && df="0"
+            dr=$(( 10#${di:-0} * 10 + 10#${df:0:1} ))
+            printf -v dloc '%d.%d' $(( dr / 10 )) $(( dr % 10 ))
+            quota2_kind="local"; quota2_text="$dloc"
         fi
     fi
     anchor=0;   [[ "$block" =~ \"balanceAnchor\"[[:space:]]*:[[:space:]]*([0-9]+(\.[0-9]+)?) ]] && anchor="${BASH_REMATCH[1]}"
@@ -967,6 +1003,8 @@ elif [ "$provider" = "truesota" ] && [ -f "$ROUTING/truesota-sessions.json" ]; t
     gauge_from_balance_cache "$ROUTING/truesota-sessions.json" "$PROF/.claude/truesota-active-key.txt" "ts/balance" 90
 elif [ "$provider" = "kktoken" ] && [ -f "$ROUTING/kktoken-sessions.json" ]; then
     gauge_from_balance_cache "$ROUTING/kktoken-sessions.json" "$PROF/.claude/kktoken-active-key.txt" "kk/balance" 90
+elif [ "$provider" = "deepseek" ] && [ -f "$ROUTING/deepseek-sessions.json" ]; then
+    gauge_from_balance_cache "$ROUTING/deepseek-sessions.json" "$PROF/.claude/deepseek-active-key.txt" "ds/balance" 90
 elif [ "$provider" = "openmo" ] && [ -f "$ROUTING/openmo-sessions.json" ]; then
     gauge_from_balance_cache "$ROUTING/openmo-sessions.json" "$PROF/.claude/openmo-active-key.txt" "opm/balance" 90
 elif [ "$provider" = "nous" ] && [ -f "$ROUTING/nous-sessions.json" ]; then
@@ -1155,13 +1193,15 @@ if [ "$have_gauge" = "1" ]; then
 
     # Второй сегмент квоты. Печатается ПОСЛЕ основного и с тем же цветом денег:
     #   Inferway - `⧉600k|2M` (остатки двух дневных бюджетов);
-    #   Nous     - `⏱0/.50h` (часовое окно поверх недельного).
+    #   Nous     - `⏱0/.50h` (часовое окно поверх недельного);
+    #   DeepSeek - `¥93.5` (остаток в юанях, доллары уже стоят основным сегментом).
     # Пустой quota2_text = сегмента нет (старый кэш/не тот провайдер), и бар
     # выглядит ровно как до этой правки. Расход места - один пробел и значок.
     if [ -n "$quota2_text" ]; then
         case "$quota2_kind" in
             models) printf ' %s⧉%s%s%s' "$money_col" "$quota2_text" "$RESET" ;;
             hour)   printf ' %s⏱%s%s%s' "$money_col" "$quota2_text" "$RESET" ;;
+            local)  printf ' %s¥%s%s%s' "$money_col" "$quota2_text" "$RESET" ;;
         esac
     fi
 

@@ -243,6 +243,13 @@ const HOST_AUTH = {
     // и точный баланс тихо падает в «угадать грант». Проверить ПЕРВЫМ живым логином:
     // цифра обязана прийти из /api/user/self, а не из guessGrant.
     'kktoken.cc': 'jwt',
+    'api.deepseek.com': 'jwt',
+    // 🪤 DeepSeek (14.12.2026) — ОФИЦИАЛЬНЫЙ API, не New API и не sub2api. Ручек
+    // `/api/user/self` и `/v1/dashboard/billing/*` у него нет вовсе; баланс читает
+    // `dsBalance` (`routing/lib/deepseek-balance.js`) из `GET /user/balance`, где
+    // цифра точная и в юанях. Эта карта нужна только как маркер семейства: cookie-ветка
+    // здесь мертва по построению, и `classic` был бы враньём. Панель — отдельный хост
+    // `platform.deepseek.com`, куки которой к инференсу отношения не имеют.
     // OpenMo (14.12.2026) — движок sub2api, сессия в localStorage `auth_token` (Bearer),
     // кук панели нет вовсе. New-API-ручек (`/api/user/self`, billing/usage) у площадки
     // тоже нет: точный баланс читает `opmBalance` из `/v1/usage`, а `HOST_AUTH` остаётся

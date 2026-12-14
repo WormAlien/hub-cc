@@ -1384,7 +1384,7 @@ const DEFAULT_CFG = {
 // апстрим досчитывает до конца и выставляет нам полный счёт за ответ, который никто не
 // увидел. То есть цена дубля та же, что у плоского тарифа, — хедж запрещаем
 // (maxHedges: 0). Пре-коммит и пинги остаются, они бесплатны.
-const FLAT_RATE_HOSTS = new Set(['tabitoken.com', 'gorouter.app', 'xpeach.codes', 'api.justwoker.icu', 'seekai.cc', 'true-sota.com', 'kktoken.cc', 'api.xingchiapi.com', 'eide.pro', 'emtf.aipm9527.site', 'www.aikeysapi.com', 'api.apinex.bond']);
+const FLAT_RATE_HOSTS = new Set(['tabitoken.com', 'gorouter.app', 'xpeach.codes', 'api.justwoker.icu', 'seekai.cc', 'true-sota.com', 'kktoken.cc', 'api.deepseek.com', 'api.xingchiapi.com', 'eide.pro', 'emtf.aipm9527.site', 'www.aikeysapi.com', 'api.apinex.bond']);
 if (FLAT_RATE_HOSTS.has(upstream.hostname)) DEFAULT_CFG.maxHedges = 0;
 // Мульти-запрос считается выключенным и при maxHedges=0, и при hedgeMs=0 — для логов и UI.
 const hedgeOff = c => !(c.hedgeMs > 0 && c.maxHedges > 0);
@@ -2145,10 +2145,16 @@ function isFastFail5xx(status, buf, elapsedMs) {
 // 00:00 Moscow time». Ни одна прежняя метка его не ловила, rotateReason отвечал null,
 // 429 уезжал клиенту, и в пуле стояли аккаунты с 98-100% - снаружи «авторотация сломалась».
 // Ущерб ограничен: лимит НА МОДЕЛЬ (`quota exceeded for this model`) по-прежнему не ловится.
-const OUT_OF_BALANCE_RE = /insufficient (?:account |user |available )?(?:balance|quota|credit)|existing requests are holding enough credit|exceeds your available credit|credit balance is empty|credit balance is empty|pre[- ]?consumed?\s+quota\s+failed|user\s+quota\s+is\s+not\s+enough|余额不足|额度不足|预扣费额度失败|额度已用完|欠费|(?:day|week|month)'?s allowance|need(?:s)? a paid plan|daily message limit|daily\s+limit\s+reached|message limit reached|daily free limit(?:\s*\([^)]*\))?\s+is\s+used\s+up|сообщения\s+(?:на сегодня\s+)?закончились|дневной\s+лимит\s+исчерпан|(?:оставшегося\s+)?дневного\s+лимита\s+не\s+хватает|not\s+enough\s+(?:of\s+)?the\s+daily\s+limit|выберите\s+модель\s+полегче|pick\s+a\s+lighter\s+model|недостаточно\s+средств/i;
+const OUT_OF_BALANCE_RE = /insufficient (?:account |user |available )?(?:balance|quota|credit)|existing requests are holding enough credit|exceeds your available credit|credit balance is empty|credit balance is empty|pre[- ]?consumed?\s+quota\s+failed|user\s+quota\s+is\s+not\s+enough|余额不足|额度不足|预扣费额度失败|额度已用完|欠费|(?:day|week|month)'?s allowance|hourly\s+allowance|more than the\s+\$[0-9.]+\s+left in your|need(?:s)? a paid plan|daily message limit|daily\s+limit\s+reached|message limit reached|daily free limit(?:\s*\([^)]*\))?\s+is\s+used\s+up|сообщения\s+(?:на сегодня\s+)?закончились|дневной\s+лимит\s+исчерпан|(?:оставшегося\s+)?дневного\s+лимита\s+не\s+хватает|not\s+enough\s+(?:of\s+)?the\s+daily\s+limit|выберите\s+модель\s+полегче|pick\s+a\s+lighter\s+model|недостаточно\s+средств/i;
 // Ключ отозван/забанен — деньги на нём не помогут, аккаунт надо пометить мёртвым.
 // `无效的令牌` = «недействительный токен», `令牌已过期` = «токен истёк».
-const DEAD_KEY_RE = /has been banned|account (?:is )?(?:banned|disabled|suspended)|无效的令牌|令牌已过期|令牌不存在|用户已被封禁|token has expired|invalid (?:api[ _-]?key|token|access token)/i;
+// 🔴 `User account is not active` ДОБАВЛЕНО 14.12.2026. Так площадка Xingchi отвечает,
+// когда аккаунт помечен неактивным: `401 {"error":{"message":"User account is not active"}}`
+// при живом балансе. Формулировки в списке не было, rotateReason отвечал null — и
+// пул из двух аккаунтов стоял нетронутым, хотя второй был рабочим: Hermes получал
+// 503 на каждой попытке. Соседние варианты той же мысли у разных панелей:
+// `account is inactive`, `account is not enabled`, `账号未激活`.
+const DEAD_KEY_RE = /has been banned|account (?:is )?(?:banned|disabled|suspended|inactive|not\s+active|not\s+enabled)|user\s+account\s+is\s+not\s+active|无效的令牌|令牌已过期|令牌不存在|用户已被封禁|账号未激活|账户未激活|账号不可用|token has expired|invalid (?:api[ _-]?key|token|access token)/i;
 // Числа из текста ошибки. `需要预扣费额度` / `need quota` — сколько шлюз хочет придержать
 // под запрос, `用户剩余额度` / `user quota` — сколько реально осталось на аккаунте. Первое
 // отбирает кандидата (иначе уйдём на аккаунт, которому тоже не хватит), второе бесплатно
@@ -2171,8 +2177,8 @@ function moneyNum(s, ...labels) {
 // 32000 output tokens … Available credit: $0.014398906». Без этих меток need/left оставались
 // null: планка кандидата падала до MONEY_MIN_BAL, а ушедший аккаунт не получал настоящий
 // остаток из текста отказа и возвращался в кандидаты со старой цифрой.
-function neededUsd(s) { return moneyNum(s, '需要预扣费额度', 'need\\s+quota', 'needs?\\s+\\$'); }
-function leftUsd(s) { return moneyNum(s, '用户剩余额度', 'user\\s+quota', 'available\\s+credit'); }
+function neededUsd(s) { return moneyNum(s, '需要预扣费额度', 'need\\s+quota', 'needs?\\s+\\$', 'costs?\\s+about\\s+\\$'); }
+function leftUsd(s) { return moneyNum(s, '用户剩余额度', 'user\\s+quota', 'available\\s+credit', 'left\\s+in\\s+your', 'more\\s+than\\s+the\\s+\\$'); }
 // Причина ротации по ответу шлюза: 'out-of-balance' | 'dead' | null.
 // Статус проверяем, чтобы фраза из чужого контекста (эхо тела в 200) не считалась
 // отказом. 402 сюда добавлен на будущее: в HTTP это и есть Payment Required.
@@ -2207,6 +2213,7 @@ const GW_BY_HOST = {
   'seekai.cc': 'sk',
   'true-sota.com': 'ts',
   'kktoken.cc': 'kk',
+  'api.deepseek.com': 'ds',
   'openmo.dev': 'opm',
   'nousai.site': 'ns',
   'api.inferway.ai': 'iw',

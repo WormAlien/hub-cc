@@ -166,9 +166,15 @@ function children() {
         { port: 20159, name: 'SeekAi keepalive', respawn: false },
         { port: 20160, name: 'TrueSOTA keepalive', respawn: false },
         { port: 20161, name: 'KKtoken keepalive', respawn: false },
+        { port: 20200, name: 'DeepSeek keepalive', respawn: false },
         { port: 20199, name: 'OpenMo keepalive', respawn: false },
         { port: 20198, name: 'Nous keepalive', respawn: false },
         { port: 20197, name: 'Inferway keepalive', respawn: false },
+        // DeepSeek (официальный API, 14.12.2026). Порт попадает сюда не только ради
+        // «остановить при выключении»: эта же таблица — источник резерва для аллокатора
+        // Custom-конвертеров (routing/lib/custom-ports.js), и без строки кастом мог бы
+        // занять :20200 и молча увести запросы `deepseek/...` на чужой шлюз.
+        { port: 20200, name: 'DeepSeek keepalive', respawn: false },
         { port: 20195, name: 'Malibu keepalive', respawn: false },
         { port: 20188, name: 'TalosAPI keepalive', respawn: false },
         { port: 20193, name: 'UncensoredLabs keepalive', respawn: false },

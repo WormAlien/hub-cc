@@ -458,6 +458,7 @@ kktoken/profiles/
 kktoken/sessions/
 kktoken/gh-sessions/
 routing/kktoken-sessions.json
+routing/deepseek-sessions.json
 routing/openmo-sessions.json
 routing/nous-sessions.json
 routing/inferway-sessions.json
@@ -523,6 +524,11 @@ routing/threerouter-sessions.json.lock
 threerouter/profiles/
 threerouter/sessions/
 threerouter/recordings/
+# Авторега Xingchi: журнал прогонов хранит email/пароль/ключ каждого заведённого аккаунта.
+# Ключи в репо не пишем - драйвер складывает их в пул (routing/xingchi-sessions.json,
+# тоже в gitignore) и в маркер XC_AUTOADD_RESULT, а этот файл только для разбора прогона.
+xingchi/accounts.jsonl
+xingchi/profiles/
 routing/premier-sessions.json
 premier/profiles/
 premier/sessions/
@@ -853,3 +859,7 @@ routing/gazai/versions/
 # Логи прогонов UC-фермы: почты, ключи, прокси - не в git
 uncensoredlabs/farm/*.log
 routing/xingchi-turns.json
+
+# Кэш квот Nous: `nous/open-session.js` кладёт сюда окна кабинета, пока окно открыто
+# (по занятому профилю куки не читаются). Данные аккаунта - не в git.
+nous/usage-cache/

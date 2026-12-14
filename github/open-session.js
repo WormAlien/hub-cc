@@ -175,6 +175,32 @@ async function main() {
   await page.bringToFront();
   raiseBrowserWindow(); // bringToFront поднимает только вкладку — окно ОС наверх выносит WinAPI
 
+  // 🔴 Вход, сделанный ЗДЕСЬ, должен осесть в снимке — иначе он никому не виден.
+  //
+  // 14.12.2026 владелец оживлял сессию backmountai входом руками и собирался заселить
+  // её на inferway. Раньше этот путь только писал профиль на диск: снимок
+  // `github/sessions/<ghId>.json` и копия `gh-sessions/<label>.json` оставались
+  // старыми, поэтому следующий шлюз заселялся мёртвой сессией и открывался без логина.
+  // holdOpen ловит вход по таймеру и по навигации — ровно то, что нужно открытому окну.
+  // Модуль берём из общего места: он знает пул, хранилище аккаунтов и под каким ghId
+  // класть снимок (по привязке в пуле, иначе по нику из живых кук).
+  let capture = null;
+  try {
+    capture = require('../routing/lib/gh-live-capture').makeCapture({
+      label,
+      // 🪤 Ровно `__dirname` (то есть <root>/github), НЕ корень репо: makeCapture строит
+      // снимок как `<moduleDir>/../github/sessions`, копию как `<moduleDir>/gh-sessions`,
+      // а хранилище как `<moduleDir>/../routing/github-accounts.json`. С корнем вместо
+      // папки github все три пути уехали бы на уровень выше — снимки легли бы мимо.
+      moduleDir: __dirname,
+      poolFile: null,
+    });
+    capture.holdOpen(context);
+  } catch (e) {
+    console.log(`⚠️  наблюдение за входом не поднялось (${e.message}) — снимок может не обновиться`);
+    capture = null;
+  }
+
   try {
     await page.goto(targetUrl || GITHUB_LOGIN_URL, { waitUntil: 'domcontentloaded' });
 

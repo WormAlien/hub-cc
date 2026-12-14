@@ -251,6 +251,18 @@ async function runProvider({ provider, moduleDir, label, mode = 'auto', config, 
     const context = await launch(profileDir, { headless: false, viewport: null, channel: 'chrome',
         args: ['--window-size=600,1000'], ignoreDefaultArgs: ['--disable-extensions'] });
     const capture = require('./gh-live-capture').makeCapture({ label, moduleDir, poolFile });
+    // 🔴 Окно под наблюдением С ПЕРВОЙ СЕКУНДЫ, а не один замер в конце.
+    //
+    // 14.12.2026 владелец: заселил backmountai на inferway — «заселился без логина в
+    // github». Сессия в профиле была, но мёртвая (GitHub уводит на /login), а заселение
+    // взяло её из кеша. Человек пошёл оживлять входом руками — и хаб этот вход не
+    // сохранил: holdOpen (таймер + наблюдатель навигации) был написан и ни разу не
+    // вызван, а captureOnce ниже срабатывает ТОЛЬКО в конце удачного онбординга.
+    // Итог: оживлённая сессия не доезжала ни до копии профиля, ни до общего снимка,
+    // и следующий шлюз снова заселялся старьём.
+    //
+    // Промис намеренно не ждём: holdOpen живёт до закрытия контекста.
+    capture.holdOpen(context);
     const auth = await watchPanelAuth(context, { origin, callbackPath: config.onboarding.callbackPath });
     let stateStatus = 0, passwordAttempted = false, totpAttempts = 0, consentAttempted = false;
     const totpState = { usedCodes: new Set(), submissions: 0, maxSubmissions: 3 };

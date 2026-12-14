@@ -36,10 +36,18 @@ function createXingchiModelTest({ accounts, cacheFile, baseUrl = 'https://api.xi
                 // 🔴 Площадка принимает ТОЛЬКО стрим: не-стрим отвечает 403 «本站仅支持流式
                 // 交互编程 (stream=true)». Поэтому проба идёт стримом и собирает финальное
                 // событие сама - иначе кнопка «Тест» красна на всех моделях (13.12.2026).
+                // 🔴 `prompt_cache_key` ОБЯЗАТЕЛЕН и здесь. Площадка с 14.12.2026
+                // приостанавливает аккаунт, если процент попаданий в кэш ниже 55%
+                // («当前账号近期 GPT 缓存命中率过低»). Проба сама по себе короткая и
+                // кэш не греет, но с постоянным ключом и неизменным текстом каждая
+                // следующая проверка той же модели попадает в кэш, а не портит метрику.
                 const response = await fetchImpl(`${baseUrl}/responses`, {
                     method: 'POST', signal: controller.signal,
                     headers: { ...headers, 'Content-Type': 'application/json', Authorization: `Bearer ${row.api_key}` },
-                    body: JSON.stringify({ model, input: 'Reply only OK.', max_output_tokens: 64, stream: true }),
+                    body: JSON.stringify({
+                        model, input: 'Reply only OK.', max_output_tokens: 64, stream: true,
+                        prompt_cache_key: `xc-model-test-${model}`,
+                    }),
                 });
                 httpStatus = response.status;
                 const raw = await response.text();

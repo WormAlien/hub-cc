@@ -444,6 +444,60 @@ function isDiverged(msg) {
 //
 // includeUntracked → добавляем -u: без него `stash push` неотслеживаемые файлы не
 // заберёт, они останутся в дереве и pull упрётся в них повторно.
+// Снять с путей флаг skip-worktree перед `git checkout`.
+//
+// 🔴 Живой случай 14.12.2026 (второй пользователь, macOS): обновление падало с
+//   error: pathspec 'routing/api-gateway.json' did not match any file(s) known to git
+// на файлах, которые мы сами же и спрятали в прошлый pull (`restoreProactiveState`
+// ставит этот флаг, чтобы git не считал владельческую правку локальной грязью).
+// Воспроизведено в песочнице: файл с `S` в `git ls-files -v` checkout НЕ обновляет и
+// отвечает ровно этой ошибкой, независимо от локали и версии git.
+// Поэтому перед любым `git checkout -- <пути>` флаг снимаем: пусть git вернёт файл к
+// HEAD, а свои байты мы и так сохраняем в память и вписываем назад.
+function clearSkipWorktree(paths) {
+    for (const rel of paths || []) {
+        try { git('update-index', '--no-skip-worktree', '--', rel); } catch { /* не трекается */ }
+    }
+}
+
+// `git checkout` по путям, которых в этом ревизии нет (api-gateway.json у части
+// установок не трекается вовсе - он в .gitignore), заваливает ВЕСЬ вызов: git
+// разбирает pathspec целиком и не обновляет ни одного файла, даже валидного.
+// Поэтому спрашиваем по одному и собираем то, что реально сбросилось.
+function checkoutFiles(paths) {
+    const done = [], failed = [];
+    for (const rel of paths || []) {
+        try { git('checkout', '--', rel); done.push(rel); }
+        catch (e) { failed.push({ path: rel, error: (e.stderr || e.message || '').toString().trim() }); }
+    }
+    return { done, failed };
+}
+
+// Файлы состояния, помеченные skip-worktree.
+//
+// 🔴 Зачем отдельно. `skip-worktree` прячет файл от `git diff`/`diff-files`: git
+// считает, что изменений нет, и такой файл НЕ попадает в dirtyFiles(). При этом
+// настоящие байты на диске могут отличаться от HEAD (владелец правил тир-карту в
+// дашборде). Дальше `git pull` видит уже не «грязный файл», а «обновление перезапишет
+// локальные изменения» - и падает, а наш сброс его не трогал, потому что его не было
+// в списке. Живой случай 14.12.2026 (второй пользователь, macOS).
+//
+// Спрашиваем состояние индекса, а не догадываемся по тексту ошибки: `git ls-files -v`
+// печатает по букве на путь, `S` - как раз skip-worktree.
+const LF_CODE = String.fromCharCode(10);
+
+function skipWorktreeStateFiles() {
+    let raw = '';
+    try { raw = git('ls-files', '-v'); } catch { return []; }
+    const out = [];
+    for (const line of raw.split(LF_CODE)) {
+        if (!line.startsWith('S ')) continue;
+        const rel = line.slice(2).trim();
+        if (rel && isStateFile(rel)) out.push(rel);
+    }
+    return out;
+}
+
 function stashPaths(paths, label, includeUntracked) {
     try {
         const args = ['stash', 'push', '-m', label];
@@ -497,7 +551,11 @@ function pullSafeInner(opts = {}) {
         }
         const dirty = dirtyFiles();
         const untracked = parseUntracked(msg);
-        const resettable = dirty.filter(f => isStateFile(f) && !PROACTIVE_STATE_SET.has(f));
+        // Скрытые skip-worktree файлы состояния добавляем вручную: git их не показывает
+        // в diff, но pull на них спотыкается (см. skipWorktreeStateFiles).
+        const hidden = skipWorktreeStateFiles();
+        const stateDirty = [...new Set(dirty.filter(f => isStateFile(f) && !PROACTIVE_STATE_SET.has(f)).concat(hidden))];
+        const resettable = stateDirty;
         // Апстрим завёл тир-карту, а у человека уже лежит своя (её создал дашборд, пока
         // файла не было в репо). Это ровно тот же случай, что грязная трекаемая карта:
         // содержимое в память → убрать с пути → pull → вписать назад.
@@ -529,7 +587,7 @@ function pullSafeInner(opts = {}) {
         }
         let output;
         try {
-            if (resettable.length) git('checkout', '--', ...resettable);
+            if (resettable.length) { clearSkipWorktree(resettable); checkoutFiles(resettable); }
             // Untracked git'у не откатить — файла нет ни в индексе, ни в HEAD. Убираем
             // сами, только уже сняв копию в память (строчкой выше), иначе это потеря.
             for (const f of untrackedState) {
@@ -680,7 +738,7 @@ function moveToInner(sha, opts = {}) {
     }
     let output;
     try {
-        if (resettable.length) git('checkout', '--', ...resettable);
+        if (resettable.length) { clearSkipWorktree(resettable); checkoutFiles(resettable); }
         output = git('reset', '--hard', full);
     } catch (e2) {
         const m2 = (e2.stderr || e2.stdout || e2.message || '').toString().trim();

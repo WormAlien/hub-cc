@@ -17796,7 +17796,9 @@ const XC_CC_HEADERS = {
     // интерактивным клиентам» и по этому UA отвечает 403 client_not_allowed. Тот же хост
     // и ключ с UA Codex-клиента отдают 200 (замер 13.12). Заголовки общие у каталога и
     // пробы, поэтому чинится здесь - иначе кнопка «Тест» красна на всех моделях.
-    'user-agent': String(process.env.XC_CLIENT_UA || 'codex_cli_rs/0.150.0'),
+    // Версия обязана быть >= 0.161: с 14.12.2026 площадка отбивает старые значения
+    // кодом 403 client_not_allowed. Замер и порог — в шапке routing/xingchi-proxy.js.
+    'user-agent': String(process.env.XC_CLIENT_UA || 'codex_cli_rs/0.161.0'),
     'anthropic-version': '2023-06-01',
     'anthropic-beta': 'claude-code-20250219,interleaved-thinking-2025-05-14,effort-2025-11-24,redact-thinking-2026-02-12',
     'anthropic-dangerous-direct-browser-access': 'true',
@@ -18566,7 +18568,19 @@ const { createXingchiPanelSession } = require('./lib/xingchi-panel-session');
 const { createXingchiCheckinRunner } = require('./lib/xingchi-checkin-runner');
 const xcCheckin = createXingchiCheckin({
     accounts: xcLoad,
-    withSession: createXingchiPanelSession({ profileDir: account => newapiResolveProfile('xingchiapi.com', account).dir }),
+    withSession: createXingchiPanelSession({
+        profileDir: account => newapiResolveProfile('xingchiapi.com', account).dir,
+        // Ротация refresh-токена ложится обратно в запись пула: старый после обмена
+        // недействителен, и без сохранения следующий Claim остался бы без сессии.
+        onTokens: (account, pair) => {
+            const all = xcLoad();
+            const target = all.find(s => String(s.id) === String(account && account.id));
+            if (!target) return;
+            target.panel = { ...(target.panel || {}), ...pair };
+            xcSave(all);
+            logLine(`xingchi panel tokens refreshed: ${target.email || target.id}`);
+        },
+    }),
     saveAccounts: xcSave,
     stateFile: path.join(__dirname, 'runtime', 'xingchi-checkin.json'),
     log: event => logLine(`xingchi check-in ${event.kind}: ${event.text}`),
@@ -20053,10 +20067,48 @@ async function kkBalance(target, opts = {}) {
     });
 }
 async function nsBalance(target, opts = {}) {
-    void opts;
     const t = typeof target === 'string' ? { api_key: target } : (target || {});
     const apiKey = t.api_key;
     if (!isRealKey(apiKey)) return { status: 'no_key', error: 'ключа ещё нет' };
+
+    // ── Источник 0: кабинет (точные оба окна) ──────────────────────────────────
+    // `/console/usage` показывает неделю и час ВСЕГДА, а в заголовках API часового окна
+    // нет вовсе: мы выводили его вычитанием своего ряда остатков, и у аккаунта, живущего
+    // меньше часа, оно пропадало (13.12.2026: «да как нет, такие же лимиты» - и правда,
+    // лимиты те же, просто в кабинете час тоже есть). Читаем браузером профиля, дорого -
+    // только по явному `cabinet:true`, результат переиспользуем TTL.
+    const NS_CABINET_TTL_MS = 10 * 60 * 1000;
+    const haveNSCab = t.quotaCabinet && Number.isFinite(Date.parse(t.quotaCabinet.readAt || ''));
+    const wantNSCab = !!opts.cabinet;
+    const nsCabFresh = haveNSCab && (Date.now() - Date.parse(t.quotaCabinet.readAt)) < NS_CABINET_TTL_MS;
+    if (wantNSCab || (nsCabFresh && !opts.headersOnly)) {
+        const cab = wantNSCab ? await nsReadCabinet(t) : null;
+        const src = cab && cab.ok ? cab : (nsCabFresh ? t.quotaCabinet : null);
+        if (src && src.week && Number(src.week.limit) > 0) {
+            const lim = Number(src.week.limit);
+            const spent = Math.min(lim, Math.max(0, Number(src.week.spent) || 0));
+            const hour = src.hour && Number(src.hour.limit) > 0
+                ? { used: Math.max(0, Number(src.hour.spent) || 0), limit: Number(src.hour.limit) } : null;
+            return {
+                status: 'live',
+                balanceSource: 'cabinet',
+                balance: lim - spent,
+                granted: lim,
+                spent,
+                resetText: src.weekReset || null,
+                hourReset: src.hourReset || null,
+                quotaHour: hour,
+                cabinetReadAt: src.readAt || new Date().toISOString(),
+                planName: 'Free · weekly',
+                currency: 'USD', currencySymbol: '$',
+            };
+        }
+        if (wantNSCab) {
+            const hr = await nsBalance(target, { headersOnly: true, force: true });
+            if (cab && !cab.ok) hr.cabinetError = cab.error;
+            return hr;
+        }
+    }
 
     // 🔴 Замер 12.12.2026: у Nous НЕТ ни одной JSON-ручки квоты — ни `/api/user/self`,
     // ни `/v1/dashboard/billing/*`, ни `/api/usage` (все 404; панель рендерит цифры
@@ -20313,6 +20365,52 @@ async function iwReadCabinet(target) {
         return { ok: false, error: (j && j.error) || 'кабинет не отдал квоты' };
     }
     return { ok: true, models: j.models, walletUsd: j.walletUsd, readAt: j.readAt || new Date().toISOString() };
+}
+
+// Кабинет Nous: страница `/console/usage` под сессией `nous_session` показывает ОБА окна -
+// неделю и час. В заголовках API часа нет, поэтому у молодого аккаунта сегмент `⏱` пропадал,
+// хотя лимиты те же (13.12.2026: «да как нет, такие же лимиты»). Читает `nous/read-usage.js`.
+// 🔴 Тяжело (~7-25 с), только по явному `cabinet:true`.
+function nsProfileDir(target) {
+    const id = String((target && (target.id || target.label)) || '').replace(/^acct_/, '');
+    return id ? path.join(__dirname, '..', 'nous', 'profiles', 'acct_' + id) : null;
+}
+async function nsReadCabinet(target) {
+    const dir = nsProfileDir(target);
+    if (!dir) return { ok: false, error: 'нет id аккаунта' };
+    const label = path.basename(dir);
+    // Пока окно аккаунта открыто, `open-session.js` сам тянет `/console/usage` страницей
+    // и кладёт разобранные окна в `nous/usage-cache/<label>.json`: файл Cookies в этот
+    // момент не читается вообще, копия профиля остаётся без сессии, и отдельная читалка
+    // уходит на /login. Свежий кэш (10 мин) перекрывает спавн Chromium.
+    const cacheFile = path.join(__dirname, '..', 'nous', 'usage-cache', label + '.json');
+    try {
+        const j = JSON.parse(fs.readFileSync(cacheFile, 'utf8').replace(/^﻿/, ''));
+        const age = Date.now() - Date.parse(j.readAt || '');
+        if (j && j.ok && Number.isFinite(age) && age >= 0 && age < 10 * 60 * 1000) {
+            return { ok: true, week: j.week, hour: j.hour || null, weekReset: j.weekReset || null, hourReset: j.hourReset || null, readAt: j.readAt, from: 'open-session' };
+        }
+    } catch { /* кэша нет - читаем браузером */ }
+    if (!fs.existsSync(dir)) return { ok: false, error: 'нет профиля браузера: ' + label };
+    const script = path.join(__dirname, '..', 'nous', 'read-usage.js');
+    let out = '';
+    try {
+        const r = await execFileAsync(process.execPath, [script, dir], {
+            timeout: 120000, maxBuffer: 4 * 1024 * 1024, windowsHide: true,
+        });
+        out = r.stdout || '';
+    } catch (e) {
+        out = (e && e.stdout) || '';
+        if (!out) return { ok: false, error: (e && e.message) || 'read-usage упал' };
+    }
+    const line = out.trim().split('\n').filter(Boolean).pop() || '';
+    let j = null;
+    try { j = JSON.parse(line); } catch { return { ok: false, error: 'read-usage вернул не JSON: ' + line.slice(0, 120) }; }
+    if (!j || !j.ok || !j.week) {
+        // Профиль занят живым окном и кэш пуст/протух - честно говорим почему, без вранья цифрами.
+        return { ok: false, error: (j && j.error) || 'кабинет не отдал окна' };
+    }
+    return { ok: true, week: j.week, hour: j.hour || null, weekReset: j.weekReset || null, hourReset: j.hourReset || null, readAt: j.readAt || new Date().toISOString() };
 }
 
 // ── malibu (Malibu): баланс ключом, New-API ручек у площадки нет ─────────────
@@ -21148,6 +21246,18 @@ function nsApplyBalance(target, bal) {
     if (target && bal && bal.quotaHour) target.quotaHour = { ...bal.quotaHour, checkedAt: new Date().toISOString() };
     else if (target && bal) delete target.quotaHour;
     if (target && bal && bal.resetText != null) target.weeklyReset = bal.resetText;
+    if (target && bal && bal.hourReset != null) target.hourReset = bal.hourReset;
+    // Снимок кабинета переиспользуется 10 минут (см. nsBalance): там есть и час, которого
+    // в заголовках API нет, поэтому он перекрывает и заголовочный расчёт.
+    if (target && bal && bal.balanceSource === 'cabinet') {
+        target.quotaCabinet = {
+            readAt: bal.cabinetReadAt || new Date().toISOString(),
+            week: { spent: bal.spent, limit: bal.granted },
+            hour: bal.quotaHour ? { spent: bal.quotaHour.used, limit: bal.quotaHour.limit } : null,
+            weekReset: bal.resetText || null,
+            hourReset: bal.hourReset || null,
+        };
+    }
     return newapiApplyBalance(target, bal, { provider: 'nous' });
 }
 function iwApplyBalance(target, bal) {
@@ -22473,10 +22583,11 @@ async function handleNsBalance(req, res) {
         const q = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
         const api_key = q.searchParams.get('api_key');
         if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
+        const cabinet = q.searchParams.get('cabinet') === '1';
         const recalc = async (force = false) => {
             const sessions = nsLoad();
             const target = sessions.find(s => s.api_key === api_key);
-            const bal = await nsBalance(target || { api_key }, { force });
+            const bal = await nsBalance(target || { api_key }, { force, cabinet });
             if (target) { nsApplyBalance(target, bal); nsSave(sessions); }
             return bal;
         };
@@ -22485,6 +22596,12 @@ async function handleNsBalance(req, res) {
         if (q.searchParams.get('nudge') === '1') {
             const queued = nudgeBalanceOnce('ns:' + api_key, recalc);
             return jsonRes(res, 200, { ok: true, queued });
+        }
+        // Кабинет запускает Chromium на 7-25 с - держим сокет живым.
+        if (cabinet) {
+            const stopKeepalive = jsonKeepalive(res);
+            try { jsonRes(res, 200, await recalc(true)); } finally { stopKeepalive(); }
+            return;
         }
         // Клик по цифре — force: кеш мог быть снят до чек-ина на сайте.
         jsonRes(res, 200, await recalc(true));
@@ -27016,7 +27133,7 @@ async function handleUcAdd(req, res) {
 async function handleXcAdd(req, res) {
     try {
         const body = await readJsonBody(req);
-        const { email, api_key, name } = body;
+        const { email, api_key, name, panel } = body;
         const mail = String(email || '').trim();
         if (!mail) return jsonRes(res, 400, { error: 'email обязателен' });
         // Ключ можно не давать: свежий аккаунт получит его только после регистрации.
@@ -27027,6 +27144,17 @@ async function handleXcAdd(req, res) {
         const id = 'xc_' + Date.now() + '_' + sessions.length;
         const nick = String(name || '').trim() || mail.split('@')[0];
         const link = ghLinkForNew(body, mail, nick);
+        // Пара токенов панели от автореги: без профиля именно она даёт ежедневный Claim.
+        // Кладём только полные строки - обрезанный токен хуже отсутствующего, потому что
+        // выглядит рабочим и падает 401 на первом же чек-ине.
+        const panelTokens = (panel && typeof panel === 'object'
+            && typeof panel.refresh === 'string' && panel.refresh.length >= 20)
+            ? {
+                access: typeof panel.access === 'string' && panel.access.length >= 20 ? panel.access : null,
+                refresh: panel.refresh,
+                ...(Number.isFinite(panel.expiresAt) ? { expiresAt: panel.expiresAt } : {}),
+            }
+            : null;
         sessions.push({
             id,
             email: mail,
@@ -27035,10 +27163,12 @@ async function handleXcAdd(req, res) {
             active: false,
             status: noKey ? 'no_key' : 'unknown',
             created: new Date().toISOString(),
+            ...(panelTokens ? { panel: panelTokens } : {}),
             ...(link.ghId ? { ghId: link.ghId } : {}),
         });
         xcSave(sessions);
         logLine(`xingchi add: ${mail} (${noKey ? 'без ключа — регистрация по рефке' : '***' + key.slice(-6)})`
+            + (panelTokens ? ' · сессия панели для Claim' : '')
             + (link.how ? ` · ${link.how}` : ''));
         jsonRes(res, 200, { ok: true, id, noKey, ghId: link.ghId || null });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
@@ -37330,6 +37460,123 @@ async function handleVnAutoregStart(req, res) {
 
 function handleVnAutoregStatus(_req, res) { jsonRes(res, 200, { ok: true, ...vnAutoregPublic() }); }
 
+// ── Авторега Xingchi (Camoufox) ──────────────────────────────────────────────
+// Скрипт `xingchi/auto-add.py` (Python - Turnstile Cloudflare на форме регистрации
+// проходит только движок Camoufox, а он приходит из Python-мира). Делает всё сам:
+// форма -> Turnstile -> register -> чек-ин +$300 -> группа -> ключ -> проверка -> пул.
+//
+// 🪤 ПОЧТЫ В ЦЕПОЧКЕ НЕТ. `/api/v1/settings/public` отдаёт `email_verify_enabled:false`:
+// письмо не отправляется и не проверяется. Поэтому ящика нет вовсе, а спрашивается лишь
+// синтаксически годный адрес - замер 14.12: `@mailinator.com` регистрируется насквозь.
+//
+// 🪤 Прокси по умолчанию НЕ берём: первый прогон 14.12 шёл прямо с домашнего IP, Turnstile
+// пройден за 10 с. Ярус - только если площадка начнёт резать по IP (поле `proxy`).
+const xcAutoreg = {
+    proc: null, pid: null, running: false, startedAt: null, count: null, want: null,
+    group: null, proxy: null, stdout: [], stderr: [], stage: null, result: null,
+    exitCode: null, signal: null,
+};
+
+const XC_AUTOADD_FAIL = {
+    1: 'скрипт не запустился - смотри лог дашборда',
+    2: 'форма регистрации не появилась: панель не отдала SPA за 90 с. Повтори прогон',
+    3: 'Turnstile не выдал токен за 120 с - повтори, при повторных отказах задай прокси',
+    4: 'регистрация отклонена площадкой: адрес или отпечаток не приняты',
+    5: 'аккаунт создан, но ключ не снят (или нет доступной группы) - повтори прогон',
+    6: 'ключ живой, но в пул вкладки не вписался: дашборд не ответил на /xc/add',
+};
+
+function xcAutoregPublic() {
+    return {
+        running: xcAutoreg.running, pid: xcAutoreg.pid, startedAt: xcAutoreg.startedAt,
+        count: xcAutoreg.count, want: xcAutoreg.want, group: xcAutoreg.group, proxy: xcAutoreg.proxy,
+        stdout: xcAutoreg.stdout.slice(-40), stderr: xcAutoreg.stderr.slice(-20),
+        stage: xcAutoreg.stage, result: xcAutoreg.result,
+        exitCode: xcAutoreg.exitCode, signal: xcAutoreg.signal,
+        failText: xcAutoreg.exitCode != null ? (XC_AUTOADD_FAIL[xcAutoreg.exitCode] || null) : null,
+    };
+}
+
+async function handleXcAutoregStart(req, res) {
+    try {
+        const body = await readJsonBody(req).catch(() => ({}));
+        if (xcAutoreg.running && xcAutoreg.proc) {
+            return jsonRes(res, 409, { error: 'авторега Xingchi уже идёт', ...xcAutoregPublic() });
+        }
+        const script = path.join(__dirname, '..', 'xingchi', 'auto-add.py');
+        if (!fs.existsSync(script)) return jsonRes(res, 404, { error: 'xingchi/auto-add.py не найден' });
+        // ЦЕЛЬ: сколько аккаунтов завести за прогон. Скрипт сам держит запас попыток на сбои.
+        const want = Math.max(1, Math.min(50, Number(body.want) || 1));
+        // Группа: 0 = первая доступная. Ключ БЕЗ группы создаётся, но не работает вовсе.
+        const group = Math.max(0, Number(body.group) || 0);
+        const proxy = String(body.proxy || 'none').trim() || 'none';
+        const py = camoufoxPython();
+        const argv = ['-u', script, '--count', String(want), '--group', String(group), '--proxy', proxy];
+        const proc = spawn(py, argv, {
+            cwd: path.join(__dirname, '..'),
+            windowsHide: true,
+            stdio: ['ignore', 'pipe', 'pipe'],
+            // Только кодировка: прокси и ярус скрипт получает аргументами, а не окружением.
+            env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+        });
+        Object.assign(xcAutoreg, {
+            proc, pid: proc.pid, running: true, startedAt: new Date().toISOString(),
+            count: 0, want, group, proxy, stdout: [], stderr: [], stage: null, result: null,
+            exitCode: null, signal: null,
+        });
+        const pushLines = (which, chunk) => {
+            for (const line of String(chunk).split(/\r?\n/).filter(Boolean)) {
+                // Этап - ТОЛЬКО из машинного маркера: человекочитаемые строки меняются при
+                // любой правке формулировки, и регулярка по ним однажды молча соврёт.
+                if (line.startsWith('XC_STAGE ')) {
+                    try {
+                        const s = JSON.parse(line.slice('XC_STAGE '.length));
+                        if (s && typeof s.stage === 'string') xcAutoreg.stage = { ...s, at: new Date().toISOString() };
+                    } catch { /* битый маркер не должен ломать чтение лога */ }
+                    continue;
+                }
+                if (line.startsWith('XC_AUTOADD_RESULT ')) {
+                    try { xcAutoreg.result = JSON.parse(line.slice('XC_AUTOADD_RESULT '.length)); } catch {}
+                    continue;
+                }
+                xcAutoreg[which].push(line);
+                if (xcAutoreg[which].length > 100) xcAutoreg[which].shift();
+            }
+        };
+        proc.stdout.on('data', d => pushLines('stdout', d));
+        proc.stderr.on('data', d => pushLines('stderr', d));
+        proc.on('error', e => { xcAutoreg.stderr.push(e.message); });
+        proc.on('exit', (code, signal) => {
+            xcAutoreg.running = false; xcAutoreg.pid = null;
+            xcAutoreg.exitCode = code; xcAutoreg.signal = signal || null; xcAutoreg.proc = null;
+            // Ключ в пул вписывает САМ скрипт - ручкой `/__switch/api/xc/add`. Здесь только след.
+            logLine(`xingchi autoreg exited: want=${want} group=${group} code=${code} signal=${signal || '-'}`);
+        });
+        logLine(`xingchi autoreg launched: want=${want} group=${group} proxy=${proxy} pid=${proc.pid}`);
+        jsonRes(res, 200, { ok: true, ...xcAutoregPublic() });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+
+function handleXcAutoregStatus(_req, res) { jsonRes(res, 200, { ok: true, ...xcAutoregPublic() }); }
+
+async function handleXcAutoregStop(_req, res) {
+    const proc = xcAutoreg.proc;
+    if (!xcAutoreg.running || !proc) {
+        return jsonRes(res, 200, { ok: true, stopped: false, ...xcAutoregPublic() });
+    }
+    try {
+        // Windows: убиваем всё дерево. Без /T дочерний Camoufox пережил бы «остановку».
+        if (process.platform === 'win32') {
+            await execFileAsync('taskkill.exe', ['/PID', String(proc.pid), '/T', '/F'], { windowsHide: true }).catch(() => {});
+        } else {
+            try { proc.kill('SIGTERM'); } catch {}
+        }
+        xcAutoreg.signal = 'STOP';
+        logLine(`xingchi autoreg stop requested: pid=${proc.pid}`);
+        return jsonRes(res, 200, { ok: true, stopped: true, ...xcAutoregPublic() });
+    } catch (e) { return jsonRes(res, 500, { error: e.message }); }
+}
+
 async function handleVnAutoregStop(_req, res) {
     const proc = vnAutoreg.proc;
     if (!vnAutoreg.running || !proc) {
@@ -42048,6 +42295,23 @@ function moneyKeyUsable(p, key) {
 // хотя в пуле лежали аккаунты с 46 и 50 сообщениями.
 // `left` = null означает «цифры нет»: такой аккаунт не кандидат, пока живой чек не даст число.
 function moneyLeft(s, p) {
+    // 🪤 У Nous ДВА окна: неделя ($2) и час ($0.50), и отказать может ЧАСОВОЕ при живом
+    // недельном остатке. Живой случай 14.12.2026: `429 This request costs about $0.02,
+    // more than the $0.01 left in your hourly allowance` - неделя цела, ротация по ней
+    // видела «деньги есть» и не шевелилась. Поэтому для Nous берём МИНИМУМ из двух окон.
+    //
+    // 🪤 Часовое окно — СНИМОК, а не текущее состояние: его пишет чек баланса. Протухший
+    // снимок (час назад было выжрано, с тех пор сбросилось) выкинул бы живой аккаунт из
+    // кандидатов навсегда, поэтому доверяем ему только пока он свежий.
+    if (p === 'ns' && s && s.quotaHour && Number(s.quotaHour.limit) > 0) {
+        const at = Date.parse(s.quotaHour.checkedAt || s.balanceCheckedAt || '');
+        const fresh = Number.isFinite(at) && (Date.now() - at) < 15 * 60 * 1000;
+        if (fresh) {
+            const hourLeft = Math.max(0, Number(s.quotaHour.limit) - Number(s.quotaHour.used || 0));
+            const wk = typeof s.balance === 'number' ? s.balance : null;
+            return wk === null ? hourLeft : Math.min(wk, hourLeft);
+        }
+    }
     if (MONEY_GW[p] && MONEY_GW[p].quotaMode) {
         const q = s && s.quota;
         if (!q || q.unlimited) return null;
@@ -42161,6 +42425,15 @@ async function moneyRotate(p, opts = {}) {
             // выглядело как «чек не прошёл».
             //
             // Цифра шлюза нужна там, где точной нет или она протухла; точная и свежая главнее.
+            //
+            // 🪤 Nous: остаток из текста отказа — ЧАСОВОЙ, а `balance` у вкладки НЕДЕЛЬНЫЙ.
+            // Живой случай 14.12.2026: `more than the $0.01 left in your hourly allowance` —
+            // записать 0.01 в недельный баланс значило объявить аккаунт пустым на неделю.
+            // Поэтому у Nous метим ЧАС, а неделю не трогаем.
+            if (p === 'ns' && Number.isFinite(left)) {
+                const hLim = Number(from.quotaHour && from.quotaHour.limit) > 0 ? Number(from.quotaHour.limit) : 0.5;
+                from.quotaHour = { used: Math.max(0, hLim - left), limit: hLim, checkedAt: new Date().toISOString() };
+            } else {
             const exactFresh = from.balanceSource === 'self' && from.balanceCheckedAt
                 && (Date.now() - Date.parse(from.balanceCheckedAt)) < 10 * 60_000;
             if (Number.isFinite(left) && !exactFresh) {
@@ -42170,6 +42443,7 @@ async function moneyRotate(p, opts = {}) {
             } else if (opts.reason === 'out-of-balance' && typeof from.balance === 'number' && from.balance > 0
                 && from.balanceSource !== 'self') {
                 from.balance = 0;
+            }
             }
             }
         }
@@ -44379,6 +44653,9 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/tr/autoreg/find-proxy/stop') return handleTrFindProxyStop(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/pm/import')   return handlePmImport(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/vn/import')   return handleVnImport(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/xc/autoreg/start')  return handleXcAutoregStart(req, res);
+    if (req.method === 'GET'  && req.url === '/__switch/api/xc/autoreg/status') return handleXcAutoregStatus(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/xc/autoreg/stop')   return handleXcAutoregStop(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/vn/autoreg/start')  return handleVnAutoregStart(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/vn/autoreg/status') return handleVnAutoregStatus(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/vn/autoreg/stop')   return handleVnAutoregStop(req, res);

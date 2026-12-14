@@ -80,36 +80,6 @@ function sessionKeyOf(req, respReq) {
     return 'h:' + crypto.createHash('sha1').update(sys + '|' + head).digest('hex').slice(0, 16);
 }
 
-// Ключ маршрутизации кэша промпта (`prompt_cache_key` в теле /responses).
-//
-// Зачем. 14.12.2026 площадка начала отбивать аккаунты кодом 429: «当前账号近期 GPT
-// 缓存命中率过低（低于 55%），已暂停调度» — процент попаданий в кэш GPT ниже 55%,
-// планирование остановлено. По документации OpenAI ключ именно этим и занимается:
-// без него запросы одного диалога раскладываются по разным машинам кэша, и префикс,
-// который не менялся, всё равно считается промахом.
-//
-// 🔴 Правила, без которых ключ вредит:
-//   • СТАБИЛЕН внутри диалога — иначе кэш не переиспользуется вовсе;
-//   • РАЗНЫЙ между диалогами — иначе чужие префиксы вытесняют друг друга и метрика
-//     падает ещё ниже;
-//   • не зависит от модели: смена тира посреди разговора не должна рвать кэш.
-//
-// Порядок источников тот же, что у статусбара: явный `x-session-id`, затем отпечаток
-// начала диалога (системный промпт + первый вопрос). Первые 2000 символов системного
-// промпта хватает: у Claude Code он длинный и в пределах сессии не меняется.
-function cacheKeyOf(req, respReq) {
-    const headers = (req && req.headers) || {};
-    const sid = String(headers['x-session-id'] || '').trim();
-    if (sid && sid.length <= 120) return 'xc-sid-' + crypto.createHash('sha1').update(sid).digest('hex').slice(0, 24);
-    const sys = String((respReq && respReq.instructions) || '').slice(0, 2000);
-    const input = Array.isArray(respReq && respReq.input) ? respReq.input : [];
-    const firstUser = input.find(item => item && item.role === 'user');
-    const head = typeof firstUser?.content === 'string'
-        ? firstUser.content.slice(0, 500)
-        : JSON.stringify((firstUser && firstUser.content) || '').slice(0, 500);
-    if (!sys && !head) return 'xc-default';
-    return 'xc-' + crypto.createHash('sha1').update(sys + '|' + head).digest('hex').slice(0, 24);
-}
 
 function noteTurns(req, respReq, trimmed) {
     const input = Array.isArray(respReq && respReq.input) ? respReq.input : [];
@@ -161,7 +131,15 @@ const RESPONSES_MIN_OUTPUT_TOKENS = 16;
 // проходит фильтр и получает 200 (gpt-6.3-astra ~75 с, gpt-6.1-sol ~72 с - медленно,
 // но работает); `OpenCode/2.4.0` тоже проходит. UA вынесен в env `XC_CLIENT_UA`,
 // чтобы смена политики площадки правилась без правки кода.
-const CLIENT_USER_AGENT = String(process.env.XC_CLIENT_UA || 'codex_cli_rs/0.150.0');
+// 🔴 14.12.2026 площадка ПОДНЯЛА ПЛАНКУ ВЕРСИИ: `codex_cli_rs/0.150.0` больше не пускают.
+// Замер (три повтора подряд, живой ключ, gpt-6.3-astra):
+//   0.150 → 403 client_not_allowed | 403 | 403     ← было нашим значением
+//   0.161 → 200 | 200 | 200                          ← порог
+//   0.170/0.180/0.200 → 403 «Billing service temporarily unavailable» (проверка пройдена,
+//     но у объявления свой дефект — версию выше порога не берём)
+// Ключ: версию держать МИНИМАЛЬНО допустимой (0.161), а не последней. Значение читается
+// из env, поэтому следующая смена политики правится без правки кода.
+const CLIENT_USER_AGENT = String(process.env.XC_CLIENT_UA || 'codex_cli_rs/0.161.0');
 
 const upstream = new URL(UPSTREAM_BASE);
 
@@ -456,9 +434,6 @@ function convertClaudeToResponses(claudeReq) {
             Math.min(claudeReq.max_tokens || 4096, MAX_TOKENS_LIMIT)),
         stream: !!claudeReq.stream,
         store: false,
-        // Маршрутизация кэша промпта. Считается от начала диалога, а не от модели:
-        // перевод разговора на другой тир не должен обнулять кэш (см. cacheKeyOf).
-        prompt_cache_key: cacheKeyOf(null, { instructions: sys, input }),
     };
     if (sys) req.instructions = sys;
     if (claudeReq.temperature !== undefined) req.temperature = claudeReq.temperature;
@@ -897,11 +872,6 @@ function handleMessages(req, res, body) {
     let respReq;
     try { respReq = convertClaudeToResponses(claudeReq); }
     catch (e) { return claudeError(res, 400, 'convert failed: ' + e.message, 'invalid_request_error'); }
-    // Ключ кэша уточняем здесь, а не в конвертере: только тут виден `x-session-id`.
-    // Конвертер уже поставил отпечаток начала диалога — он верный, когда заголовка нет
-    // (Claude Code его не шлёт), а при наличии сессии явный id точнее: обрезка истории
-    // со временем меняет первый элемент input, и отпечаток «переезжает» посреди разговора.
-    respReq.prompt_cache_key = cacheKeyOf(req, respReq);
 
     stats.requests++;
     stats.lastModel = claudeReq.model;

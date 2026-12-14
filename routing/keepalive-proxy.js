@@ -2207,6 +2207,7 @@ const GW_BY_HOST = {
   'seekai.cc': 'sk',
   'true-sota.com': 'ts',
   'kktoken.cc': 'kk',
+  'openmo.dev': 'opm',
   'nousai.site': 'ns',
   'api.inferway.ai': 'iw',
   // api.malibu.tech - РОВНО хост апстрима: панель и API у Malibu на разных хостах

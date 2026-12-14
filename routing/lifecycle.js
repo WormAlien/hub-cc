@@ -166,6 +166,7 @@ function children() {
         { port: 20159, name: 'SeekAi keepalive', respawn: false },
         { port: 20160, name: 'TrueSOTA keepalive', respawn: false },
         { port: 20161, name: 'KKtoken keepalive', respawn: false },
+        { port: 20199, name: 'OpenMo keepalive', respawn: false },
         { port: 20198, name: 'Nous keepalive', respawn: false },
         { port: 20197, name: 'Inferway keepalive', respawn: false },
         { port: 20195, name: 'Malibu keepalive', respawn: false },

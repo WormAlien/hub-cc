@@ -63,6 +63,8 @@ $perPort = @{
   # the gateway answers 404 on every request.
   20161 = @{ UPSTREAM = 'https://kktoken.cc'; KEY_FILE = "$profileDir\.claude\kktoken-active-key.txt";
              MODELMAP_FILE = (Join-Path $dir 'kktoken-modelmap.json') }
+  20199 = @{ UPSTREAM = 'https://openmo.dev'; KEY_FILE = "$profileDir\.claude\openmo-active-key.txt";
+             MODELMAP_FILE = (Join-Path $dir 'openmo-modelmap.json') }
   20198 = @{ UPSTREAM = 'https://nousai.site'; KEY_FILE = "$profileDir\.claude\nous-active-key.txt";
              MODELMAP_FILE = (Join-Path $dir 'nous-modelmap.json') }
   20197 = @{ UPSTREAM = 'https://api.inferway.ai'; KEY_FILE = "$profileDir\.claude\inferway-active-key.txt";

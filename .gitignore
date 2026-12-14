@@ -458,6 +458,7 @@ kktoken/profiles/
 kktoken/sessions/
 kktoken/gh-sessions/
 routing/kktoken-sessions.json
+routing/openmo-sessions.json
 routing/nous-sessions.json
 routing/inferway-sessions.json
 # Nous и Inferway (12.12.2026): своя панель у каждой, профили держат живые куки
@@ -481,6 +482,10 @@ talos/sessions/
 talos/gh-sessions/
 # Логи разведки и записи сетевых проб (в них адреса и тексты писем — не в git).
 talos/recordings/
+# OpenMo (14.12.2026): профили Chromium с живой сессией GitHub и снимки storageState.
+openmo/profiles/
+openmo/sessions/
+openmo/gh-sessions/
 routing/uncensoredlabs-sessions.json
 uncensoredlabs/profiles/
 uncensoredlabs/sessions/

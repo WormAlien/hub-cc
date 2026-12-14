@@ -244,6 +244,18 @@ const BACKENDS = {
         // 🪤 Через keepalive обязательно: у kktoken каждый четвёртый ответ — пустой 403,
         // ретраи моста это гасят, прямой baseUrl отдал бы отказ Claude Code в лицо.
     },
+    openmo: {
+        label: 'OpenMo',
+        base_url: 'http://localhost:20199',
+        api_key: 'dummy',           // real key keepalive reads from openmo-active-key.txt
+        model: null,
+        clear_helper: true,
+        // SSE keepalive-прокси (keepalive-proxy.js :20199) → openmo.dev (БЕЗ /v1).
+        // Активация через handleOpmActivate (пишет ANTHROPIC_AUTH_TOKEN='dummy'),
+        // ключ живёт в openmo-active-key.txt и инжектится прокси на каждый запрос.
+        // Через keepalive — за SSE-паузы thinking-моделей; каталог отдаёт только
+        // `deepseek-*`, поэтому прямой baseUrl не нужен и не используется.
+    },
     nous: {
         label: 'Nous',
         base_url: 'http://localhost:20198',
@@ -753,6 +765,7 @@ const CC_MODEL_PREFIX = {
     seekai: 'seekai',
     truesota: 'truesota',
     kktoken: 'kktoken',
+    openmo: 'openmo',
     nous: 'nous',
     inferway: 'inferway',
     malibu: 'malibu',
@@ -1053,7 +1066,7 @@ const BACKENDS_REGISTRY_FILE = path.join(os.homedir(), '.claude', 'backends.json
 const BACKEND_ALIASES = {
     a6: 'a6api',
     ar: 'agentrouter', go: 'gorouter', tb: 'tabi', xp: 'xpeach', jw: 'justwoker',
-    sk: 'seekai', ts: 'truesota', kk: 'kktoken', ns: 'nous', iw: 'inferway', mb: 'malibu', tq: 'talos', uc: 'uncensoredlabs', xc: 'xingchi', fg: 'freegg', ax: 'apinex', kv: 'kvotum', tr: 'threerouter', pm: 'premier', vn: 'vani', dc: 'dacall', cp: 'cleanapis', ab: 'artbloom', fx: 'fxqidian', ls: 'lsapi', bd: 'budsin', nv: 'nova', od: 'odyssey', bai: 'bai', uk: 'getunikey', hn: 'hcnsec', ap: 'aipm',
+    sk: 'seekai', ts: 'truesota', kk: 'kktoken', opm: 'openmo', ns: 'nous', iw: 'inferway', mb: 'malibu', tq: 'talos', uc: 'uncensoredlabs', xc: 'xingchi', fg: 'freegg', ax: 'apinex', kv: 'kvotum', tr: 'threerouter', pm: 'premier', vn: 'vani', dc: 'dacall', cp: 'cleanapis', ab: 'artbloom', fx: 'fxqidian', ls: 'lsapi', bd: 'budsin', nv: 'nova', od: 'odyssey', bai: 'bai', uk: 'getunikey', hn: 'hcnsec', ap: 'aipm',
     ak: 'aikeysapi',
     gm: 'gemini',
     rm: 'rumeng',
@@ -1232,7 +1245,7 @@ const ROUTE_TIERS = ['default', 'opus', 'sonnet', 'haiku', 'gpt'];
 // (CC_MODEL_PREFIX.gorouter='gorouter'), а эндпоинт — `/go/models`. Держим обе карты.
 const ROUTE_EP = {
     a6api: 'a6api',
-    agentrouter: 'ar', gorouter: 'go', kktoken: 'kk', nous: 'ns', inferway: 'iw', malibu: 'mb', talos: 'tq', uncensoredlabs: 'uc', xingchi: 'xc', freegg: 'fg', apinex: 'ax', kvotum: 'kv', threerouter: 'tr', premier: 'pm', vani: 'vn', dacall: 'dc', cleanapis: 'cp', artbloom: 'ab', fxqidian: 'fx', lsapi: 'ls', budsin: 'bd', nova: 'nv', odyssey: 'od', bai: 'bai', getunikey: 'uk', aipm: 'ap', hcnsec: 'hn',
+    agentrouter: 'ar', gorouter: 'go', kktoken: 'kk', openmo: 'opm', nous: 'ns', inferway: 'iw', malibu: 'mb', talos: 'tq', uncensoredlabs: 'uc', xingchi: 'xc', freegg: 'fg', apinex: 'ax', kvotum: 'kv', threerouter: 'tr', premier: 'pm', vani: 'vn', dacall: 'dc', cleanapis: 'cp', artbloom: 'ab', fxqidian: 'fx', lsapi: 'ls', budsin: 'bd', nova: 'nv', odyssey: 'od', bai: 'bai', getunikey: 'uk', aipm: 'ap', hcnsec: 'hn',
     aikeysapi: 'ak',
     rumeng: 'rm',
     tabi: 'tb', xpeach: 'xp', justwoker: 'jw', seekai: 'sk', truesota: 'ts',
@@ -2373,6 +2386,7 @@ const keepaliveJw = makeKeepaliveHandlers(Number(process.env.JW_KEEPALIVE_PORT |
 const keepaliveSk = makeKeepaliveHandlers(Number(process.env.SK_KEEPALIVE_PORT || 20159));
 const keepaliveTs = makeKeepaliveHandlers(Number(process.env.TS_KEEPALIVE_PORT || 20160));
 const keepaliveKk = makeKeepaliveHandlers(Number(process.env.KK_KEEPALIVE_PORT || 20161));
+const keepaliveOpm = makeKeepaliveHandlers(Number(process.env.OPM_KEEPALIVE_PORT || 20199));
 const keepaliveNs = makeKeepaliveHandlers(Number(process.env.NS_KEEPALIVE_PORT || 20198));
 const keepaliveIw = makeKeepaliveHandlers(Number(process.env.IW_KEEPALIVE_PORT || 20197));
 const keepaliveMb = makeKeepaliveHandlers(Number(process.env.MB_KEEPALIVE_PORT || 20195));
@@ -5480,6 +5494,7 @@ async function handleHealth(res) {
         { name: 'Keepalive SeekAi',   port: Number(process.env.SK_KEEPALIVE_PORT || 20159), path: '/__keepalive/api/status', keepalive: true },
         { name: 'Keepalive TrueSOTA', port: Number(process.env.TS_KEEPALIVE_PORT || 20160), path: '/__keepalive/api/status', keepalive: true },
         { name: 'Keepalive KKtoken',  port: Number(process.env.KK_KEEPALIVE_PORT || 20161), path: '/__keepalive/api/status', keepalive: true },
+        { name: 'Keepalive OpenMo',  port: Number(process.env.OPM_KEEPALIVE_PORT || 20199), path: '/__keepalive/api/status', keepalive: true },
         { name: 'Keepalive Nous',  port: Number(process.env.NS_KEEPALIVE_PORT || 20198), path: '/__keepalive/api/status', keepalive: true },
         { name: 'Keepalive Inferway',  port: Number(process.env.IW_KEEPALIVE_PORT || 20197), path: '/__keepalive/api/status', keepalive: true },
         { name: 'Keepalive Malibu',  port: Number(process.env.MB_KEEPALIVE_PORT || 20195), path: '/__keepalive/api/status', keepalive: true },
@@ -7540,7 +7555,7 @@ function ghSessionLib() {
 // Нужны, чтобы не харвестить профиль с открытым браузером: Chromium его не отдаст, а на
 // закрытии ещё и перезапишет банку кук.
 function ghLkPidsByTag() {
-    return { github: ghLkPids, ar: arLkPids, go: goLkPids, tb: tbLkPids, xp: xpLkPids, jw: jwLkPids, sk: skLkPids, ts: tsLkPids, kk: kkLkPids, ns: nsLkPids, iw: iwLkPids, mb: mbLkPids, tq: tqLkPids, fg: fgLkPids, kv: kvLkPids, pm: pmLkPids, cp: cpLkPids, ab: abLkPids, fx: fxLkPids, bd: bdLkPids, nv: nvLkPids };
+    return { github: ghLkPids, ar: arLkPids, go: goLkPids, tb: tbLkPids, xp: xpLkPids, jw: jwLkPids, sk: skLkPids, ts: tsLkPids, kk: kkLkPids, opm: opmLkPids, ns: nsLkPids, iw: iwLkPids, mb: mbLkPids, tq: tqLkPids, fg: fgLkPids, kv: kvLkPids, pm: pmLkPids, cp: cpLkPids, ab: abLkPids, fx: fxLkPids, bd: bdLkPids, nv: nvLkPids };
 }
 
 function ghAnyPidAlive(pid) {
@@ -7652,12 +7667,12 @@ function ghSessionUsage(host) {
 // записи ghId не имеют. Разница принципиальна для UI: запись есть → регистрировать
 // нечего, надо активировать существующую; записи нет, а профиль на диске лежит →
 // вероятно занято, но владелец может знать лучше (регистрация тогда могла не пройти).
-const GH_POOL_LOADERS = { ar: () => arLoad(), go: () => goLoad(), tb: () => tbLoad(), xp: () => xpLoad(), jw: () => jwLoad(), sk: () => skLoad(), ts: () => tsLoad(), kk: () => kkLoad(), ns: () => nsLoad(), iw: () => iwLoad(), mb: () => mbLoad(), tq: () => tqLoad(), fg: () => fgLoad(), kv: () => kvLoad(), pm: () => pmLoad(), cp: () => cpLoad(), ab: () => abLoad(), fx: () => fxLoad(), bd: () => bdLoad(), nv: () => nvLoad(), ap: () => apLoad() };
+const GH_POOL_LOADERS = { ar: () => arLoad(), go: () => goLoad(), tb: () => tbLoad(), xp: () => xpLoad(), jw: () => jwLoad(), sk: () => skLoad(), ts: () => tsLoad(), kk: () => kkLoad(), opm: () => opmLoad(), ns: () => nsLoad(), iw: () => iwLoad(), mb: () => mbLoad(), tq: () => tqLoad(), fg: () => fgLoad(), kv: () => kvLoad(), pm: () => pmLoad(), cp: () => cpLoad(), ab: () => abLoad(), fx: () => fxLoad(), bd: () => bdLoad(), nv: () => nvLoad(), ap: () => apLoad() };
 // Файлы пулов нужны отдельно от загрузчиков: по их mtime инвалидируется кеш usage-карты,
 // и в них же дописывает ghId сверка привязок. Порядок ключей = порядок плашек на карточке.
-const GH_POOL_FILES = { ar: () => AR_SESSIONS_FILE, go: () => GO_SESSIONS_FILE, tb: () => TB_SESSIONS_FILE, xp: () => XP_SESSIONS_FILE, jw: () => JW_SESSIONS_FILE, sk: () => SK_SESSIONS_FILE, ts: () => TS_SESSIONS_FILE, kk: () => KK_SESSIONS_FILE, ns: () => NS_SESSIONS_FILE, iw: () => IW_SESSIONS_FILE, mb: () => MB_SESSIONS_FILE, tq: () => TQ_SESSIONS_FILE, fg: () => FG_SESSIONS_FILE, kv: () => KV_SESSIONS_FILE, pm: () => PM_SESSIONS_FILE, cp: () => CP_SESSIONS_FILE, ab: () => AB_SESSIONS_FILE, fx: () => FX_SESSIONS_FILE, bd: () => BD_SESSIONS_FILE, nv: () => NV_SESSIONS_FILE, ap: () => AP_SESSIONS_FILE };
-const GH_POOL_SAVERS = { ar: arr => arSave(arr), go: arr => goSave(arr), tb: arr => tbSave(arr), xp: arr => xpSave(arr), jw: arr => jwSave(arr), sk: arr => skSave(arr), ts: arr => tsSave(arr), kk: arr => kkSave(arr), ns: arr => nsSave(arr), iw: arr => iwSave(arr), mb: arr => mbSave(arr), tq: arr => tqSave(arr), fg: arr => fgSave(arr), kv: arr => kvSave(arr), pm: arr => pmSave(arr), cp: arr => cpSave(arr), ab: arr => abSave(arr), fx: arr => fxSave(arr), bd: arr => bdSave(arr), nv: arr => nvSave(arr), ap: arr => apSave(arr) };
-const GH_POOL_LABELS = { ar: 'AgentRouter', go: 'GoRouter', tb: 'Tabi Token', xp: 'XPeach', jw: 'JustWoker', sk: 'SeekAi', ts: 'TrueSOTA', kk: 'KKtoken', ns: 'Nous', iw: 'Inferway', mb: 'Malibu', tq: 'TalosAPI', fg: 'FreeGG', kv: 'KVOTUM', pm: 'Premier', cp: 'Clean APIs', ab: 'Artbloom', fx: 'Fxqidian', bd: 'BudsAI', nv: 'Nova', ap: 'AIPM' };
+const GH_POOL_FILES = { ar: () => AR_SESSIONS_FILE, go: () => GO_SESSIONS_FILE, tb: () => TB_SESSIONS_FILE, xp: () => XP_SESSIONS_FILE, jw: () => JW_SESSIONS_FILE, sk: () => SK_SESSIONS_FILE, ts: () => TS_SESSIONS_FILE, kk: () => KK_SESSIONS_FILE, opm: () => OPM_SESSIONS_FILE, ns: () => NS_SESSIONS_FILE, iw: () => IW_SESSIONS_FILE, mb: () => MB_SESSIONS_FILE, tq: () => TQ_SESSIONS_FILE, fg: () => FG_SESSIONS_FILE, kv: () => KV_SESSIONS_FILE, pm: () => PM_SESSIONS_FILE, cp: () => CP_SESSIONS_FILE, ab: () => AB_SESSIONS_FILE, fx: () => FX_SESSIONS_FILE, bd: () => BD_SESSIONS_FILE, nv: () => NV_SESSIONS_FILE, ap: () => AP_SESSIONS_FILE };
+const GH_POOL_SAVERS = { ar: arr => arSave(arr), go: arr => goSave(arr), tb: arr => tbSave(arr), xp: arr => xpSave(arr), jw: arr => jwSave(arr), sk: arr => skSave(arr), ts: arr => tsSave(arr), kk: arr => kkSave(arr), opm: arr => opmSave(arr), ns: arr => nsSave(arr), iw: arr => iwSave(arr), mb: arr => mbSave(arr), tq: arr => tqSave(arr), fg: arr => fgSave(arr), kv: arr => kvSave(arr), pm: arr => pmSave(arr), cp: arr => cpSave(arr), ab: arr => abSave(arr), fx: arr => fxSave(arr), bd: arr => bdSave(arr), nv: arr => nvSave(arr), ap: arr => apSave(arr) };
+const GH_POOL_LABELS = { ar: 'AgentRouter', go: 'GoRouter', tb: 'Tabi Token', xp: 'XPeach', jw: 'JustWoker', sk: 'SeekAi', ts: 'TrueSOTA', kk: 'KKtoken', opm: 'OpenMo', ns: 'Nous', iw: 'Inferway', mb: 'Malibu', tq: 'TalosAPI', fg: 'FreeGG', kv: 'KVOTUM', pm: 'Premier', cp: 'Clean APIs', ab: 'Artbloom', fx: 'Fxqidian', bd: 'BudsAI', nv: 'Nova', ap: 'AIPM' };
 // Правило сверки вынесено в предикат, потому что им пользуются двое: модалка заселения
 // (одна находка по одному хосту) и плашки на вкладке GitHub (все находки по всем хостам).
 // Разъедься они — вкладка показывала бы «свободен» там, где заселение отвечает 409.
@@ -8126,6 +8141,9 @@ function handleGoAddGithub(req, res) {
 }
 function handleKkAddGithub(req, res) {
     return newapiAddGithub(req, res, { tag: 'kktoken', host: 'kktoken.cc', prefix: 'kk_', load: kkLoad, save: kkSave, sessionsDir: KK_SESSIONS_DIR });
+}
+function handleOpmAddGithub(req, res) {
+    return newapiAddGithub(req, res, { tag: 'openmo', host: 'openmo.dev', prefix: 'opm_', load: opmLoad, save: opmSave, sessionsDir: OPM_SESSIONS_DIR });
 }
 function handleNsAddGithub(req, res) {
     return newapiAddGithub(req, res, { tag: 'nous', host: 'nousai.site', prefix: 'ns_', load: nsLoad, save: nsSave, sessionsDir: NS_SESSIONS_DIR });
@@ -9766,6 +9784,7 @@ const NEWAPI_PROFILE_DIRS = {
     'true-sota.com':   path.join(__dirname, '..', 'truesota', 'profiles'),
     // KKtoken: панель и API на одном `kktoken.cc`, поддомена нет.
     'kktoken.cc':      path.join(__dirname, '..', 'kktoken', 'profiles'),
+    'openmo.dev':      path.join(__dirname, '..', 'openmo', 'profiles'),
     'nousai.site':      path.join(__dirname, '..', 'nous', 'profiles'),
     'api.inferway.ai':      path.join(__dirname, '..', 'inferway', 'profiles'),
     'malibu.tech':      path.join(__dirname, '..', 'malibu', 'profiles'),
@@ -9946,7 +9965,7 @@ function newapiLkBusy(profileLabel) {
     if (!label) return false;
     // Живость pid'а — один общий предикат, а не `<prefix>PidAlive`: у части пулов своей
     // функции нет (aipm зовёт kkPidAlive), и разнобой имён здесь уже стоил детекта.
-    const pools = [arLkPids, goLkPids, tbLkPids, jwLkPids, kkLkPids, nsLkPids, iwLkPids, mbLkPids, tqLkPids, ucLkPids, xcLkPids, fgLkPids, axLkPids, kvLkPids, trLkPids, pmLkPids, vnLkPids, dcLkPids, cpLkPids, abLkPids, fxLkPids, lsLkPids, bdLkPids, nvLkPids, odLkPids, baiLkPids, ukLkPids, apLkPids, hnLkPids, akLkPids, rmLkPids, skLkPids, tsLkPids, xpLkPids];
+    const pools = [arLkPids, goLkPids, tbLkPids, jwLkPids, kkLkPids, opmLkPids, nsLkPids, iwLkPids, mbLkPids, tqLkPids, ucLkPids, xcLkPids, fgLkPids, axLkPids, kvLkPids, trLkPids, pmLkPids, vnLkPids, dcLkPids, cpLkPids, abLkPids, fxLkPids, lsLkPids, bdLkPids, nvLkPids, odLkPids, baiLkPids, ukLkPids, apLkPids, hnLkPids, akLkPids, rmLkPids, skLkPids, tsLkPids, xpLkPids];
     for (const pids of pools) {
         if (!pids || typeof pids.get !== 'function') continue;
         const pid = pids.get(label);
@@ -13919,6 +13938,9 @@ function handleGoMapProfiles(req, res) {
 function handleKkMapProfiles(req, res) {
     return newapiMapProfiles(req, res, { tag: 'kktoken', host: 'kktoken.cc', load: kkLoad, save: kkSave });
 }
+function handleOpmMapProfiles(req, res) {
+    return newapiMapProfiles(req, res, { tag: 'openmo', host: 'openmo.dev', load: opmLoad, save: opmSave });
+}
 function handleNsMapProfiles(req, res) {
     return newapiMapProfiles(req, res, { tag: 'nous', host: 'nousai.site', load: nsLoad, save: nsSave });
 }
@@ -14037,6 +14059,9 @@ function handleGoSetGithub(req, res) {
 }
 function handleKkSetGithub(req, res) {
     return newapiSetGithub(req, res, { tag: 'kktoken', load: kkLoad, save: kkSave });
+}
+function handleOpmSetGithub(req, res) {
+    return newapiSetGithub(req, res, { tag: 'openmo', load: opmLoad, save: opmSave });
 }
 function handleNsSetGithub(req, res) {
     return newapiSetGithub(req, res, { tag: 'nous', load: nsLoad, save: nsSave });
@@ -16944,6 +16969,31 @@ const KK_GRANT_STEP = 5;
 const KK_DEFAULT_GRANT = 5;
 const KK_MODELS_CACHE = { data: null, ts: 0, TTL: 300_000 };
 
+const OPM_SESSIONS_FILE = path.join(__dirname, 'openmo-sessions.json');
+const OPM_ACTIVE_KEY_FILE = path.join(os.homedir(), '.claude', 'openmo-active-key.txt');
+const OPM_ACTIVE_MODEL_FILE = path.join(os.homedir(), '.claude', 'openmo-active-model.txt');
+const OPM_BASE_URL = 'https://openmo.dev/v1';
+// SSE keepalive proxy для openmo (как у tabi :20155): форвардит напрямую в
+// openmo.dev, режет [1m]-суффиксы и держит SSE-паузы thinking-моделей.
+// 🪤 Паузы здесь реальные: `deepseek-*` отдают `thinking`-блоки перед текстом, и без
+// keepalive клиент видит долгое молчание. Прежний замер «каждый четвёртый ответ —
+// пустой 403» снят с ЭТАЛОНА kktoken и к OpenMo не относится: 14.12.2026 пять
+// generation-запросов подряд дали 200 без единого 403.
+// UPSTREAM БЕЗ /v1 — keepalive сам добавляет /v1/messages к корню (см. keepalive-proxy.js:427).
+const OPM_UPSTREAM = 'https://openmo.dev';
+const OPM_KEEPALIVE_PORT = 20199;
+const OPM_KEEPALIVE_URL = `http://localhost:${OPM_KEEPALIVE_PORT}`;
+const OPM_MODELMAP_FILE = path.join(__dirname, 'openmo-modelmap.json');
+// Резерв «угадать грант» (см. newapiBalance) — только на случай недоступного usage.
+// У OpenMo точная цифра приходит из `GET /v1/usage` ключом (`opmBalance`); ключом же
+// видно, что триал $2 уже начислен при регистрации (`trial_credit_signup_amount:2`).
+// Резерв округляет расход вверх до $5 и честно светится бейджем `~` — врать про $70,
+// как это делают шлюзы с грантом, здесь нельзя: авторотация предпочла бы такой
+// аккаунт живому.
+const OPM_GRANT_STEP = 5;
+const OPM_DEFAULT_GRANT = 5;
+const OPM_MODELS_CACHE = { data: null, ts: 0, TTL: 300_000 };
+
 const NS_SESSIONS_FILE = path.join(__dirname, 'nous-sessions.json');
 const NS_ACTIVE_KEY_FILE = path.join(os.homedir(), '.claude', 'nous-active-key.txt');
 const NS_ACTIVE_MODEL_FILE = path.join(os.homedir(), '.claude', 'nous-active-model.txt');
@@ -17756,6 +17806,13 @@ const KK_CC_HEADERS = {
     'anthropic-dangerous-direct-browser-access': 'true',
     'x-app': 'cli',
 };
+const OPM_CC_HEADERS = {
+    'user-agent': 'claude-cli/2.1.158 (external, sdk-cli)',
+    'anthropic-version': '2023-06-01',
+    'anthropic-beta': 'claude-code-20250219,interleaved-thinking-2025-05-14,effort-2025-11-24,redact-thinking-2026-02-12',
+    'anthropic-dangerous-direct-browser-access': 'true',
+    'x-app': 'cli',
+};
 const NS_CC_HEADERS = {
     'user-agent': 'claude-cli/2.1.158 (external, sdk-cli)',
     'anthropic-version': '2023-06-01',
@@ -18001,6 +18058,32 @@ function kkLoad() {
         if (newapiMigrateAnchors(arr)) changed = true;
         if (changed) {
             try { kkSave(arr); } catch {}
+        }
+        return arr;
+    } catch { return []; }
+}
+function opmLoad() {
+    try {
+        const raw = fs.readFileSync(OPM_SESSIONS_FILE, 'utf8');
+        assertNotZeroed(raw, 'OpenMo');
+        const arr = JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+        if (!Array.isArray(arr)) return [];
+        // id-миграция: старые аккаунты жили только по api_key. Присваиваем стабильный id
+        // (email может повторяться, ключ может меняться). Дублируем id — не трогаем, первый побеждает.
+        let changed = false;
+        const seen = new Set();
+        arr.forEach((s, i) => {
+            if (!s.id || seen.has(s.id)) {
+                const base = 'opm_' + Date.now() + '_' + i;
+                s.id = base + '_' + Math.random().toString(36).slice(2, 6);
+                changed = true;
+            }
+            seen.add(s.id);
+        });
+        // Разовый перенос ручных grantManual/bonus/referral в анкер (см. newapiMigrateAnchors).
+        if (newapiMigrateAnchors(arr)) changed = true;
+        if (changed) {
+            try { opmSave(arr); } catch {}
         }
         return arr;
     } catch { return []; }
@@ -18541,6 +18624,9 @@ function baiLoad() {
 function kkSave(arr) {
     durableWriteJson(KK_SESSIONS_FILE, arr);
 }
+function opmSave(arr) {
+    durableWriteJson(OPM_SESSIONS_FILE, arr);
+}
 function nsSave(arr) {
     durableWriteJson(NS_SESSIONS_FILE, arr);
 }
@@ -18651,6 +18737,10 @@ function kkReadActiveModel() {
     try { return fs.readFileSync(KK_ACTIVE_MODEL_FILE, 'utf8').trim() || null; }
     catch { return null; }
 }
+function opmReadActiveModel() {
+    try { return fs.readFileSync(OPM_ACTIVE_MODEL_FILE, 'utf8').trim() || null; }
+    catch { return null; }
+}
 function nsReadActiveModel() {
     try { return fs.readFileSync(NS_ACTIVE_MODEL_FILE, 'utf8').trim() || null; }
     catch { return null; }
@@ -18737,6 +18827,10 @@ function baiReadActiveModel() {
 }
 function kkReadActiveKey() {
     try { return fs.readFileSync(KK_ACTIVE_KEY_FILE, 'utf8').trim() || null; }
+    catch { return null; }
+}
+function opmReadActiveKey() {
+    try { return fs.readFileSync(OPM_ACTIVE_KEY_FILE, 'utf8').trim() || null; }
     catch { return null; }
 }
 function nsReadActiveKey() {
@@ -18854,6 +18948,36 @@ async function kkKeepaliveSpawn() {
         return { ok: true, pid: child.pid };
     } catch (e) {
         logLine(`kktoken keepalive proxy spawn FAILED: ${e.message}`);
+        return { ok: false, error: e.message };
+    }
+}
+async function opmKeepaliveSpawn() {
+    try {
+        const net = require('net');
+        const free = await new Promise(resolve => {
+            const sock = net.createServer();
+            sock.once('error', () => resolve(false));
+            sock.listen(OPM_KEEPALIVE_PORT, '127.0.0.1', () => { sock.close(); resolve(true); });
+        });
+        if (!free) return { ok: true, already: true };
+        const { spawn } = require('child_process');
+        const child = spawn(process.execPath, [path.join(__dirname, KEEPALIVE_PROXY_FILE)], {
+            detached: true, stdio: 'ignore', env: {
+                ...process.env,
+                PORT: String(OPM_KEEPALIVE_PORT),
+                UPSTREAM: OPM_UPSTREAM,
+                KEY_FILE: OPM_ACTIVE_KEY_FILE,
+                SESSIONS_FILE: OPM_SESSIONS_FILE,
+                MODELMAP_FILE: OPM_MODELMAP_FILE,
+                ...(process.env.OPM_PRE_COMMIT_MS ? { PRE_COMMIT_MS: process.env.OPM_PRE_COMMIT_MS } : {}),
+            },
+        });
+        watchChildExit(child, 'keepalive OpenMo', OPM_KEEPALIVE_PORT);
+        child.unref();
+        logLine(`openmo keepalive proxy spawn: :${OPM_KEEPALIVE_PORT} (pid ${child.pid})`);
+        return { ok: true, pid: child.pid };
+    } catch (e) {
+        logLine(`openmo keepalive proxy spawn FAILED: ${e.message}`);
         return { ok: false, error: e.message };
     }
 }
@@ -19776,6 +19900,19 @@ async function kkProbe(apiKey) {
         return 'unknown';
     } catch { return 'unknown'; }
 }
+async function opmProbe(apiKey) {
+    if (!isRealKey(apiKey)) return 'no_key';   // заглушка вместо ключа — пинговать нечего
+    try {
+        const r = await fetch(`${OPM_BASE_URL}/models`, {
+            method: 'GET',
+            headers: { ...OPM_CC_HEADERS, 'Authorization': `Bearer ${apiKey}` },
+            signal: AbortSignal.timeout(15000),
+        });
+        if (r.status === 200) return 'live';
+        if (r.status === 401 || r.status === 403) return 'dead';
+        return 'unknown';
+    } catch { return 'unknown'; }
+}
 async function nsProbe(apiKey) {
     if (!isRealKey(apiKey)) return 'no_key';   // заглушка вместо ключа — пинговать нечего
     try {
@@ -20065,6 +20202,47 @@ async function kkBalance(target, opts = {}) {
         guessGrant: spent => Math.max(KK_DEFAULT_GRANT, Math.ceil(spent / KK_GRANT_STEP) * KK_GRANT_STEP),
         force: !!opts.force,
     });
+}
+async function opmBalance(target, opts = {}) {
+    // 🔴 OpenMo — движок sub2api, а не New API. Ручек `/v1/dashboard/billing/usage` и
+    // `/api/user/self` у площадки нет вовсе (замер 14.12.2026: 404 на обоих), поэтому
+    // клон `newapiBalance` читал бы мёртвый адрес и клал «нет цифры» на живой ключ —
+    // ровно класс artbloom 28.09 / talos 03.12. Рабочий источник — `GET /v1/usage`
+    // (та же ручка, что у Talos/threerouter):
+    //   { balance, remaining, isValid, unit:"USD", planName:"钱包余额",
+    //     usage:{ today:{actual_cost,...} }, daily_usage:[...], model_stats:[...] }
+    // `spent` = usage.today.actual_cost — расход ЭТОГО КЛЮЧА за сутки, не аккаунта.
+    void opts;
+    const t = typeof target === 'string' ? { api_key: target } : (target || {});
+    const apiKey = t.api_key;
+    if (!isRealKey(apiKey)) return { status: 'no_key', error: 'ключа ещё нет' };
+    const lib = newapiLib();
+    const gated = fn => (lib && lib.hostGate) ? lib.hostGate('openmo.dev', fn) : fn();
+    let res;
+    try {
+        res = await gated(() => fetch('https://openmo.dev/v1/usage', {
+            headers: { ...OPM_CC_HEADERS, 'Authorization': `Bearer ${apiKey}`, 'Accept': 'application/json' },
+            signal: AbortSignal.timeout(15000),
+        }));
+    } catch (e) { return { status: 'unknown', error: e.message }; }
+    if (res.status === 401 || res.status === 403) return { status: 'dead', error: `HTTP ${res.status}` };
+    if (res.status !== 200) return { status: 'unknown', error: `HTTP ${res.status}` };
+    let d = {};
+    try { d = await res.json(); } catch (e) { return { status: 'unknown', error: 'ответ не JSON' }; }
+    if (d.isValid === false) return { status: 'dead', error: 'ключ невалиден (isValid=false)' };
+    const num = v => (typeof v === 'number' && Number.isFinite(v)) ? v : null;
+    const bal = num(d.remaining) ?? num(d.balance);
+    if (bal == null) return { status: 'unknown', error: 'в ответе нет remaining/balance' };
+    const today = (d.usage && d.usage.today) || {};
+    const spent = num(today.actual_cost) ?? num(today.cost) ?? 0;
+    return {
+        status: 'live',
+        balanceSource: 'key',
+        balance: bal,
+        spent,
+        planName: d.planName || null,
+        ...(/^usd$/i.test(String(d.unit || '')) ? { currency: 'USD', currencySymbol: '$' } : {}),
+    };
 }
 async function nsBalance(target, opts = {}) {
     const t = typeof target === 'string' ? { api_key: target } : (target || {});
@@ -21235,6 +21413,7 @@ async function baiBalance(target, opts = {}) {
 }
 
 function kkApplyBalance(target, bal) { return newapiApplyBalance(target, bal, { provider: 'kktoken' }); }
+function opmApplyBalance(target, bal) { return newapiApplyBalance(target, bal, { provider: 'openmo' }); }
 function nsApplyBalance(target, bal) {
     // Ряд недельного остатка для часового окна: одна точка на каждый чек, не больше
     // 130 (час при чеке раз в 30 с) — иначе запись пула растёт без предела.
@@ -21624,6 +21803,29 @@ async function handleKkSessions(req, res) {
             kkSave(sessions);
         }
         jsonRes(res, 200, { sessions, activeModel: kkReadActiveModel() });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+    finally { stopKeepalive(); }
+}
+async function handleOpmSessions(req, res) {
+    const stopKeepalive = jsonKeepalive(res);
+    try {
+        const params = new URL(req.url, `http://localhost:${LISTEN_PORT}`).searchParams;
+        const probe = params.get('probe') === '1';
+        const balance = params.get('balance') === '1';
+        const sessions = opmLoad();
+        if (probe) {
+            for (let i = 0; i < sessions.length; i += 3) {
+                await Promise.all(sessions.slice(i, i + 3).map(async s => { s.status = await opmProbe(s.api_key); }));
+            }
+            opmSave(sessions);
+        }
+        if (balance) {
+            for (let i = 0; i < sessions.length; i += 3) {
+                await Promise.all(sessions.slice(i, i + 3).map(async s => opmApplyBalance(s, await opmBalance(s))));
+            }
+            opmSave(sessions);
+        }
+        jsonRes(res, 200, { sessions, activeModel: opmReadActiveModel() });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
     finally { stopKeepalive(); }
 }
@@ -22303,6 +22505,18 @@ async function handleKkPing(req, res) {
         jsonRes(res, 200, { status });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleOpmPing(req, res) {
+    try {
+        const q = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
+        const api_key = q.searchParams.get('api_key');
+        if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
+        const status = await opmProbe(api_key);
+        const sessions = opmLoad();
+        const target = sessions.find(s => s.api_key === api_key);
+        if (target) { target.status = status; opmSave(sessions); }
+        jsonRes(res, 200, { status });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleNsPing(req, res) {
     try {
         const q = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
@@ -22572,6 +22786,28 @@ async function handleKkBalance(req, res) {
         // его фоновый curl не доживает до ответа медленного billing-эндпоинта.
         if (q.searchParams.get('nudge') === '1') {
             const queued = nudgeBalanceOnce('kk:' + api_key, recalc);
+            return jsonRes(res, 200, { ok: true, queued });
+        }
+        // Клик по цифре — force: кеш мог быть снят до чек-ина на сайте.
+        jsonRes(res, 200, await recalc(true));
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleOpmBalance(req, res) {
+    try {
+        const q = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
+        const api_key = q.searchParams.get('api_key');
+        if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
+        const recalc = async (force = false) => {
+            const sessions = opmLoad();
+            const target = sessions.find(s => s.api_key === api_key);
+            const bal = await opmBalance(target || { api_key }, { force });
+            if (target) { opmApplyBalance(target, bal); opmSave(sessions); }
+            return bal;
+        };
+        // nudge=1: отвечаем мгновенно, считаем в своём процессе. Статусбар живёт ~50мс,
+        // его фоновый curl не доживает до ответа медленного billing-эндпоинта.
+        if (q.searchParams.get('nudge') === '1') {
+            const queued = nudgeBalanceOnce('opm:' + api_key, recalc);
             return jsonRes(res, 200, { ok: true, queued });
         }
         // Клик по цифре — force: кеш мог быть снят до чек-ина на сайте.
@@ -23130,6 +23366,9 @@ async function handleBaiBalance(req, res) {
 function handleKkSetBalance(req, res) {
     return newapiSetBalance(req, res, { tag: 'kktoken', load: kkLoad, save: kkSave, balanceFn: kkBalance, applyFn: kkApplyBalance });
 }
+function handleOpmSetBalance(req, res) {
+    return newapiSetBalance(req, res, { tag: 'openmo', load: opmLoad, save: opmSave, balanceFn: opmBalance, applyFn: opmApplyBalance });
+}
 function handleNsSetBalance(req, res) {
     return newapiSetBalance(req, res, { tag: 'nous', load: nsLoad, save: nsSave, balanceFn: nsBalance, applyFn: nsApplyBalance });
 }
@@ -23195,6 +23434,7 @@ function handleBaiSetBalance(req, res) {
 }
 
 const kkLkPids = new Map();
+const opmLkPids = new Map();
 const nsLkPids = new Map();
 const iwLkPids = new Map();
 const mbLkPids = new Map();
@@ -23217,6 +23457,10 @@ const nvLkPids = new Map();
 const odLkPids = new Map();
 const baiLkPids = new Map();
 function kkPidAlive(pid) {
+    if (!pid) return false;
+    try { process.kill(pid, 0); return true; } catch { return false; }
+}
+function opmPidAlive(pid) {
     if (!pid) return false;
     try { process.kill(pid, 0); return true; } catch { return false; }
 }
@@ -23355,6 +23599,63 @@ async function handleKkSessionOpen(req, res) {
         }
         newapiLkVisited(label);   // в ЛК могли пополнить/чекнуться — кеш точной цифры снят
         logLine(`kktoken session/open: ${label} mode=${mode} (pid ${proc.pid})`);
+        jsonRes(res, 200, { ok: true, label, pid: proc.pid, mode });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleOpmSessionOpen(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = opmLoad();
+        const idx = sessions.findIndex(s => s.id === id);
+        if (idx < 0) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        const target = sessions[idx];
+        // Профиль браузера привязываем к СТАБИЛЬНОМУ id аккаунта, а не к name/email:
+        // переименование аккаунта не должно рвать привязку к сохранённому профилю.
+        const label = 'acct_' + id;
+
+        const prevPid = opmLkPids.get(label);
+        if (opmPidAlive(prevPid)) {
+            logLine(`openmo session/open: ${label} — уже открыт (pid ${prevPid})`);
+            return jsonRes(res, 200, { ok: true, label, already: true, pid: prevPid });
+        }
+
+        const script = path.join(__dirname, '..', 'openmo', 'open-session.js');
+        // Ротированные куки — в профиль, иначе браузер стартует с погашенной сессией.
+        newapiSyncProfile('openmo.dev', label, 'перед ЛК');
+        // Ключа ещё нет → гоним на регистрацию по рефке; есть — сразу на баланс.
+        // `mode` из тела перебивает это правило: у безключевой записи, заселённой поверх
+        // предупреждения о засвете, аккаунт у провайдера скорее всего УЖЕ есть, и рефка
+        // ему не нужна — нужен вход. Регистрация вместо входа там отвечает «аккаунт уже
+        // создан», и выглядит это как поломка дашборда (разбор 2026-08-21).
+        const wantMode = String(body.mode || '').trim();
+        // provision — авторег с получением ключа (см. openmo/open-session.js): вход по
+        // GitHub и создание ключа через панель sub2api (`POST /api/v1/keys`). Общий
+        // newapi-onboarding сюда не годится: у OpenMo нет `/api/token/` и `sk-`-ключей
+        // панели New API, движок другой.
+        const mode = (wantMode === 'console' || wantMode === 'register' || wantMode === 'provision') ? wantMode
+            : isRealKey(target.api_key) ? 'console' : 'register';
+        const proc = spawn(process.execPath, [script, label, mode], { detached: true, stdio: 'pipe' });
+        proc.stdout.on('data', d => logLine(`openmo session/open [${label}]: ${String(d).trim()}`));
+        proc.stderr.on('data', d => logLine(`openmo session/open ERR [${label}]: ${String(d).trim()}`));
+        proc.on('error', e => logLine(`openmo session/open spawn error: ${e.message}`));
+        proc.on('exit', (code, sig) => {
+            opmLkPids.delete(label);
+            logLine(`openmo session/open: ${label} — exited (code ${code}, sig ${sig})`);
+            // Замок с куки снят — точный баланс стал читаемым (см. newapiRecheckAfterLk).
+            newapiRecheckAfterLk('opm', id);
+        });
+        proc.unref();
+        opmLkPids.set(label, proc.pid);
+        const failed = await sessionOpenEarlyFailure(proc);
+        if (failed) {
+            opmLkPids.delete(label);
+            logLine(`openmo session/open FAIL [${label}]: ${failed}`);
+            return jsonRes(res, 502, { error: failed });
+        }
+        newapiLkVisited(label);   // в ЛК могли пополнить/чекнуться — кеш точной цифры снят
+        logLine(`openmo session/open: ${label} mode=${mode} (pid ${proc.pid})`);
         jsonRes(res, 200, { ok: true, label, pid: proc.pid, mode });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
@@ -24494,6 +24795,7 @@ const DC_SHARE_SCRIPT = path.join(__dirname, '..', 'dacall', 'share-session.js')
 const FX_SHARE_SCRIPT = path.join(__dirname, '..', 'fxqidian', 'share-session.js');
 const BAI_SHARE_SCRIPT = path.join(__dirname, '..', 'bai', 'share-session.js');
 const KK_SESSIONS_DIR = path.join(__dirname, '..', 'kktoken', 'sessions');
+const OPM_SESSIONS_DIR = path.join(__dirname, '..', 'openmo', 'sessions');
 const NS_SESSIONS_DIR = path.join(__dirname, '..', 'nous', 'sessions');
 const IW_SESSIONS_DIR = path.join(__dirname, '..', 'inferway', 'sessions');
 const MB_SESSIONS_DIR = path.join(__dirname, '..', 'malibu', 'sessions');
@@ -24520,6 +24822,13 @@ function kkB64UrlEncode(str) {
     return Buffer.from(str, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 function kkB64UrlDecode(str) {
+    const pad = str.length % 4 === 0 ? '' : '='.repeat(4 - (str.length % 4));
+    return Buffer.from(str.replace(/-/g, '+').replace(/_/g, '/') + pad, 'base64').toString('utf8');
+}
+function opmB64UrlEncode(str) {
+    return Buffer.from(str, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function opmB64UrlDecode(str) {
     const pad = str.length % 4 === 0 ? '' : '='.repeat(4 - (str.length % 4));
     return Buffer.from(str.replace(/-/g, '+').replace(/_/g, '/') + pad, 'base64').toString('utf8');
 }
@@ -24919,6 +25228,47 @@ async function handleLsShare(req, res) {
         };
         const share = lsB64UrlEncode(JSON.stringify(payload));
         logLine(`lsapi share [${label}]: ${target.email} (cookies ${cookieCount}, origins ${originCount}, len ${share.length})`);
+        jsonRes(res, 200, { ok: true, share, hasSession: cookieCount > 0 || originCount > 0, cookieCount, originCount });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleOpmShare(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = opmLoad();
+        const target = sessions.find(s => s.id === id);
+        if (!target) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        const label = 'acct_' + id;
+
+        const prevPid = opmLkPids.get(label);
+        if (opmPidAlive(prevPid)) {
+            return jsonRes(res, 409, { error: 'Браузер аккаунта открыт. Закрой его (Ctrl+C) и попробуй ещё раз.' });
+        }
+
+        // Снимок читаем С ДИСКА, а не снимаем headless-скриптом (как это делает kktoken
+        // через share-session.js): снимок состояния входа кладёт сам авторег —
+        // `writeProfileSession()` пишет `openmo/sessions/acct_<id>.json` ровно с тем, что
+        // нужно для «открыть ЛК уже залогиненным». Отдельного скрипта у opm нет и не надо.
+        // 🪤 Файла может не быть (аккаунт заведён руками, авторег по нему не бегал) —
+        // тогда отдаём пустой снимок: сам аккаунт передаётся, теряется только вход без
+        // пароля, и это видно по `hasSession` в ответе. Падать тут не за что.
+        let session = { cookies: [], origins: [] };
+        try { session = JSON.parse(fs.readFileSync(path.join(OPM_SESSIONS_DIR, label + '.json'), 'utf8')); } catch {}
+        const cookieCount = (session.cookies || []).length;
+        const originCount = (session.origins || []).length;
+
+        const payload = {
+            v: 1,
+            provider: 'openmo',
+            email: target.email || '',
+            name: target.name || '',
+            api_key: target.api_key || '',
+            meta: sharePickMeta(target),
+            session,
+        };
+        const share = opmB64UrlEncode(JSON.stringify(payload));
+        logLine(`openmo share [${label}]: ${target.email} (cookies ${cookieCount}, origins ${originCount}, len ${share.length})`);
         jsonRes(res, 200, { ok: true, share, hasSession: cookieCount > 0 || originCount > 0, cookieCount, originCount });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
@@ -25704,6 +26054,65 @@ async function handleKkImport(req, res) {
         } catch (e) { logLine(`kktoken import: не смогли сохранить сессию ${label}: ${e.message}`); }
 
         logLine(`kktoken import: ${mail} (***${key.slice(-6)}${session.cookies.length ? ', cookies ' + session.cookies.length : ''}${typeof rec.balance === 'number' ? ', balance $' + rec.balance : ''})`);
+        jsonRes(res, 200, {
+            ok: true,
+            id,
+            email: mail,
+            hasSession: session.cookies.length > 0 || session.origins.length > 0,
+            balance: typeof rec.balance === 'number' ? rec.balance : null,
+            grant: typeof rec.grant === 'number' ? rec.grant : null,
+        });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleOpmImport(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const share = String(body.share || '').trim();
+        if (!share) return jsonRes(res, 400, { error: 'share обязателен' });
+        let payload;
+        try { payload = JSON.parse(opmB64UrlDecode(share)); }
+        catch { return jsonRes(res, 400, { error: 'строка не похожа на share-код (не JSON)' }); }
+        if (payload.provider !== 'openmo' || payload.v !== 1) {
+            return jsonRes(res, 400, { error: `не openmo-аккаунт (provider=${payload.provider}, v=${payload.v})` });
+        }
+        const mail = String(payload.email || '').trim();
+        const key = String(payload.api_key || '').trim();
+        if (!mail || !key) return jsonRes(res, 400, { error: 'в share-коде нет email/api_key' });
+        const session = (payload.session && typeof payload.session === 'object')
+            ? { cookies: payload.session.cookies || [], origins: payload.session.origins || [] }
+            : { cookies: [], origins: [] };
+
+        const sessions = opmLoad();
+        const dupKey = sessions.find(s => s.api_key === key);
+        const dupEmail = sessions.find(s => (s.email || '').toLowerCase() === mail.toLowerCase());
+        if (dupKey) return jsonRes(res, 409, { error: `такой API-ключ уже есть (${dupKey.email || dupKey.name})` });
+        if (dupEmail) return jsonRes(res, 409, { error: `такой email уже есть (${dupEmail.email})` });
+
+        const id = 'opm_' + Date.now() + '_' + sessions.length;
+        const label = 'acct_' + id;
+        // Цифры (выдача/бонус/потрачено/баланс/статус) приезжают в payload.meta —
+        // аккаунт появляется у получателя ровно таким же, как у автора кода.
+        const rec = shareApplyMeta({
+            id,
+            email: mail,
+            name: String(payload.name || '').trim() || mail.split('@')[0],
+            api_key: key,
+            active: false,
+            status: 'unknown',
+            created: new Date().toISOString(),
+            shared: true,
+            importedAt: new Date().toISOString(),
+        }, payload.meta);
+        sessions.push(rec);
+        opmSave(sessions);
+
+        // «Живую» сессию кладём туда, где её подхватит open-session.js при первом открытии.
+        try {
+            fs.mkdirSync(OPM_SESSIONS_DIR, { recursive: true });
+            fs.writeFileSync(path.join(OPM_SESSIONS_DIR, label + '.json'), JSON.stringify(session, null, 2), 'utf8');
+        } catch (e) { logLine(`openmo import: не смогли сохранить сессию ${label}: ${e.message}`); }
+
+        logLine(`openmo import: ${mail} (***${key.slice(-6)}${session.cookies.length ? ', cookies ' + session.cookies.length : ''}${typeof rec.balance === 'number' ? ', balance $' + rec.balance : ''})`);
         jsonRes(res, 200, {
             ok: true,
             id,
@@ -26980,6 +27389,36 @@ async function handleKkAdd(req, res) {
         jsonRes(res, 200, { ok: true, id, noKey, ghId: link.ghId || null });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleOpmAdd(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const { email, api_key, name } = body;
+        const mail = String(email || '').trim();
+        if (!mail) return jsonRes(res, 400, { error: 'email обязателен' });
+        // Ключ можно не давать: свежий аккаунт получит его только после регистрации.
+        const key = String(api_key || '').trim() || makeNoKeyStub();
+        const noKey = !isRealKey(key);
+        const sessions = opmLoad();
+        if (!noKey && sessions.some(s => s.api_key === key)) return jsonRes(res, 400, { error: 'такой ключ уже есть' });
+        const id = 'opm_' + Date.now() + '_' + sessions.length;
+        const nick = String(name || '').trim() || mail.split('@')[0];
+        const link = ghLinkForNew(body, mail, nick);
+        sessions.push({
+            id,
+            email: mail,
+            name: nick,
+            api_key: key,
+            active: false,
+            status: noKey ? 'no_key' : 'unknown',
+            created: new Date().toISOString(),
+            ...(link.ghId ? { ghId: link.ghId } : {}),
+        });
+        opmSave(sessions);
+        logLine(`openmo add: ${mail} (${noKey ? 'без ключа — регистрация по рефке' : '***' + key.slice(-6)})`
+            + (link.how ? ` · ${link.how}` : ''));
+        jsonRes(res, 200, { ok: true, id, noKey, ghId: link.ghId || null });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleNsAdd(req, res) {
     try {
         const body = await readJsonBody(req);
@@ -27750,6 +28189,30 @@ async function handleKkSetKey(req, res) {
         jsonRes(res, 200, { ok: true, email: target.email, wasActive });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleOpmSetKey(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        const newKey = String(body.api_key || '').trim();
+        if (!id || !newKey) return jsonRes(res, 400, { error: 'id и api_key обязательны' });
+        const sessions = opmLoad();
+        const target = sessions.find(s => s.id === id);
+        if (!target) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        if (sessions.some(s => s.api_key === newKey && s.id !== id)) {
+            return jsonRes(res, 400, { error: 'такой ключ уже занят другим аккаунтом' });
+        }
+        const wasActive = !!target.active;
+        target.api_key = newKey;
+        // Был аккаунт-заглушка, вписали настоящий ключ → снимаем 'no_key'.
+        if (target.status === 'no_key' && isRealKey(newKey)) target.status = 'unknown';
+        if (wasActive) {
+            fs.writeFileSync(OPM_ACTIVE_KEY_FILE, newKey, { encoding: 'utf-8', flag: 'w' });
+        }
+        opmSave(sessions);
+        logLine(`openmo set-key: ${target.email} → ***${newKey.slice(-6)}${wasActive ? ' (был активен, обновили активный ключ)' : ''}`);
+        jsonRes(res, 200, { ok: true, email: target.email, wasActive });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleNsSetKey(req, res) {
     try {
         const body = await readJsonBody(req);
@@ -28286,6 +28749,29 @@ async function handleKkRename(req, res) {
         jsonRes(res, 200, { ok: true, email: target.email, name: target.name });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleOpmRename(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = opmLoad();
+        const target = sessions.find(s => s.id === id);
+        if (!target) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        if (body.name !== undefined && body.name !== null) {
+            const n = String(body.name).trim();
+            if (!n) return jsonRes(res, 400, { error: 'name не может быть пустым' });
+            target.name = n;
+        }
+        if (body.email !== undefined && body.email !== null) {
+            const e = String(body.email).trim();
+            if (!e) return jsonRes(res, 400, { error: 'email не может быть пустым' });
+            target.email = e;
+        }
+        opmSave(sessions);
+        logLine(`openmo rename: ${target.email} (${target.name})`);
+        jsonRes(res, 200, { ok: true, email: target.email, name: target.name });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleNsRename(req, res) {
     try {
         const body = await readJsonBody(req);
@@ -28793,6 +29279,22 @@ async function handleKkDelete(req, res) {
         jsonRes(res, 200, { ok: true });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleOpmDelete(req, res) {
+    try {
+        const { id } = await readJsonBody(req);
+        const idKey = String(id || '').trim();
+        if (!idKey) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = opmLoad();
+        const target = sessions.find(s => s.id === idKey);
+        opmSave(sessions.filter(s => s.id !== idKey));
+        if (target && target.api_key === opmReadActiveKey()) {
+            try { fs.rmSync(OPM_ACTIVE_KEY_FILE, { force: true }); } catch {}
+            try { fs.rmSync(OPM_ACTIVE_MODEL_FILE, { force: true }); } catch {}
+        }
+        logLine(`openmo delete: ${target ? target.email : '?'}`);
+        jsonRes(res, 200, { ok: true });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleNsDelete(req, res) {
     try {
         const { id } = await readJsonBody(req);
@@ -29183,6 +29685,59 @@ async function handleKkActivate(req, res) {
         jsonRes(res, 200, {
             ok: true, email: target.email, mask: '***' + key.slice(-6), settingsUpdated: settingsOk, viaProxy: true,
             keepalive: { up: kkKa.ok, port: KK_KEEPALIVE_PORT, error: kkKa.ok ? null : (kkKa.error || null) },
+        });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleOpmActivate(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const key = String(body.api_key || '').trim();
+        if (!key) return jsonRes(res, 400, { error: 'api_key обязателен' });
+        // Заглушка вместо ключа: активировать нечего (иначе уедет в openmo-active-key.txt).
+        if (!isRealKey(key)) return jsonRes(res, 400, { error: 'у аккаунта ещё нет ключа — зарегистрируйся (🌐) и вставь ключ кнопкой 🔑' });
+        const sessions = opmLoad();
+        const target = sessions.find(s => s.api_key === key);
+        if (!target) return jsonRes(res, 404, { error: 'ключ не найден' });
+
+        fs.writeFileSync(OPM_ACTIVE_KEY_FILE, key, { encoding: 'utf-8', flag: 'w' });
+        sessions.forEach(s => { s.active = s.api_key === key; });
+        opmSave(sessions);
+
+        let settingsOk = false;
+        try {
+            const raw = fs.readFileSync(SETTINGS_FILE, 'utf-8');
+            const settings = JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+            makeSettingsBackup('settings-opm');
+            settings.env = settings.env || {};
+            settings.env.ANTHROPIC_BASE_URL = OPM_KEEPALIVE_URL;   // keepalive :20199 → openmo.dev напрямую
+            delete settings.apiKeyHelper;
+            // Модель НЕ удаляем, если есть выбранная: delete = дефолт Claude Code, а он
+            // без [1m] → окно 200k. Источник правды — openmo-active-model.txt (образец —
+            // handleArActivate). Суффикс дотянет writeSettings(). Если модель не выбрана,
+            // пинить claude-opus-5 нельзя: в каталоге шлюза её может не быть.
+            const opmCurModel = opmReadActiveModel() || '';
+            if (opmCurModel) settings.model = opmCurModel;
+            else { delete settings.model; logLine('openmo activate: активной модели нет → settings.model снят, Claude Code поедет на 200k'); }
+            delete settings.env.CLAUDE_CODE_API_KEY_HELPER_TTL_MS;
+            delete settings.env.ANTHROPIC_API_KEY;
+            clearOtEnv(settings);
+            settings.env.ANTHROPIC_AUTH_TOKEN = 'dummy';   // реальный ключ берёт keepalive из openmo-active-key.txt
+            writeSettings(settings);
+            settingsOk = true;
+        } catch (e) {
+            logLine(`openmo activate: settings.json FAILED: ${e.message}`);
+        }
+        // Ждём, что keepalive РЕАЛЬНО ответил. Раньше здесь был голый спавн: он
+        // возвращал ok сразу и считал занятый зомби-порт живым прокси, поэтому
+        // активация «успешно» завершалась на мёртвом :20199, а Claude Code получал 502
+        // на каждый запрос, пока человек не нажмёт «перезапустить» в Health.
+        const opmKa = await keepaliveBring(OPM_KEEPALIVE_PORT, { waitMs: 8000 });
+        if (!opmKa.ok) logLine(`openmo activate: keepalive :${OPM_KEEPALIVE_PORT} НЕ поднялся — ${opmKa.error || '?'}`);
+        if (target.ghId) ghReviveIfNeeded(target.ghId);
+        logLine(`openmo activate: ${target.email} → ***${key.slice(-6)} (token dummy, base ${OPM_KEEPALIVE_URL})`);
+        jsonRes(res, 200, {
+            ok: true, email: target.email, mask: '***' + key.slice(-6), settingsUpdated: settingsOk, viaProxy: true,
+            keepalive: { up: opmKa.ok, port: OPM_KEEPALIVE_PORT, error: opmKa.ok ? null : (opmKa.error || null) },
         });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
@@ -30821,6 +31376,41 @@ async function handleKkModels(req, res) {
         else jsonRes(res, 200, { ok: true, models: [], note: e.message });
     }
 }
+async function handleOpmModels(req, res) {
+    try {
+        const url = new URL(req.url, `http://${req.headers.host}`);
+        const api_key = url.searchParams.get('api_key');
+        const force = url.searchParams.get('force') === '1';
+        if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
+
+        if (OPM_MODELS_CACHE.data && Date.now() - OPM_MODELS_CACHE.ts < OPM_MODELS_CACHE.TTL && !force) {
+            return jsonRes(res, 200, { ok: true, models: OPM_MODELS_CACHE.data, cached: true });
+        }
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 10000);
+        const resp = await fetch(`${OPM_BASE_URL}/models`, {
+            signal: controller.signal,
+            headers: { ...OPM_CC_HEADERS, 'Authorization': `Bearer ${api_key}` },
+        });
+        clearTimeout(timeout);
+        if (!resp.ok) {
+            return jsonRes(res, 200, { ok: true, models: [], note: `HTTP ${resp.status}` });
+        }
+        const data = await resp.json();
+        const models = (data.data || []).map(m => ({
+            id: m.id,
+            owned_by: m.owned_by,
+            supported_endpoint_types: m.supported_endpoint_types || [],
+        }));
+        OPM_MODELS_CACHE.data = models;
+        OPM_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'openmo', data);
+        jsonRes(res, 200, { ok: true, models, cached: false });
+    } catch (e) {
+        if (OPM_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: OPM_MODELS_CACHE.data, cached: true, note: e.message });
+        else jsonRes(res, 200, { ok: true, models: [], note: e.message });
+    }
+}
 async function handleNsModels(req, res) {
     try {
         const url = new URL(req.url, `http://${req.headers.host}`);
@@ -31620,6 +32210,38 @@ async function handleKkSetModel(req, res) {
         jsonRes(res, 200, { ok: true, model: m, settingsModel, settingsUpdated: settingsOk, modelFile: KK_ACTIVE_MODEL_FILE, base: KK_KEEPALIVE_URL, needRestart: true, keepalive: { up: kkKaM.ok, port: KK_KEEPALIVE_PORT, error: kkKaM.ok ? null : (kkKaM.error || null) } });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleOpmSetModel(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const m = String(body.model || '').trim();
+        if (!m) return jsonRes(res, 400, { error: 'model обязателен' });
+        const settingsModel = /^claude-(opus|sonnet)-/.test(m) && !m.includes('[') ? `${m}[1m]` : m;
+        fs.writeFileSync(OPM_ACTIVE_MODEL_FILE, m + '\n', { encoding: 'utf-8', flag: 'w' });
+        let settingsOk = false;
+        try {
+            const raw = fs.readFileSync(SETTINGS_FILE, 'utf-8');
+            const settings = JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+            makeSettingsBackup('settings-opm-model');
+            const mm = (body.modelMap || {});
+            settings.model = mm[m] || settingsModel;
+            settings.env = settings.env || {};
+            settings.env.ANTHROPIC_BASE_URL = OPM_KEEPALIVE_URL;
+            delete settings.apiKeyHelper;
+            delete settings.env.CLAUDE_CODE_API_KEY_HELPER_TTL_MS;
+            delete settings.env.ANTHROPIC_API_KEY;
+            clearOtEnv(settings);
+            settings.env.ANTHROPIC_AUTH_TOKEN = 'dummy';
+            writeSettings(settings);
+            settingsOk = true;
+        } catch (e) {
+            logLine(`openmo set-model: settings.json FAILED: ${e.message}`);
+        }
+        const opmKaM = await keepaliveBring(OPM_KEEPALIVE_PORT, { waitMs: 8000 });
+        if (!opmKaM.ok) logLine(`openmo set-model: keepalive :${OPM_KEEPALIVE_PORT} НЕ поднялся — ${opmKaM.error || '?'}`);
+        logLine(`openmo set-model: ${m} (base ${OPM_KEEPALIVE_URL})`);
+        jsonRes(res, 200, { ok: true, model: m, settingsModel, settingsUpdated: settingsOk, modelFile: OPM_ACTIVE_MODEL_FILE, base: OPM_KEEPALIVE_URL, needRestart: true, keepalive: { up: opmKaM.ok, port: OPM_KEEPALIVE_PORT, error: opmKaM.ok ? null : (opmKaM.error || null) } });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleNsSetModel(req, res) {
     try {
         const body = await readJsonBody(req);
@@ -32324,6 +32946,18 @@ async function handleKkModelMap(req, res) {
         jsonRes(res, 200, { ok: true, modelMap: mm });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleOpmModelMap(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        // 🪤 Слияние, а не перезапись: ручка управляет тремя тирами, а в файле
+        // может лежать `gpt` из вкладки «Маршруты» — полная перезапись стирала его молча.
+        const mm = writeTierMap(OPM_MODELMAP_FILE, {
+            opus: body.opus, sonnet: body.sonnet, haiku: body.haiku,
+        }, null);
+        logLine(`openmo modelmap: opus→${mm.opus || '-'} sonnet→${mm.sonnet || '-'} haiku→${mm.haiku || '-'}${mm.gpt ? ` gpt→${mm.gpt} (сохранён)` : ''}`);
+        jsonRes(res, 200, { ok: true, modelMap: mm });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleNsModelMap(req, res) {
     try {
         const body = await readJsonBody(req);
@@ -32580,6 +33214,12 @@ async function handleBaiModelMap(req, res) {
 function kkReadModelMap() {
     try {
         const raw = fs.readFileSync(KK_MODELMAP_FILE, 'utf8');
+        return JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+    } catch { return {}; }
+}
+function opmReadModelMap() {
+    try {
+        const raw = fs.readFileSync(OPM_MODELMAP_FILE, 'utf8');
         return JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
     } catch { return {}; }
 }
@@ -40665,6 +41305,7 @@ function keepaliveInstances() {
         [SK_KEEPALIVE_PORT]: { name: 'SeekAi', spawn: skKeepaliveSpawn },
         [TS_KEEPALIVE_PORT]: { name: 'TrueSOTA', spawn: tsKeepaliveSpawn },
         [KK_KEEPALIVE_PORT]: { name: 'KKtoken', spawn: kkKeepaliveSpawn },
+        [OPM_KEEPALIVE_PORT]: { name: 'OpenMo', spawn: opmKeepaliveSpawn },
         [NS_KEEPALIVE_PORT]: { name: 'Nous', spawn: nsKeepaliveSpawn },
         [IW_KEEPALIVE_PORT]: { name: 'Inferway', spawn: iwKeepaliveSpawn },
         [MB_KEEPALIVE_PORT]: { name: 'Malibu', spawn: mbKeepaliveSpawn },
@@ -42136,6 +42777,7 @@ const MONEY_GW = {
     // 🪤 У kktoken host — сам домен: панель и API на одном `kktoken.cc`. Эту же строку
     // keepalive-proxy ищет в GW_BY_HOST по Host апстрима, поэтому байт в байт.
     kk: { tag: 'kktoken',     label: 'KKtoken',     host: 'kktoken.cc',     keyFile: KK_ACTIVE_KEY_FILE, load: kkLoad, save: kkSave, balanceFn: kkBalance, applyFn: kkApplyBalance },
+    opm: { tag: 'openmo',     label: 'OpenMo',     host: 'openmo.dev',     keyFile: OPM_ACTIVE_KEY_FILE, load: opmLoad, save: opmSave, balanceFn: opmBalance, applyFn: opmApplyBalance },
     // 🪤 Nous: лимит Free — $2 в НЕДЕЛЮ, и общая планка MONEY_MIN_BAL = $2.0 объявила
     // бы живой аккаунт непригодным (pool-dry при $1.99 остатка) — ровно класс UC 24.11.
     // Планку здесь задаёт сам отказ шлюза (429), а кеш-пол символический.
@@ -42192,6 +42834,9 @@ const MONEY_GW = {
     // как у остальных» тут не сработает. host — ХОСТ ПАНЕЛИ целиком, и той же строкой
     // keepalive-proxy ищет префикс в GW_BY_HOST по Host апстрима: байт в байт.
     rm: { tag: 'rumeng',      label: 'rumeng',      host: 'api.rumeng-ai.com', keyFile: RM_ACTIVE_KEY_FILE, load: rmLoad, save: rmSave, balanceFn: rmBalance, applyFn: rmApplyBalance },
+    // OpenMo — третий НЕ New-API в реестре (sub2api, как rumeng/talos): баланс читает
+    // opmBalance из `GET /v1/usage` ключом, `spent` — расход ключа за сутки.
+    opm: { tag: 'openmo',      label: 'OpenMo',      host: 'openmo.dev', keyFile: OPM_ACTIVE_KEY_FILE, load: opmLoad, save: opmSave, balanceFn: opmBalance, applyFn: opmApplyBalance },
 };
 
 const MONEY_AUTO_FILE = path.join(__dirname, '..', 'logs', '.money_autorotate.json');
@@ -44037,6 +44682,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/ar/set-github') return handleArSetGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/go/set-github') return handleGoSetGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/set-github') return handleKkSetGithub(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/opm/set-github') return handleOpmSetGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ns/set-github') return handleNsSetGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/iw/set-github') return handleIwSetGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/mb/set-github') return handleMbSetGithub(req, res);
@@ -44115,6 +44761,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url === '/__switch/api/go/keepalive/state')  return keepaliveGo.state(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/go/keepalive/config') return keepaliveGo.config(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/kk/keepalive/state')  return keepaliveKk.state(req, res);
+    if (req.method === 'GET'  && req.url === '/__switch/api/opm/keepalive/state')  return keepaliveOpm.state(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/ns/keepalive/state')  return keepaliveNs.state(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/iw/keepalive/state')  return keepaliveIw.state(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/mb/keepalive/state')  return keepaliveMb.state(req, res);
@@ -44139,6 +44786,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url === '/__switch/api/uk/keepalive/state')  return keepaliveUk.state(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/ap/keepalive/state')  return keepaliveAp.state(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/keepalive/config') return keepaliveKk.config(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/opm/keepalive/config') return keepaliveOpm.config(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ns/keepalive/config') return keepaliveNs.config(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/iw/keepalive/config') return keepaliveIw.config(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/mb/keepalive/config') return keepaliveMb.config(req, res);
@@ -44181,6 +44829,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/tb/keepalive/latency')) return keepaliveTb.latency(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/go/keepalive/latency')) return keepaliveGo.latency(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/keepalive/latency')) return keepaliveKk.latency(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/opm/keepalive/latency')) return keepaliveOpm.latency(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/ns/keepalive/latency')) return keepaliveNs.latency(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/iw/keepalive/latency')) return keepaliveIw.latency(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/mb/keepalive/latency')) return keepaliveMb.latency(req, res);
@@ -44249,6 +44898,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/go/import')   return handleGoImport(req, res);
     // ── KKtoken (восьмая вкладка) — те же 22 роута, что у go ───────────────
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/sessions')) return handleKkSessions(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/opm/sessions')) return handleOpmSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/ns/sessions')) return handleNsSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/iw/sessions')) return handleIwSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/mb/sessions')) return handleMbSessions(req, res);
@@ -44272,6 +44922,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/bai/sessions')) return handleBaiSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uk/sessions')) return handleUkSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/ping'))     return handleKkPing(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/opm/ping'))     return handleOpmPing(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/ns/ping'))     return handleNsPing(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/iw/ping'))     return handleIwPing(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/mb/ping'))     return handleMbPing(req, res);
@@ -44295,6 +44946,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/bai/ping'))     return handleBaiPing(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uk/ping'))     return handleUkPing(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/balance'))  return handleKkBalance(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/opm/balance'))  return handleOpmBalance(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/ns/balance'))  return handleNsBalance(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/iw/balance'))  return handleIwBalance(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/mb/balance'))  return handleMbBalance(req, res);
@@ -44318,6 +44970,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/bai/balance'))  return handleBaiBalance(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uk/balance'))  return handleUkBalance(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/models'))   return handleKkModels(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/opm/models'))   return handleOpmModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/ns/models'))   return handleNsModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/iw/models'))   return handleIwModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/mb/models'))   return handleMbModels(req, res);
@@ -44343,6 +44996,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/bai/models'))   return handleBaiModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uk/models'))   return handleUkModels(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/kk/active-model') return jsonRes(res, 200, { model: kkReadActiveModel() || null });
+    if (req.method === 'GET'  && req.url === '/__switch/api/opm/active-model') return jsonRes(res, 200, { model: opmReadActiveModel() || null });
     if (req.method === 'GET'  && req.url === '/__switch/api/ns/active-model') return jsonRes(res, 200, { model: nsReadActiveModel() || null });
     if (req.method === 'GET'  && req.url === '/__switch/api/iw/active-model') return jsonRes(res, 200, { model: iwReadActiveModel() || null });
     if (req.method === 'GET'  && req.url === '/__switch/api/mb/active-model') return jsonRes(res, 200, { model: mbReadActiveModel() || null });
@@ -44366,6 +45020,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url === '/__switch/api/bai/active-model') return jsonRes(res, 200, { model: baiReadActiveModel() || null });
     if (req.method === 'GET'  && req.url === '/__switch/api/uk/active-model') return jsonRes(res, 200, { model: ukReadActiveModel() || null });
     if (req.method === 'GET'  && req.url === '/__switch/api/kk/modelmap') return jsonRes(res, 200, { ok: true, modelMap: kkReadModelMap() });
+    if (req.method === 'GET'  && req.url === '/__switch/api/opm/modelmap') return jsonRes(res, 200, { ok: true, modelMap: opmReadModelMap() });
     if (req.method === 'GET'  && req.url === '/__switch/api/ns/modelmap') return jsonRes(res, 200, { ok: true, modelMap: nsReadModelMap() });
     if (req.method === 'GET'  && req.url === '/__switch/api/iw/modelmap') return jsonRes(res, 200, { ok: true, modelMap: iwReadModelMap() });
     if (req.method === 'GET'  && req.url === '/__switch/api/mb/modelmap') return jsonRes(res, 200, { ok: true, modelMap: mbReadModelMap() });
@@ -44390,6 +45045,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url === '/__switch/api/bai/modelmap') return jsonRes(res, 200, { ok: true, modelMap: baiReadModelMap() });
     if (req.method === 'GET'  && req.url === '/__switch/api/uk/modelmap') return jsonRes(res, 200, { ok: true, modelMap: ukReadModelMap() });
     if (req.method === 'POST' && req.url === '/__switch/api/kk/add')       return handleKkAdd(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/opm/add')       return handleOpmAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ns/add')       return handleNsAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/iw/add')       return handleIwAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/mb/add')       return handleMbAdd(req, res);
@@ -44413,6 +45069,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/add')       return handleBaiAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/add')       return handleUkAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/key')       return handleKkSetKey(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/opm/key')       return handleOpmSetKey(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ns/key')       return handleNsSetKey(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/iw/key')       return handleIwSetKey(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/mb/key')       return handleMbSetKey(req, res);
@@ -44437,6 +45094,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/key')       return handleBaiSetKey(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/key')       return handleUkSetKey(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/rename')    return handleKkRename(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/opm/rename')    return handleOpmRename(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ns/rename')    return handleNsRename(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/iw/rename')    return handleIwRename(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/mb/rename')    return handleMbRename(req, res);
@@ -44460,6 +45118,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/rename')    return handleBaiRename(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/rename')    return handleUkRename(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/delete')    return handleKkDelete(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/opm/delete')    return handleOpmDelete(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ns/delete')    return handleNsDelete(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/iw/delete')    return handleIwDelete(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/mb/delete')    return handleMbDelete(req, res);
@@ -44483,6 +45142,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/delete')    return handleBaiDelete(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/delete')    return handleUkDelete(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/activate')  return handleKkActivate(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/opm/activate')  return handleOpmActivate(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ns/activate')  return handleNsActivate(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/iw/activate')  return handleIwActivate(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/mb/activate')  return handleMbActivate(req, res);
@@ -44506,6 +45166,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/activate')  return handleBaiActivate(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/activate')  return handleUkActivate(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/set-model') return handleKkSetModel(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/opm/set-model') return handleOpmSetModel(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ns/set-model') return handleNsSetModel(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/iw/set-model') return handleIwSetModel(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/mb/set-model') return handleMbSetModel(req, res);
@@ -44529,6 +45190,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/set-model') return handleBaiSetModel(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/set-model') return handleUkSetModel(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/set-balance') return handleKkSetBalance(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/opm/set-balance') return handleOpmSetBalance(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ns/set-balance') return handleNsSetBalance(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/iw/set-balance') return handleIwSetBalance(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/mb/set-balance') return handleMbSetBalance(req, res);
@@ -44552,6 +45214,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/set-balance') return handleBaiSetBalance(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/set-balance') return handleUkSetBalance(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/map-profiles') return handleKkMapProfiles(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/opm/map-profiles') return handleOpmMapProfiles(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ns/map-profiles') return handleNsMapProfiles(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/iw/map-profiles') return handleIwMapProfiles(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/mb/map-profiles') return handleMbMapProfiles(req, res);
@@ -44565,6 +45228,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bd/map-profiles') return handleBdMapProfiles(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/nv/map-profiles') return handleNvMapProfiles(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/modelmap')  return handleKkModelMap(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/opm/modelmap')  return handleOpmModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ns/modelmap')  return handleNsModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/iw/modelmap')  return handleIwModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/mb/modelmap')  return handleMbModelMap(req, res);
@@ -44580,6 +45244,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/dc/modelmap')  return handleDcModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/cp/modelmap')  return handleCpModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/session/open') return handleKkSessionOpen(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/opm/session/open') return handleOpmSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ns/session/open') return handleNsSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/iw/session/open') return handleIwSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/mb/session/open') return handleMbSessionOpen(req, res);
@@ -44607,6 +45272,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/session/open') return handleBaiSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/session/open') return handleUkSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/share')    return handleKkShare(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/opm/share')    return handleOpmShare(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ns/share')    return handleNsShare(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/iw/share')    return handleIwShare(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/mb/share')    return handleMbShare(req, res);
@@ -44630,6 +45296,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/share')    return handleBaiShare(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/share')    return handleUkShare(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/import')   return handleKkImport(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/opm/import')   return handleOpmImport(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ns/import')   return handleNsImport(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/iw/import')   return handleIwImport(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/mb/import')   return handleMbImport(req, res);
@@ -44947,6 +45614,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/ar/add-github')       return handleArAddGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/go/add-github')       return handleGoAddGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/add-github')       return handleKkAddGithub(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/opm/add-github')       return handleOpmAddGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ns/add-github')       return handleNsAddGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/iw/add-github')       return handleIwAddGithub(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/mb/add-github')       return handleMbAddGithub(req, res);
@@ -45064,7 +45732,7 @@ if (req.method === 'POST' && req.url === '/__switch/api/custom/scan')           
     // в этой строке (nova - с 17.09). Добавлены обе; класс закрыт утверждением в
     // `tools/check-autorotate.js` §18, которое сверяет ВЕСЬ реестр, а не одну `od`.
     {
-        const m = /^\/__switch\/api\/(ar|go|tb|xp|jw|sk|ts|kk|ns|iw|mb|tq|uc|xc|fg|kv|tr|pm|vn|dc|cp|ab|fx|ls|nv|ap|hn|ak|rm|od|bd)\/(rotate|auto\/status|auto\/start|auto\/stop)$/.exec(req.url || '');
+        const m = /^\/__switch\/api\/(ar|go|tb|xp|jw|sk|ts|kk|opm|ns|iw|mb|tq|uc|xc|fg|kv|tr|pm|vn|dc|cp|ab|fx|ls|nv|ap|hn|ak|rm|od|bd)\/(rotate|auto\/status|auto\/start|auto\/stop)$/.exec(req.url || '');
         if (m) {
             const [, p, what] = m;
             if (what === 'rotate') {

@@ -651,5 +651,28 @@
     "hedgesTuned": false,
     "nonSkKey": true,
     "KEY_RE": "^nous-sk-[A-Za-z0-9_-]{16,}$"
+  },
+  "openmo": {
+    "p": "opm",
+    "P": "OPM",
+    "full": "openmo",
+    "NAME": "OpenMo",
+    "HOST": "openmo.dev",
+    "PORT": 20199,
+    "FOLDER": "openmo",
+    "ICON": "🌙",
+    "COLOR": "violet",
+    "REF": "",
+    "github": true,
+    "ref": false,
+    "flatRate": false,
+    "anthropic": true,
+    "pool": true,
+    "shareScript": false,
+    "autoreg": false,
+    "customPanel": true,
+    "paidHedge": false,
+    "hedgesTuned": false,
+    "nonSkKey": false
   }
 }

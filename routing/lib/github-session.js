@@ -51,6 +51,7 @@ const PROFILE_ROOTS = [
     // оба на `kktoken.cc`. Без строки hostToTag('kktoken.cc') вернул бы null, и заселение
     // GitHub-сессии отвечало бы «неизвестный хост».
     { tag: 'kk', dir: path.join(ROOT, 'kktoken', 'profiles'), host: 'kktoken.cc' },
+    { tag: 'opm', dir: path.join(ROOT, 'openmo', 'profiles'), host: 'openmo.dev' },
     { tag: 'ns', dir: path.join(ROOT, 'nous', 'profiles'), host: 'nousai.site' },
     { tag: 'iw', dir: path.join(ROOT, 'inferway', 'profiles'), host: 'api.inferway.ai' },
     { tag: 'mb', dir: path.join(ROOT, 'malibu', 'profiles'), host: 'malibu.tech' },

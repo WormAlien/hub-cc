@@ -49,10 +49,12 @@ const SHAPES = {
     // (`/auth/handoff/exchange` с `ref` + `first_click_at`). Поэтому порядок обязателен:
     // сначала рефка, потом вход — иначе exchange уходит без кода и кредит теряется.
     malibu:      { host: 'malibu.tech',        path: '/?ref=',         label: 'Malibu' },
-    // Xingchi (2026-11-21) — форма СВОЯ: `/register?aff=`, как у AgentRouter/ThreeRouter,
-    // а не `/sign-up?aff=` эталона. Хост — сам `xingchiapi.com` (панель), а не API-хост
-    // `api.xingchiapi.com`: рефка владельца ведёт именно на панель. Проверено живой
-    // ссылкой владельца: `https://xingchiapi.com/register?aff=UJAXQ4QTR94U` → 200.
+    // Xingchi — 🔴 РЕФ-КОДА ЗДЕСЬ НЕТ С 14.12.2026, и это решение, а не пропуск.
+    // Код UJAXQ4QTR94U раздавался авторегам по умолчанию, то есть КАЖДЫЙ новый аккаунт
+    // приходил по приглашению одного и того же. Площадка видит цепочку целиком и рубит
+    // корень: так умер рабочий ключ WormAlien — `401 User account is not active` при
+    // живом балансе $3716. Регистрация без пригласителя цепочку не строит.
+    // Плата известна: новый аккаунт стартует без бонуса от приглашения.
     xingchi:     { host: 'xingchiapi.com',    path: '/register?aff=',  label: 'Xingchi' },
     freegg:     { host: 'freegg.app',        path: '/sign-up?aff=',  label: 'FreeGG' },
     // KVOTUM (2026-10-30) — форма СВОЯ: рефка ловится на КОРНЕ `/?ref=`, а не на

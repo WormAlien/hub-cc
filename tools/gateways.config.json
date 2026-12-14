@@ -519,7 +519,6 @@
     "FOLDER": "xingchi",
     "ICON": "🌠",
     "COLOR": "purple",
-    "REF": "UJAXQ4QTR94U",
     "github": false,
     "ref": true,
     "flatRate": false,
@@ -530,7 +529,8 @@
     "customPanel": true,
     "paidHedge": true,
     "hedgesTuned": false,
-    "nonSkKey": false
+    "nonSkKey": false,
+    "_REF_NOTE": "с 14.12.2026 реф-код убран намеренно: цепочка приглашений от одного аккаунта ведёт к блокировке корня (WormAlien, 401 User account is not active). Регистрация идёт без пригласителя."
   },
   "talos": {
     "p": "tq",
@@ -672,6 +672,29 @@
     "autoreg": false,
     "customPanel": true,
     "paidHedge": false,
+    "hedgesTuned": false,
+    "nonSkKey": false
+  },
+  "deepseek": {
+    "p": "ds",
+    "P": "DS",
+    "full": "deepseek",
+    "NAME": "DeepSeek",
+    "HOST": "api.deepseek.com",
+    "PORT": 20200,
+    "FOLDER": "deepseek",
+    "ICON": "🐋",
+    "COLOR": "blue",
+    "REF": "",
+    "github": false,
+    "ref": false,
+    "flatRate": false,
+    "anthropic": true,
+    "pool": true,
+    "shareScript": false,
+    "autoreg": false,
+    "customPanel": true,
+    "paidHedge": true,
     "hedgesTuned": false,
     "nonSkKey": false
   }

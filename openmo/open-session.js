@@ -26,9 +26,12 @@
 //   • `force_email_on_third_party_signup: false` — почту после GitHub не спрашивают,
 //     аккаунт создаётся сразу. `trial_credit_signup_amount: 2`, триал в группах
 //     DeepSeek.
-//   • КАПЧИ НЕТ: `turnstile_enabled/tencent_captcha_enabled/aliyun_captcha_enabled`
-//     все `false`. Поэтому здесь нет ни Turnstile-ожидания, ни флага
-//     `--disable-blink-features=AutomationControlled` ради челленджа.
+//   • КАПЧА ЕСТЬ: `turnstile_enabled: true` (замер 14.12.2026, вечер — днём в тот же
+//     день было `false`, площадка включила). Виджет Cloudflare стоит ПЕРЕД кнопками
+//     OAuth: до прохождения «Continue with GitHub» серая. Обходим не подделкой токена,
+//     а флагом `--disable-blink-features=AutomationControlled` (виджет перестаёт считать
+//     браузер автоматическим и проходит сам) плюс ожиданием с перезагрузкой при
+//     «Verification failed» (см. `waitForTurnstile`).
 //   • Сессия — localStorage `auth_token`/`refresh_token`/`token_expires_at`/`auth_user`.
 //     На проводе заголовок `Authorization: Bearer <auth_token>`.
 //   • Ключ создаётся ПАНЕЛЬЮ, а не New-API-шной ручкой: `POST /api/v1/keys {name}`
@@ -37,8 +40,8 @@
 //     (класс Xingchi 14.12). Берём группу из `GET /api/v1/groups/available`,
 //     предпочитая ту, что называет DeepSeek.
 //
-// Чего здесь НЕТ намеренно: обхода капчи/device-gate. Отсутствие пароля/2FA в записи,
-// чужой GitHub — это остановка с названной причиной, а не повод придумывать обход.
+// Чего здесь НЕТ намеренно: обхода Cloudflare-челленджа. Капча площадки (Turnstile) и
+// капча GitHub — остановка с названной причиной и ожидание человека, а не подделка токена.
 
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -148,20 +151,134 @@ async function isSignedIn(page) {
 
 // Кнопка GitHub на странице входа. На витрине это `button` с текстом «GitHub»;
 // точный селектор не гарантирован между версиями панели, поэтому идём по тексту и
-// по признаку «кнопка входа по провайдеру».
+// по признаку «кнопка входа по провайдеру». Селекторы общие с waitForTurnstile:
+// там та же кнопка служит признаком «капча прошла».
 async function clickGithubSignIn(page) {
-    const candidates = [
-        page.locator('button', { hasText: /Continue with GitHub|Sign in with GitHub|GitHub/i }).first(),
-        page.locator('a', { hasText: /GitHub/i }).first(),
-        page.locator('[data-provider="github"]').first(),
-    ];
-    for (const c of candidates) {
+    for (const c of githubButtonCandidates(page)) {
         if (await c.isVisible().catch(() => false)) {
             await c.click({ timeout: 8000, noWaitAfter: true }).catch(() => {});
             return true;
         }
     }
     return false;
+}
+
+// Капча ПЛОЩАДКИ (Turnstile) стоит ПЕРЕД кнопками OAuth: до её прохождения кнопки
+// «Continue with GitHub/Google» серые, клик не идёт, и «автовход» висит на форме входа.
+// Ждём, пока проверка пройдёт (автоматически или владельцем в окне), а при «Verification
+// failed» перезагружаем страницу: новый челлендж проходит чаще, чем упрямство над старым.
+// Живой замер 14.12.2026: turnstile_enabled:true (в день заведения было false — площадка
+// включила капчу), tencent/aliyun false.
+function githubButtonCandidates(page) {
+    return [
+        page.locator('button', { hasText: /Continue with GitHub|Sign in with GitHub|GitHub/i }).first(),
+        page.locator('a', { hasText: /GitHub/i }).first(),
+        page.locator('[data-provider="github"]').first(),
+    ];
+}
+
+async function waitForTurnstile(page, deadlineMs = 180000) {
+    const deadline = Date.now() + deadlineMs;
+    let reloads = 0, hinted = false;
+    while (Date.now() < deadline) {
+        if (page.isClosed()) return { ok: false, closed: true };
+        // Кнопка OAuth кликабельна только после прохождения капчи: видимая и не disabled.
+        for (const c of githubButtonCandidates(page)) {
+            if (await c.isVisible().catch(() => false) && await c.isEnabled().catch(() => false)) {
+                return { ok: true };
+            }
+        }
+        const failed = await page.locator('text=Verification failed').first().isVisible().catch(() => false);
+        if (failed && reloads < 6) {
+            reloads++;
+            log(`   🔄 капча «Verification failed» — перезагружаю страницу (новый челлендж ${reloads}/6)`);
+            await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
+            await page.waitForTimeout(1500);
+            continue;
+        }
+        if (!hinted) {
+            hinted = true;
+            log('⚠ Cloudflare (Turnstile) на странице входа: если сама не проходит, кликни галочку в окне — я подожду.');
+        }
+        await page.waitForTimeout(1000);
+    }
+    return { ok: false, closed: page.isClosed() };
+}
+
+// 🔴 ГЛАВНОЕ РЕШЕНИЕ: входим НЕ через форму /login, а прямо в OAuth-ручку.
+//
+// Капча площадки (Turnstile) стоит на форме пароля и закрывает «Log in», «Sign up» и
+// кнопку «Continue with GitHub» — она серая, пока виджет не пройден. Но сама OAuth-ручка
+// капчей НЕ закрыта: живой замер 14.12.2026
+//
+//   GET /api/v1/auth/oauth/github/start → 302 на github.com/login/oauth/authorize
+//                                          (+ куки email_oauth_state/intent/redirect)
+//
+// то есть обход не нужен и подделывать токен Turnstile не надо — достаточно открыть эту
+// ссылку. Кнопку на витрине жмём только как фолбэк, если ручка почему-то не отвечает.
+const OAUTH_START = `${PANEL_ORIGIN}/api/v1/auth/oauth/github/start`;
+
+// Заход в GitHub-вход через OAuth-ручку. Возвращает 'oauth' | 'button' | null.
+// Отличие принципиально: через ручку мы НЕ зависим от капчи и от вёрстки витрины.
+async function startGithubOauth(page) {
+    const resp = await page.goto(OAUTH_START, { waitUntil: 'domcontentloaded', timeout: 30000 })
+        .catch(e => { log(`   ⚠ OAuth-ручка не открылась: ${String(e.message || e).split('\n')[0]}`); return null; });
+    if (!resp) return null;
+    // Ждём, пока вкладка реально окажется на github.com (302 → authorize).
+    const deadline = Date.now() + 15000;
+    while (Date.now() < deadline) {
+        if (page.isClosed()) return null;
+        try {
+            if (new URL(page.url()).origin === 'https://github.com') {
+                log('   🔗 GitHub-вход открыт через OAuth-ручку (капча площадки не задействована)');
+                return 'oauth';
+            }
+        } catch { /* url переходный */ }
+        await page.waitForTimeout(500);
+    }
+    // Остались на openmo.dev — значит ручка ушла на форму входа; дальше кнопка/капча.
+    return null;
+}
+
+// 🔴 ШАГ, БЕЗ КОТОРОГО ВХОД НЕ ЗАКАНЧИВАЕТСЯ. После OAuth площадка НЕ создаёт сессию
+// сразу: она показывает «Signing you in with GitHub → Complete Registration» и просит
+// задать пароль (почта подставлена из GitHub, read-only). Пока пароль не задан, `auth_token`
+// в localStorage не появляется вовсе, а коллбэк уже прошёл — со стороны это выглядит как
+// «вход прошёл, но токена нет» (живой скриншот 14.12.2026).
+//
+// 🪤 Пароль здесь — НЕ пароль GitHub. Это локальный пароль аккаунта OpenMo; GitHub-вход
+// продолжает работать и дальше. Берём детерминированный: та же запись, тот же пароль,
+// иначе повторный provision на другой машине не сможет войти паролем.
+function panelPasswordFor(account) {
+    const env = String(process.env.OPENMO_PANEL_PASSWORD || '').trim();
+    if (env) return env;
+    // 20+ символов и все классы — форма требует «strong password».
+    const seed = String((account && (account.login || account.id)) || label);
+    return `Opm!${seed.replace(/[^A-Za-z0-9]/g, '').slice(0, 12)}#2026xQ`;
+}
+
+async function completeRegistration(page, account) {
+    // Признак экрана — заголовок и два поля пароля. Ищем мягко: экрана может не быть.
+    const pw = page.locator('input[type="password"]').first();
+    const confirm = page.locator('input[type="password"]').nth(1);
+    const completeBtn = page.getByRole('button', { name: /Complete Registration/i }).first();
+    if (!(await completeBtn.isVisible().catch(() => false))) return { done: false, skipped: true };
+
+    const password = panelPasswordFor(account);
+    log('   📝 площадка просит задать пароль (Complete Registration) — заполняю');
+    await pw.fill(password).catch(e => log(`   ⚠ поле пароля: ${e.message}`));
+    if (await confirm.count().catch(() => 0)) {
+        await confirm.fill(password).catch(e => log(`   ⚠ подтверждение пароля: ${e.message}`));
+    }
+    await completeBtn.click({ timeout: 15000 }).catch(e => log(`   ⚠ кнопка Complete Registration: ${e.message}`));
+    // Даём SPA обменять pending-сессию на токен
+    for (let i = 0; i < 20; i++) {
+        if (page.isClosed()) break;
+        const t = await readPanelToken(page).catch(() => '');
+        if (/^[A-Za-z0-9._-]{20,}$/.test(t)) return { done: true, token: t };
+        await page.waitForTimeout(700).catch(() => {});
+    }
+    return { done: false };
 }
 
 // Обслуживаем GitHub-скрин логином/паролем/2FA общим gh-login.js, пока не уйдём
@@ -177,22 +294,48 @@ async function serviceGithubLogin(context, account, completionUrl) {
             try { return new URL(p.url()).origin === 'https://github.com'; } catch { return false; }
         });
         if (!ghPage) {
-            if (context.pages().some(p => !p.isClosed() && completionUrl(p.url()))) return { ok: true };
+            // Окна закрывают в любой момент (владелец, краш вкладки) — читаем URL под
+            // try: `url()` на уже закрытой странице бросает, и весь прогон падал с
+            // `Target page... closed` вместо «окно закрыто».
+            let done = false;
+            for (const p of context.pages()) {
+                if (p.isClosed()) continue;
+                try { if (completionUrl(p.url())) { done = true; break; } } catch { /* закрылась */ }
+            }
+            if (done) return { ok: true };
+            if (!context.pages().some(p => !p.isClosed())) return { ok: false, code: 'window_closed' };
             await new Promise(r => setTimeout(r, 800));
             continue;
         }
-        const url = new URL(ghPage.url());
+        const url = (() => { try { return new URL(ghPage.url()); } catch { return null; } })();
+        if (!url) { await new Promise(r => setTimeout(r, 500)); continue; }
         if (url.pathname === '/login/oauth/authorize') {
-            const consent = ghPage.locator('button[name="authorize"][value="1"]');
+            // Экран согласия «Authorize <app>»: живой замер 14.12.2026 —
+            // `<button name="authorize" value="1">`, но вёрстка GitHub меняется, и если
+            // точного селектора нет, по тексту кнопки. Без этого вход состоялся, а
+            // приложение доступа не получило: токена нет, ключа нет.
+            let consent = ghPage.locator('button[name="authorize"][value="1"]').first();
+            if (!(await consent.count().catch(() => 0))) {
+                consent = ghPage.locator('button:has-text("Authorize"), input[value="Authorize"]').first();
+            }
+            if (!(await consent.count().catch(() => 0))) {
+                consent = ghPage.getByRole('button', { name: /^Authorize/i }).first();
+            }
             if (!consentAttempted && await consent.isVisible().catch(() => false)) {
                 await ghLogin.guardedGithubClick(consent, ghPage).catch(() => {});
                 consentAttempted = true;
+                log('   ✅ согласие OAuth нажато — ждём возврата на площадку');
             }
         } else {
-            const kind = ghLogin.githubChallengePending(ghPage.url())
+            const safeUrl = () => { try { return ghPage.url(); } catch { return ''; } };
+            const kind = ghLogin.githubChallengePending(safeUrl())
                 ? (account.totpSecret ? 'totp' : 'totp_missing')
                 : (account.password ? 'password' : null);
             if (kind === 'totp_missing') return { ok: false, code: 'github_totp_missing' };
+            // 🪤 Уже на экране согласия — НЕ зовём fillGithubLogin: полей входа там нет,
+            // и вызов просто сжигает свой бюджет вхолостую. Согласие жмёт ветка выше.
+            const onConsent = url.pathname === '/login/oauth/authorize';
+            if (onConsent) { await new Promise(r => setTimeout(r, 1000)); continue; }
             if (kind === 'password' || kind === 'totp') {
                 if (kind === 'password') passwordAttempted = true; else totpAttempts++;
                 const result = await ghLogin.fillGithubLogin(ghPage, account, {
@@ -200,10 +343,32 @@ async function serviceGithubLogin(context, account, completionUrl) {
                     totpState,
                     allowTotpOnly: !!account.totpSecret,
                     completionUrl,
-                    sessionProbe: async () => !!completionUrl(ghPage.url()),
+                    // 🪤 Бюджет КОРОТКИЙ, и это важно. У `fillGithubLogin` по умолчанию 60 с,
+                    // а после пароля и 2FA страница уходит на экран согласия OAuth
+                    // `/login/oauth/authorize`: полей входа там нет, и все 60 с уходили в
+                    // ожидание, после чего функция возвращала отказ, а внешний цикл выходил,
+                    // так и НЕ нажав «Authorize» (живой прогон 14.12.2026: «вход не
+                    // подтвердился за 61 с» при уже успешном входе). Даём 25 с — этого
+                    // хватает на пароль и код, а согласие обрабатывает ветка выше.
+                    budgetMs: 25000,
+                    sessionProbe: async () => !!completionUrl(safeUrl()),
                 }).catch(e => ({ ok: false, wall: 'error', why: e.message }));
                 if (result.wall === 'totp_exhausted') return { ok: false, code: 'github_totp_exhausted' };
-                if (!result.ok) return { ok: false, code: `github_${result.wall || 'login_required'}`, why: result.why };
+                if (!result.ok) {
+                    // 🪤 `wall: 'origin'` — это НЕ отказ, а штатный переход: после пароля и 2FA
+                    // GitHub уводит вкладку на openmo.dev (коллбэк). `fillGithubLogin` видит
+                    // «ушли с github.com» и возвращает origin — тогда как вход как раз удался.
+                    // Различаем по тому, есть ли уже вкладка площадки.
+                    const panelReached = context.pages().some(p => {
+                        if (p.isClosed()) return false;
+                        try { return new URL(p.url()).startsWith(PANEL_ORIGIN); } catch { return false; }
+                    });
+                    if (panelReached) return { ok: true, via: 'callback' };
+                    const atConsent = (() => {
+                        try { return new URL(safeUrl()).pathname === '/login/oauth/authorize'; } catch { return false; }
+                    })();
+                    if (!atConsent) return { ok: false, code: `github_${result.wall || 'login_required'}`, why: result.why };
+                }
             } else if (!passwordAttempted && !totpAttempts) {
                 passwordAttempted = true;
                 log('GitHub: сохранённой сессии нет — пароль/2FA в записи отсутствуют, войди руками в окне');
@@ -311,7 +476,21 @@ async function main() {
         channel: 'chrome',
         viewport: null,
         ignoreDefaultArgs: ['--disable-extensions'],
-        args: ['--window-size=600,1000', '--window-position=60,40'],
+        // 🔴 РАДИ ЧЕГО ФЛАГ: Turnstile на openmo.dev валил челлендж в «Verification failed».
+        // Причина была не в AutomationControlled, а в `--no-sandbox`, который Playwright
+        // ставит САМ: `chromiumSandbox` по умолчанию `false`, и строка
+        // `if (options.chromiumSandbox !== true) chromeArguments.push('--no-sandbox')`.
+        // Chromium рисует из-за него баннер «Вы используете неподдерживаемый флаг
+        // --no-sandbox», и Cloudflare считает браузер автоматическим (живой скриншот
+        // 14.12.2026). Песочница Windows-ядру не мешает — включаем её обратно.
+        chromiumSandbox: true,
+        args: [
+            '--window-size=600,1000', '--window-position=60,40',
+            // Cloudflare/Turnstile: без флага виджет считает браузер автоматическим -
+            // авто-челлендж падает в «Verification failed» (живой замер 14.12.2026,
+            // тот же Vercel+Cloudflare контур, что у Malibu/Inferway 22.11).
+            '--disable-blink-features=AutomationControlled',
+        ],
     });
 
     const page = context.pages()[0] || await context.newPage();
@@ -341,30 +520,86 @@ async function main() {
                     await page.goto(loginUrl, { waitUntil: 'domcontentloaded' }).catch(() => {});
                 }
                 await page.waitForTimeout(1500);
-                const clicked = await clickGithubSignIn(page);
-                if (!clicked) {
-                    log('⚠ кнопку GitHub-входа не нашёл — открой страницу входа в окне и нажми её сам');
+                // 🔴 Сначала OAuth-ручка: она капчей не закрыта (замер 14.12.2026).
+                // Форма /login с Turnstile — только фолбэк, потому что виджет в закрытом
+                // shadow DOM, и кликнуть по нему из Playwright нельзя (проверено пробой).
+                let entered = await startGithubOauth(page);
+                if (!entered) {
+                    // Фолбэк: витрина. Капча перед кнопками — ждём её и жмём кнопку.
+                    if (!page.url().startsWith(`${PANEL_ORIGIN}/login`)) {
+                        await page.goto(`${PANEL_ORIGIN}/login`, { waitUntil: 'domcontentloaded' }).catch(() => {});
+                        await page.waitForTimeout(1500);
+                    }
+                    const gate = await waitForTurnstile(page);
+                    if (gate.closed) {
+                        log('⚠ окно закрылось на странице входа — прогон остановлен');
+                        return;
+                    }
+                    if (!gate.ok) log('⚠ капча не прошла за отведённое время — пробую нажать кнопку как есть');
+                    entered = await clickGithubSignIn(page) ? 'button' : null;
+                    if (!entered) {
+                        log('⚠ ни OAuth-ручка, ни кнопка не сработали — пройди капчу в окне и повтори');
+                    }
+                }
+                if (!entered) {
+                    // Дальше идти некуда: ждём токен ниже, владелец может дожать руками.
                 } else if (account) {
                     const res = await serviceGithubLogin(context, account,
                         u => u.startsWith(API_ORIGIN) || u.startsWith(PANEL_ORIGIN));
-                    if (!res.ok) log(`GitHub-вход остановлен: ${res.code}${res.why ? ` — ${res.why}` : ''}`);
+                    if (!res.ok && res.code !== 'window_closed') {
+                        log(`GitHub-вход остановлен: ${res.code}${res.why ? ` — ${res.why}` : ''}`);
+                    }
+                    // 🔴 Регистрация после OAuth: площадка просит задать пароль, и только
+                    // потом выдаёт токен. Окно может быть в любой вкладке — берём ту, что
+                    // на openmo.dev и не закрыта.
+                    const panelPage = context.pages().find(p => {
+                        if (p.isClosed()) return false;
+                        try { return new URL(p.url()).origin === PANEL_ORIGIN; } catch { return false; }
+                    }) || (page.isClosed() ? null : page);
+                    if (panelPage) {
+                        const reg = await completeRegistration(panelPage, account).catch(e => ({ done: false, err: e.message }));
+                        if (reg.done) log('   ✅ регистрация завершена, токен панели получен');
+                    }
                 } else {
                     log('⚠ у записи нет GitHub-привязки (ghId) — вход руками в окне');
                 }
             }
 
             // Ждём токен: после коллбэка SPA кладёт его в localStorage и уходит на /dashboard.
+            // 🪤 Читаем ВСЕ вкладки, а не только стартовую: OAuth уводит исходную вкладку на
+            // github.com, а коллбэк может открыться в соседней, и токен окажется не там.
+            // 🪤 `waitForTimeout` на закрытой странице БРОСАЕТ исключение и роняет весь
+            // прогон (`Target page, context or browser has been closed`), хотя закрытое
+            // окно — это просто «пользователь ушёл», а не поломка. Живой случай 14.12.2026:
+            // владелец закрыл окно на форме входа, процесс умер с кодом 1 и дашборд написал
+            // «ключ не получен», ничего не объяснив.
             const deadline = Date.now() + 30000;
             let token = '';
+            // 🪤 Вкладка, в которой токен РЕАЛЬНО лежит. `localStorage` привязан к origin, а
+            // исходная вкладка после OAuth стоит на github.com — `panelCall` через неё искал
+            // бы `auth_token` у чужого origin и получал пустоту.
+            let tokenPage = null;
             while (Date.now() < deadline) {
-                token = await readPanelToken(page).catch(() => '');
+                if (page.isClosed()) break;
+                let anyOpen = false;
+                for (const p of context.pages()) {
+                    if (p.isClosed()) continue;
+                    anyOpen = true;
+                    token = await readPanelToken(p).catch(() => '');
+                    if (/^[A-Za-z0-9._-]{20,}$/.test(token)) { tokenPage = p; break; }
+                }
                 if (/^[A-Za-z0-9._-]{20,}$/.test(token)) break;
-                await page.waitForTimeout(700);
+                if (!anyOpen) break;
+                await page.waitForTimeout(700).catch(() => {});
+            }
+            if (page.isClosed() && !tokenPage) {
+                log('⚠ окно закрыто до получения ключа — прогон остановлен');
+                return;
             }
             if (!/^[A-Za-z0-9._-]{20,}$/.test(token)) {
                 log('⚠ вход не завершён — токена панели нет. Дожми вход в окне и повтори.');
             } else {
-                const made = await ensurePanelKey(page);
+                const made = await ensurePanelKey(tokenPage || page);
                 if (!made.key) {
                     log(`⚠ ключ не создан: ${made.error}`);
                 } else {

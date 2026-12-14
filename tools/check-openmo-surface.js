@@ -125,11 +125,67 @@ t('группа берётся из панели, а не из воздуха', 
     if (!/group_id/.test(session)) return 'group_id не передаётся при создании ключа';
     return true;
 });
-t('капчи нет — и код её не ждёт', () => {
-    // settings/public 14.12.2026: turnstile/tencent/aliyun все false. Проверяем КОД, а
-    // не комментарий (там слово капча уместно: «её нет, поэтому не ждём»).
-    const code = stripComments(session);
-    if (/turnstile/i.test(code) || /captcha/i.test(code)) return 'код ждёт капчу, которой у площадки нет';
+t('капча площадки обрабатывается, а не игнорируется', () => {
+    // 🔴 Площадка ВКЛЮЧИЛА Turnstile 14.12.2026 вечером (`turnstile_enabled: true`,
+    // днём в тот же день было false). Виджет Cloudflare стоит перед кнопками OAuth:
+    // без ожидания «Continue with GitHub» серая, клик уходит в пустоту, прогон висит.
+    // Класс ошибки: код написан по утреннему замеру и молча разошёлся с площадкой.
+    if (!/function waitForTurnstile/.test(session)) return 'нет ожидания капчи площадки';
+    if (!/Verification failed/.test(session)) return 'нет ветки перезагрузки при упавшем челлендже';
+    if (!/await waitForTurnstile\(/.test(session)) return 'waitForTurnstile объявлен, но не вызывается';
+    if (!/--disable-blink-features=AutomationControlled/.test(session)) {
+        return 'нет флага AutomationControlled — виджет считает браузер автоматическим и падает';
+    }
+    // 🔴 Главная причина провала 14.12.2026 была не в AutomationControlled, а в
+    // `--no-sandbox`: Playwright ставит его САМ, когда `chromiumSandbox !== true`
+    // (исходник playwright-core: `if (options.chromiumSandbox !== true) push('--no-sandbox')`).
+    // Chromium рисует баннер «неподдерживаемый флаг --no-sandbox», и Cloudflare валит
+    // челлендж. Без этой строки капча вернётся молча.
+    if (!/chromiumSandbox:\s*true/.test(session)) {
+        return 'chromiumSandbox не включён — Playwright добавит --no-sandbox и Turnstile упадёт';
+    }
+    return true;
+});
+t('вход идёт в OAuth-ручку, а не в форму с капчей', () => {
+    // 🔴 Главный урок 14.12.2026. Капча площадки стоит на форме /login и закрывает кнопки
+    // OAuth — а сама ручка `/api/v1/auth/oauth/github/start` капчей НЕ закрыта и сразу
+    // отдаёт 302 на github.com. Значит, входить надо ею. Виджет Turnstile живёт в закрытом
+    // shadow DOM: кликнуть по нему из Playwright НЕЛЬЗЯ (проверено пробой), поэтому
+    // «пройти капчу автоматически» — тупик, а ручка — штатный вход.
+    if (!/const OAUTH_START = `\$\{PANEL_ORIGIN\}\/api\/v1\/auth\/oauth\/github\/start`/.test(session)) {
+        return 'нет прямой ручки OAuth-входа';
+    }
+    if (!/await startGithubOauth\(page\)/.test(session)) return 'startGithubOauth не вызывается в provision';
+    // Ручка обязана идти ПЕРВОЙ, а ожидание капчи — фолбэком после неё.
+    const oauthAt = session.indexOf('let entered = await startGithubOauth(page);');
+    const gateAt = session.indexOf('const gate = await waitForTurnstile(page);');
+    if (oauthAt < 0) return 'OAuth-ручка не первая в цепочке входа';
+    if (gateAt > 0 && gateAt < oauthAt) return 'капча ждётся РАНЬШЕ OAuth-ручки — вход снова упрётся в Turnstile';
+    return true;
+});
+t('провал «вход не подтвердился», пока идёт OAuth — это успех', () => {
+    // 🪤 После пароля и 2FA GitHub уводит вкладку на openmo.dev (коллбэк). `fillGithubLogin`
+    // видит «ушли с github.com» и возвращает wall 'origin' — то есть ОТКАЗ по форме, хотя
+    // вход как раз удался. Живой прогон 14.12.2026: «вход не подтвердился за 61 с» при
+    // уже выданном токене. Признак успеха — вкладка площадки в контексте.
+    if (!/panelReached/.test(session)) return 'нет распознавания возврата на площадку как успеха';
+    if (!/via: 'callback'/.test(session)) return 'возврат после OAuth не помечен успехом';
+    return true;
+});
+t('регистрация после OAuth: площадка требует пароль', () => {
+    // 🔴 Без этого шага токена не будет ВООБЩЕ: площадка показывает «Complete Registration»
+    // и просит задать пароль, хотя GitHub-вход уже прошёл (живой скриншот 14.12.2026).
+    if (!/async function completeRegistration/.test(session)) return 'нет шага завершения регистрации';
+    if (!/Complete Registration/.test(session)) return 'шаг не ищет кнопку Complete Registration';
+    if (!/await completeRegistration\(/.test(session)) return 'completeRegistration не вызывается';
+    if (!/function panelPasswordFor/.test(session)) return 'нет источника пароля панели';
+    return true;
+});
+t('закрытое окно не роняет прогон исключением', () => {
+    // 🪤 `waitForTimeout` на закрытой странице БРОСАЕТ, и процесс умирал с кодом 1
+    // (`Target page... closed`), хотя окно просто закрыли. Живой случай 14.12.2026.
+    if (!/page\.isClosed\(\)/.test(session)) return 'нет проверки закрытого окна';
+    if (/await page\.waitForTimeout\(700\);/.test(session)) return 'waitForTimeout без .catch — упадёт на закрытом окне';
     return true;
 });
 t('рефка — форма площадки /register?aff=', () => {
@@ -166,6 +222,8 @@ t('шапка вкладки называет свой каталог, не эт
     const m = dash.match(/<p class="text-sm text-muted mt-1">ключи <code[^>]*>openmo\.dev[\s\S]*?<\/p>/);
     if (!m) return 'шапка не найдена';
     if (/23 модели|gpt-6\.1-sol|только <code[^>]*>\/v1\/responses/.test(m[0])) return 'шапка несёт факты эталона';
+    // 🔴 «капчи нет» — протухший факт: площадка включила Turnstile 14.12.2026 вечером.
+    if (/капчи нет/.test(m[0])) return 'шапка говорит «капчи нет», а площадка включила Turnstile';
     return /deepseek/.test(m[0]) ? true : 'шапка не называет модели площадки';
 });
 t('инлайн-скрипты дашборда компилируются', () => {

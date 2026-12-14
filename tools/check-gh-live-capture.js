@@ -26,7 +26,10 @@ function ghCookies(userSession) {
     return [
         { name: 'user_session', value: userSession, domain: 'github.com', path: '/', expires: FUTURE, httpOnly: true, secure: true, sameSite: 'Lax' },
         { name: 'dotcom_user', value: 'WormAlien', domain: '.github.com', path: '/', expires: FUTURE, secure: true, sameSite: 'Lax' },
-        // сессионная (expires ≤ 0) — в копию попадать не должна: умрёт вместе с браузером
+        // Сессионная кука (expires ≤ 0). До 14.12 такие ВЫБРАСЫВАЛИСЬ из копии, и на
+        // macOS это ломало весь ручной вход: `user_session` там приходит именно
+        // сессионной, фильтр `expires > 0` её не пропускал, копия не писалась, чек-ин
+        // не мог вернуть сессию. Теперь кладём как есть — `-1` штатное значение Playwright.
         { name: '_gh_sess', value: 'ephemeral', domain: 'github.com', path: '/', expires: -1, httpOnly: true, secure: true, sameSite: 'Lax' },
     ];
 }
@@ -59,7 +62,7 @@ async function main() {
         ok(await cap.captureOnce(context, { quiet: true }) === true, 'первая сессия сохранена');
         const a = savedSession(cap.backupFile);
         ok(a.value === 'SESSION-A', 'в копии лежит именно живой user_session');
-        ok(!a.names.includes('_gh_sess'), 'сессионная кука в копию не попала');
+        ok(a.names.includes('_gh_sess'), 'сессионная кука в копии осталась (на macOS иначе теряется вход)');
         ok(fs.existsSync(shared), 'общий снимок gh_probe_1 создан (заселение новых профилей)');
         const sh = JSON.parse(fs.readFileSync(shared, 'utf8'));
         ok(sh.seed === 'github' && sh.ghLogin === 'WormAlien', 'снимок в формате seed:github, логин распознан');

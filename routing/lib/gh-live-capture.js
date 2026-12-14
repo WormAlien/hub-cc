@@ -90,10 +90,19 @@ function makeCapture({ label, moduleDir, poolFile }) {
         } catch { return null; }
     }
 
-    // Сессионные куки (expires ≤ 0) не сохраняем: они умирают вместе с браузером,
-    // восстанавливать их бессмысленно. Формат файла — тот же, что у saveGhBackup.
+    // Копию профиля кладём ПОЛНОСТЬЮ, включая сессионные куки (expires ≤ 0).
+    //
+    // 🪤 До 14.12.2026 здесь стояло `c.expires > 0` с объяснением «сессионные умирают
+    // вместе с браузером». На Windows это не мешало: GitHub отдаёт `user_session` со
+    // сроком, и фильтр её пропускал. На macOS та же кука приходит СЕССИОННОЙ, фильтр
+    // выбрасывал её из копии — и чек-ин не мог вернуть сессию, хотя вход только что
+    // был выполнен. Владелец описал это так: «добавили FreeGG, потом тот же аккаунт
+    // другому провайдеру — а новую куку не подцепляет».
+    //
+    // Восстановить сессионную куку как раз МОЖНО: `expires: -1` — штатное значение
+    // Playwright, профиль заселяется ею ровно так же, как постоянной.
     function writeBackup(cookies) {
-        const keep = cookies.filter(c => isGithubCookie(c) && c.expires > 0);
+        const keep = cookies.filter(c => isGithubCookie(c));
         if (!keep.length) return 0;
         fs.mkdirSync(backupDir, { recursive: true });
         fs.writeFileSync(backupFile,
@@ -190,7 +199,10 @@ function makeCapture({ label, moduleDir, poolFile }) {
         }
         try {
             const n = writeBackup(cookies);
-            if (!n) return false;
+            // Раньше здесь стоял early-return на `!n`, и при одних лишь сессионных куках
+            // общий снимок не писался вовсе. Теперь `n` — только для лога: снимок
+            // обязан быть записан, если в контексте есть живая user_session.
+            if (!n && !live) return false;
             if (!quiet) console.log(`🐙 ручной вход в GitHub сохранён (${n} кук) — чек-ин сможет его вернуть`);
             const login = ((cookies || []).find(c => c.name === 'dotcom_user') || {}).value || null;
             const ghId = resolveGhId(login);

@@ -726,6 +726,29 @@ async function main() {
             'раскраска соседних вкладок после клика тоже под `shared`');
     }
 
+    // 16b. Тексты отказа квоты, которые регулярка ОБЯЗАНА узнавать. Живой случай 13.12.2026:
+    //      Premier на 429 ответил «Оставшегося дневного лимита не хватает для этой модели
+    //      (он общий с чатом). Выберите модель полегче…», регулярка знала только «исчерпан»
+    //      и «daily limit reached» — совпадения не было, 429 уезжал клиенту при пуле с 96%.
+    {
+        const kaSrc = fs.readFileSync(KA, 'utf8');
+        const reMatch = /const OUT_OF_BALANCE_RE = \/(.+?)\/i;/.exec(kaSrc);
+        check(Boolean(reMatch), 'регулярка OUT_OF_BALANCE_RE найдена в keepalive');
+        const RE = new RegExp(reMatch[1], 'i');
+        const mustRotate = [
+            ['Premier RU 429', 'Оставшегося дневного лимита не хватает для этой модели (он общий с чатом). Выберите модель полегче или дождитесь обновления лимита — в 00:00 по Москве.'],
+            ['Premier EN 429', 'Not enough of the daily limit left for this model: pick a lighter model or wait until the limit resets at 00:00 Moscow time.'],
+            ['старый RU', 'Дневной лимит исчерпан'],
+            ['старый EN', 'daily limit reached'],
+        ];
+        for (const [label, text] of mustRotate) check(RE.test(text), `ротация узнаёт: ${label}`);
+        const mustNot = [
+            ['чужая модель', 'Model not supported for this endpoint'],
+            ['обычный rate limit', 'Rate limit exceeded, retry later'],
+        ];
+        for (const [label, text] of mustNot) check(!RE.test(text), `ротация НЕ трогает: ${label}`);
+    }
+
     // 17. Мерж-запись баланса не воскрешает `active` ушедшего аккаунта. Балансовый чек
     //     снимает снимок пула ДО запроса в биллинг (1-2 с), и если в это окно сменился
     //     активный ключ, Object.assign возвращал на диск `active: true` ушедшего — в файле

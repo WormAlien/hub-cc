@@ -109,8 +109,15 @@ test('an arbitrary per-key AgentRouter tab GET cannot replace the active route�
     const port = await fixture(t, (_req, res) => { res.writeHead(200); res.end(JSON.stringify({ data: [{ id: 'active-only' }] })); });
     const other = await fixture(t, (_req, res) => { res.writeHead(200); res.end(JSON.stringify({ data: [{ id: 'foreign-only' }] })); });
     const feed = registry({ agentRouterPort: port }); await feed.refreshAgentRouter();
-    const cache = { TTL: 300000 };
-    const handler = fn('handleArModels', { AR_MODELS_CACHE: cache, AR_BASE_URL: `http://127.0.0.1:${other}`, AR_CC_HEADERS: {},
+    // С 14.12 каталог кешируется ПО КЛЮЧУ (AR_MODELS_CACHE = Map + arModelsCacheGet/Set):
+    // каталог зависит от группы аккаунта. Старый объект { TTL } прод больше не читает.
+    const store = new Map();
+    const handler = fn('handleArModels', { AR_MODELS_CACHE: store, AR_MODELS_TTL: 300000, AR_BASE_URL: `http://127.0.0.1:${other}`, AR_CC_HEADERS: {},
+        arModelsCacheGet: key => {
+            const hit = store.get(key);
+            return hit && Date.now() - hit.ts < 300000 ? hit.data : null;
+        },
+        arModelsCacheSet: (key, data) => { store.set(key, { ts: Date.now(), data }); },
         jsonRes: (r, code, doc) => { r.code = code; r.doc = doc; },
         observePickerTab: fn('observePickerTab', { a6Routes: require('../routing/lib/a6api-routes'), pickerCatalogs: feed }) });
     const res = {}; await handler({ method: 'GET', url: '/__switch/api/ar/models?api_key=other-fixture',

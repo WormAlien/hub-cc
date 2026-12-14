@@ -2145,7 +2145,7 @@ function isFastFail5xx(status, buf, elapsedMs) {
 // 00:00 Moscow time». Ни одна прежняя метка его не ловила, rotateReason отвечал null,
 // 429 уезжал клиенту, и в пуле стояли аккаунты с 98-100% - снаружи «авторотация сломалась».
 // Ущерб ограничен: лимит НА МОДЕЛЬ (`quota exceeded for this model`) по-прежнему не ловится.
-const OUT_OF_BALANCE_RE = /insufficient (?:account |user |available )?(?:balance|quota|credit)|existing requests are holding enough credit|exceeds your available credit|credit balance is empty|credit balance is empty|pre[- ]?consumed?\s+quota\s+failed|user\s+quota\s+is\s+not\s+enough|余额不足|额度不足|预扣费额度失败|额度已用完|欠费|(?:day|week|month)'?s allowance|need(?:s)? a paid plan|daily message limit|daily\s+limit\s+reached|message limit reached|daily free limit(?:\s*\([^)]*\))?\s+is\s+used\s+up|сообщения\s+(?:на сегодня\s+)?закончились|дневной\s+лимит\s+исчерпан|недостаточно\s+средств/i;
+const OUT_OF_BALANCE_RE = /insufficient (?:account |user |available )?(?:balance|quota|credit)|existing requests are holding enough credit|exceeds your available credit|credit balance is empty|credit balance is empty|pre[- ]?consumed?\s+quota\s+failed|user\s+quota\s+is\s+not\s+enough|余额不足|额度不足|预扣费额度失败|额度已用完|欠费|(?:day|week|month)'?s allowance|need(?:s)? a paid plan|daily message limit|daily\s+limit\s+reached|message limit reached|daily free limit(?:\s*\([^)]*\))?\s+is\s+used\s+up|сообщения\s+(?:на сегодня\s+)?закончились|дневной\s+лимит\s+исчерпан|(?:оставшегося\s+)?дневного\s+лимита\s+не\s+хватает|not\s+enough\s+(?:of\s+)?the\s+daily\s+limit|выберите\s+модель\s+полегче|pick\s+a\s+lighter\s+model|недостаточно\s+средств/i;
 // Ключ отозван/забанен — деньги на нём не помогут, аккаунт надо пометить мёртвым.
 // `无效的令牌` = «недействительный токен», `令牌已过期` = «токен истёк».
 const DEAD_KEY_RE = /has been banned|account (?:is )?(?:banned|disabled|suspended)|无效的令牌|令牌已过期|令牌不存在|用户已被封禁|token has expired|invalid (?:api[ _-]?key|token|access token)/i;
@@ -4834,6 +4834,19 @@ if (process.argv[2] === 'selftest') {
   assert.strictEqual(rotateReason(403, Buffer.from('{"error":{"message":"quota exceeded for this model"}}')), null, 'просто quota ≠ нет денег');
   // Мёртвый ключ — тоже причина уйти, но с другой пометкой (аккаунт → dead).
   assert.strictEqual(rotateReason(403, Buffer.from('{"error":{"message":"User has been banned"}}')), 'dead', 'бан = мёртвый ключ');
+  // 🔴 Живой 429 Premier (13.12.2026): «Оставшегося дневного лимита не хватает для этой
+  // модели (он общий с чатом). Выберите модель полегче…». Регулярка знала только
+  // «дневной лимит исчерпан» и «daily limit reached», совпадения не было — ротация
+  // молчала при пуле с 96% свободной квоты, и 429 уезжал клиенту.
+  const PM_LOW_429 = '{"error":{"message":"API Error: Request rejected (429) · Оставшегося дневного лимита не хватает для этой модели (он общий с чатом). Выберите модель полегче или дождитесь обновления лимита — в 00:00 по Москве — через 13 ч 31 мин."}}';
+  assert.strictEqual(rotateReason(429, Buffer.from(PM_LOW_429)), 'out-of-balance',
+    'premier: «дневного лимита не хватает» на 429 = конец квоты');
+  assert.strictEqual(rotateReason(429, Buffer.from('Not enough of the daily limit left for this model: pick a lighter model')), 'out-of-balance',
+    'premier EN: not enough of the daily limit');
+  assert.strictEqual(rotateReason(200, Buffer.from(PM_LOW_429)), null,
+    'эхо того же текста в 200 — не отказ');
+  assert.strictEqual(rotateReason(429, Buffer.from('Rate limit exceeded, retry later')), null,
+    'рядовой rate limit по-прежнему не ротирует');
   assert.strictEqual(rotateReason(401, Buffer.from('无效的令牌')), 'dead', 'zh невалидный токен = мёртвый ключ');
   // НЕ ротируем на том, что деньгами не является: нет доступа к модели, фильтр
   // контента, транзиентная 500, WAF. Иначе подмена аккаунта ничего не лечит, а

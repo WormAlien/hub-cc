@@ -7418,7 +7418,10 @@ async function ghStarSnapshot(acct) {
     let snap = gsl.readCache(acct.id);
     // Годность решает срок куки, а не возраст файла (19.09): по TTL выбрасывался снимок,
     // который ещё неделю был рабочим, и заселение уходило за мёртвой сессией.
-    if (snap && !gsl.cacheLive(snap)) snap = null;
+    if (snap) {
+        const can = gsl.seedable(snap);
+        if (!can.ok) { logLine(`gh snap: снимок ${acct.nickname || acct.login} не годится — ${can.why}`); snap = null; }
+    }
     if (snap) return { snap, path: gsl.cachePath(acct.id), from: 'кеш' };
 
     const entry = gsl.indexByLogin().get(nick.toLowerCase());
@@ -8051,7 +8054,18 @@ async function newapiAddGithub(req, res, { tag, host, prefix, load, save, sessio
         // Кеш выбрасываем только по СРОКУ ЕГО КУКИ, а не по возрасту файла: user_session
         // живёт 14 суток, а TTL снимка — 7, и по TTL выбрасывался рабочий снимок (19.09:
         // «🐙 из менеджера» падал 409 при живой сессии в кэше).
-        if (snap && !gsl.cacheLive(snap)) { snap = null; from = null; }
+        //
+        // 🔴 Отозванный снимок — тот, чью смерть ПОДТВЕРДИЛИ запросом к GitHub, — в дело
+        // не идёт, даже когда срок куки ещё не вышел. 14.12.2026 заселение backmountai на
+        // inferway отчиталось «сессия из кеш, кук 13», а окно открылось анонимным: кука
+        // была до 17.12, но GitHub её уже погасил. Срок и живость — разные факты.
+        if (snap) {
+            const can = gsl.seedable(snap);
+            if (!can.ok) {
+                logLine(`${tag} add-github: снимок ${nick} не годится — ${can.why}`);
+                snap = null; from = null;
+            }
+        }
         // Сеять нечем - это НЕ повод отказывать в заведении записи. Запись заводится без
         // снимка, браузер открывается на регистрации, человек логинится в GitHub прямо
         // там - и gh-live-capture по новому user_session оживляет и запись, и общий снимок.
@@ -8087,6 +8101,35 @@ async function newapiAddGithub(req, res, { tag, host, prefix, load, save, sessio
             }
             // tried пуст, когда источников не было вовсе - тогда причина уже в seedWhy.
             if (!snap && tried.length) seedWhy = tried.join('; ');
+
+            // 🔴 Последний шаг перед «заводим без сессии»: ОЖИВИТЬ её сами.
+            //
+            // 14.12.2026 владелец: «заселился без логина, но оживлять-то надо — код это
+            // умеет». Умел, но только внутри флоу провайдера. Здесь вход делаем ДО него:
+            // пароль и TOTP лежат в записи (60 из 61 аккаунта), gh-login умеет и то, и
+            // другое, а результат проверяем настоящим визитом, а не по сроку куки.
+            // Живой замер на backmountai: мёртвая сессия → 21.9 с → снимок 13 кук, живой.
+            if (!snap && (acct.password || acct.totpSecret)) {
+                const src = (free && free[0]) || ((index.get(nick.toLowerCase()) || {}).sources || [])[0];
+                if (src && !src.archived) {
+                    try {
+                        const rv = await require('./lib/gh-revive').revive({
+                            ghId, account: acct, profileDir: src.dir, log: m => logLine(`${tag} revive: ${m}`),
+                        });
+                        if (rv.ok) {
+                            snap = gsl.readCache(ghId);
+                            from = from ? `${from} (после входа)` : 'вход заново';
+                            if (snap) seedWhy = null;
+                            logLine(`${tag} add-github: ${nick} — сессия оживлена входом (${src.tag}/${src.label})`);
+                        } else {
+                            logLine(`${tag} add-github: ${nick} — оживить не вышло: ${rv.why}`);
+                            seedWhy = `сессию оживить не удалось: ${rv.why}`;
+                        }
+                    } catch (e) {
+                        logLine(`${tag} add-github: ${nick} — оживление упало: ${e.message}`);
+                    }
+                }
+            }
         }
         // Мёртвая сессия - не отказ: заводим запись без снимка, оживление за входом.
         if (seedWhy) logLine(`${tag} add-github: ${nick} — сеять нечем (${seedWhy}); завожу запись без сессии, оживит вход`);
@@ -18758,7 +18801,7 @@ const xcCheckin = createXingchiCheckin({
         // Пара умерла (refresh одноразовый, отзыв, чистая машина) - поднимаем сессию
         // входом по паролю. `/auth/login` требует Turnstile, поэтому это отдельный
         // Camoufox-процесс: curl здесь не пройдёт, замер 14.12.
-        relogin: account => xcReloginBlocking(account),
+        relogin: account => xcReloginAccount(account),
     }),
     saveAccounts: xcSave,
     stateFile: path.join(__dirname, 'runtime', 'xingchi-checkin.json'),
@@ -38748,42 +38791,63 @@ async function handleXcRelogin(req, res) {
         if (!target.login || !target.login.password) {
             return jsonRes(res, 409, { error: 'у аккаунта нет сохранённого пароля - перелогин невозможен' });
         }
-        const panel = xcReloginBlocking(target);
+        const panel = await xcReloginAccount(target);
         if (!panel) return jsonRes(res, 502, { error: 'вход по паролю не прошёл: смотри лог дашборда' });
         jsonRes(res, 200, { ok: true, id, expiresAt: panel.expiresAt || null });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
 
-// ── Авторега Xingchi (Camoufox) ──────────────────────────────────────────────
-function xcReloginBlocking(account) {
+// Перелогин Xingchi по паролю (Camoufox).
+//
+// 🔴 АСИНХРОННО, И ЭТО НЕ ВКУСОВОЕ. Первая версия была синхронной (`spawnSync`) и
+// вставала намертво: скрипт внутри шёл за записью пула на ЭТОТ ЖЕ дашборд, а
+// заблокированный event loop не мог ответить - из лога: `xingchi relogin failed:
+// ... timed out`, хотя руками скрипт проходил целиком. Теперь запуск асинхронный, а
+// креды уезжают окружением: обратных запросов в хаб у скрипта нет вовсе.
+//
+// 🪤 Почему отдельный процесс, а не fetch: `/api/v1/auth/login` требует живой
+// `turnstile_token`, а его выдаёт виджет страницы входа. Замер 14.12: без токена ->
+// `400 turnstile verification failed`, с токеном страницы -> `200` и полная пара.
+async function xcReloginAccount(account) {
     const id = String(account && account.id || '');
     if (!id) throw new Error('перелогин: у записи нет id');
-    if (!account.login || !account.login.password) {
-        throw new Error('перелогин невозможен: в записи нет пароля');
-    }
+    const creds = account.login || {};
+    if (!creds.password) throw new Error('перелогин невозможен: в записи нет пароля');
     const script = path.join(__dirname, '..', 'xingchi', 'relogin.py');
     if (!fs.existsSync(script)) throw new Error('xingchi/relogin.py не найден');
     const py = camoufoxPython();
-    // Почему spawnSync, а не spawn: чек баланса и Claim синхронны по своей природе, а
-    // прогон редкий (только когда пара уже мертва). Блокировка цикла ограничена таймаутом.
-    const run = spawnSync(py, ['-u', script, '--id', id, '--panel-url', `http://127.0.0.1:${LISTEN_PORT}`], {
-        cwd: path.join(__dirname, '..'),
-        timeout: 240000,
-        windowsHide: true,
-        encoding: 'utf8',
-        env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
-    });
-    const out = String(run.stdout || '');
+    let stdout = '';
+    try {
+        const run = await execFileAsync(py, ['-u', script], {
+            cwd: path.join(__dirname, '..'),
+            timeout: 240000,
+            windowsHide: true,
+            maxBuffer: 8 * 1024 * 1024,
+            env: {
+                ...process.env,
+                PYTHONIOENCODING: 'utf-8',
+                XCP_EMAIL: creds.email || account.email || '',
+                XCP_PASSWORD: creds.password,
+            },
+        });
+        stdout = String(run.stdout || '');
+    } catch (e) {
+        stdout = String((e && e.stdout) || '');
+        if (!stdout.includes('XC_RELOGIN_RESULT')) {
+            logLine(`xingchi relogin failed: ${id} ${xcErrText(e)}`);
+            return null;
+        }
+    }
     let payload = null;
-    for (const line of out.split(/\r?\n/)) {
+    for (const line of stdout.split(/\r?\n/)) {
         if (!line.startsWith('XC_RELOGIN_RESULT ')) continue;
         try { payload = JSON.parse(line.slice('XC_RELOGIN_RESULT '.length)); } catch { /* битый маркер */ }
     }
     if (!payload || !payload.ok || !payload.panel) {
-        logLine(`xingchi relogin failed: ${id} ${payload && payload.error || String(run.stderr || '').slice(0, 120)}`);
+        logLine(`xingchi relogin failed: ${id} ${payload && payload.error || 'нет результата'}`);
         return null;
     }
-    // Записываем пару ровно так же, как ротацию: одна механика на оба пути.
+    // Записываем пару ровно так же, как ротацию токена: одна механика на оба пути.
     const all = xcLoad();
     const target = all.find(s => String(s.id) === id);
     if (target) {
@@ -38793,6 +38857,12 @@ function xcReloginBlocking(account) {
     }
     return payload.panel;
 }
+
+function xcErrText(e) {
+    return String((e && (e.message || e.stderr)) || e || '').replace(/\s+/g, ' ').slice(0, 140);
+}
+
+// ── Авторега Xingchi (Camoufox) ──────────────────────────────────────────────
 
 // Скрипт `xingchi/auto-add.py` (Python - Turnstile Cloudflare на форме регистрации
 // проходит только движок Camoufox, а он приходит из Python-мира). Делает всё сам:

@@ -466,6 +466,65 @@ function userSessionCookie(snap) {
         && /(^|\.)github\.com$/i.test(String(c.domain || '').replace(/^\./, ''))) || null;
 }
 
+// Годен ли снимок к заселению — ОДНА функция на все входы.
+//
+// Повод: 14.12.2026 заселение backmountai на inferway отчиталось «сессия из кеш, кук 13»,
+// а браузер открылся анонимным. `cacheLive()` проверяет только СРОК куки, а GitHub гасит
+// сессию раньше срока (замер: кука до 17.12, а GitHub уже отдаёт /login — отпечаток
+// браузера сменился, регистрация шла в Camoufox, заселение в Chromium).
+//
+// Поэтому у снимка появился отзыв: `revokedAt`/`revokedReason` ставит тот, кто проверил
+// живость НАСТОЯЩИМ запросом к GitHub. Отзыв НЕ удаляет файл: сессию можно оживить
+// входом, и тогда же она перезапишется.
+function seedable(snap) {
+    const c = userSessionCookie(snap);
+    if (!c || !c.value) return { ok: false, why: 'в снимке нет user_session — заселять нечем' };
+    if (snap && snap.revokedAt) {
+        return { ok: false, why: `сессия мертва (проверено ${String(snap.revokedAt).slice(0, 16).replace('T', ' ')}) — нужен вход в GitHub` };
+    }
+    const exp = Number(c.expires);
+    if (Number.isFinite(exp) && exp > 0 && exp * 1000 - CACHE_EXPIRY_MARGIN_MS <= Date.now()) {
+        return { ok: false, why: 'срок сессии истёк — нужен вход в GitHub' };
+    }
+    return { ok: true, why: null };
+}
+
+// Пометить снимок мёртвым. Файл остаётся на месте: причина важнее, а после входа
+// writeCache перезапишет его целиком (и отзыв уйдёт вместе со старыми куками).
+function markRevoked(ghId, reason) {
+    const file = cachePath(ghId);
+    let j;
+    try { j = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return false; }
+    if (!j || typeof j !== 'object') return false;
+    j.revokedAt = new Date().toISOString();
+    j.revokedReason = String(reason || 'session_dead').slice(0, 80);
+    durableWriteJson(file, j);
+    return true;
+}
+
+// Сводка «что с сессией этого аккаунта» для менеджера: один вызов, один ответ.
+// snapLive учитывает отзыв, поэтому UI больше не покажет «жива» у погашенной куки.
+function snapHealth({ id, snap, profile }) {
+    const hasSnap = !!snap;
+    const ageMs = snap ? cacheAgeMs(snap) : Infinity;
+    const can = snap ? seedable(snap) : { ok: false, why: 'снимка нет' };
+    return {
+        hasSnap,
+        hasSession: hasSnap || !!profile,
+        sessionSource: hasSnap ? 'snapshot' : profile ? 'profile' : null,
+        snapAgeDays: snap && Number.isFinite(ageMs) ? +(ageMs / 86400000).toFixed(1) : null,
+        snapStale: snap ? cacheStale(snap) : null,
+        // Разные факты: срок не вышел (cacheLive) и сессия годна к заселению (canSeed).
+        // 🔴 snapLive обязан учитывать ОТЗЫВ: иначе менеджер показывает «жива» у снимка,
+        // который сам же и признан мёртвым настоящей проверкой — ровно эта ложь и
+        // отправила владельца 14.12 разбираться, почему «заселился без логина».
+        snapLive: snap ? (can.ok && cacheLive(snap)) : null,
+        canSeed: can.ok,
+        seedWhy: can.why,
+        revokedAt: snap && snap.revokedAt ? snap.revokedAt : null,
+    };
+}
+
 // Годен ли снимок для заселения. Возраст файла тут НЕ решает: GitHub отдаёт user_session
 // на 14 суток, а CACHE_TTL_MS — 7, поэтому по TTL «протухал» снимок, который ещё неделю
 // был полностью рабочим. Замер 19.09: владелец жал на «🐙 из менеджера» (ciciaidiltaslim),
@@ -513,6 +572,7 @@ module.exports = {
     indexInfo, profilesFromIndex, transferableProfile, indexOutdatedDirs,
     indexByLogin, usedOnHost, freshnessMs,
     cachePath, readCache, writeCache, cacheAgeMs, cacheStale, cacheLive, userSessionCookie,
+    seedable, markRevoked, snapHealth,
     sessionAge, isStaleSession, SESSION_TTL_DAYS,
     seedPayload,
 };

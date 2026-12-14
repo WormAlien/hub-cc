@@ -20697,7 +20697,7 @@ function newapiSeedRender(data) {
     // «Перечитаю» — только когда снимок правда не пойдёт в дело: кука истекла. Снимок
     // недельной давности с живой кукой заселяется как есть (14 суток жизни user_session).
     const src = a.cached ? `кеш${a.cacheLive === false ? ' (кука истекла, перечитаю)' : ''}`
-      : a.sessionFrom ? `${a.sessionFrom}${a.sessionAgeDays !== null ? ` · ${a.sessionAgeDays} дн.` : ''}`
+      : a.sessionFrom ? `${a.sessionFrom}${a.sessionAgeDays !== null ? ` · ${a.sessionAgeDays} дн.` : ''}${a.sessionStale ? ' (старая)' : ''}`
       : '—';
     const idJ = JSON.stringify(a.id).replace(/'/g, '&#39;');
     // Метка возраста: месячный — заметная жёлтая, годовой — спокойная, без метки — молчим.
@@ -20771,7 +20771,7 @@ function newapiSeedRender(data) {
              ${ageMark}
            </span>
            <span class="flex items-center gap-1.5 shrink-0">
-             <span class="font-mono text-[10px] text-faint truncate max-w-[20ch]" title="источник сессии">${esc(src)}</span>
+             <span class="font-mono text-[10px] ${a.sessionStale ? 'text-amber' : 'text-faint'} truncate max-w-[20ch]" title="${a.sessionStale ? 'сессия старше 14 суток — харвест может ответить «нет живой», тогда войди один раз через 🌐' : 'источник сессии'}">${esc(src)}</span>
              <span class="text-[10px] px-1 py-px rounded border ${st.badge}">${st.label}</span>
            </span>
          </div>`);
@@ -22205,6 +22205,10 @@ async function kkSaveModelMap() {
 function nsPoolStats(sessions) {
   let live = 0, dead = 0, total = 0;
   let sumBalance = 0, sumGrant = 0, withBalance = 0, deadBalance = 0;
+  // Часовое окно - сумма по тем аккаунтам, где оно уже посчитано (у свежих аккаунтов
+  // ряда недельного остатка ещё нет). Показываем отдельно: это не деньги «навсегда»,
+  // а трата за скользящие 60 минут против лимита часа.
+  let hourUsed = 0, hourLimit = 0, hourKnown = 0;
   for (const s of (sessions || [])) {
     total++;
     if (s.status === 'live') live++;
@@ -22217,9 +22221,13 @@ function nsPoolStats(sessions) {
       sumGrant += balanceDenom(s, 5);
       withBalance++;
     } else if (typeof s.balance === 'number') deadBalance += s.balance;
+    const hq = s.quotaHour;
+    if (hq && Number.isFinite(Number(hq.used)) && Number.isFinite(Number(hq.limit)) && Number(hq.limit) > 0) {
+      hourUsed += Number(hq.used); hourLimit += Number(hq.limit); hourKnown++;
+    }
   }
   const remPct = sumGrant > 0 ? Math.round((sumBalance / sumGrant) * 100) : (total ? Math.round((live / total) * 100) : 0);
-  return { live, dead, total, withBalance, sumBalance, sumGrant, deadBalance, remPct };
+  return { live, dead, total, withBalance, sumBalance, sumGrant, deadBalance, remPct, hourUsed, hourLimit, hourKnown };
 }
 function renderNsGauge() {
   moneyAutoFetch('nous').then(() => moneyRotateToHistory('nous')).catch(() => {});
@@ -22232,6 +22240,7 @@ function renderNsGauge() {
       `<span class="text-purple">${st.live} 🟢 LIVE</span>`,
       st.dead > 0 ? `<span class="text-crimson/80">${st.dead} 🔴 DEAD</span>` : '',
       st.sumBalance > 0 ? `<span class="text-purple">$${st.sumBalance.toFixed(2)} доступно</span>` : '',
+      st.hourKnown ? `<span class="text-purple/80">⏱ час $${st.hourUsed.toFixed(2)}/$${st.hourLimit.toFixed(2)}</span>` : '',
       st.withBalance ? `<span class="text-faint">${st.withBalance} с балансом</span>` : '',
     ].filter(Boolean).join(''),
     note: st.withBalance && st.withBalance < st.total
@@ -22457,7 +22466,59 @@ function renderNs() {
   );
 }
 
-function nsBalanceCell(s, kJ) { return newapiBalanceCell(s, kJ, 'ns'); }
+function nsBalanceCell(s, kJ) {
+  // Как в статусбаре Claude Code: `$1.81/2` недельное окно + `⏱0.19/.50h` часовое.
+  // Обе цифры лежат в записи пула: `balance`/`granted` из заголовков `x-nous-weekly-*`,
+  // `quotaHour = {used, limit}` выводится бэкендом из ряда недельного остатка
+  // (в заголовках API часового окна НЕТ - его считает `nsApplyBalance` по `quotaSeries`).
+  //
+  // 🪤 До 13.12.2026 здесь стоял общий `newapiBalanceCell`: он печатал только недельный
+  // остаток и прятал часовое окно, хотя на вкладке владелец ждёт те же ДВА числа, что
+  // видит в баре. Плюс `$` был приклеен к проценту у шлюзов с квотой - здесь деньги
+  // настоящие, долларовые, поэтому формат свой.
+  if (!isRealKey(s.api_key)) return NO_KEY_BALANCE;
+  if (s.status === 'dead') return '<span class="text-crimson text-sm" title="ключ мёртв">🔴</span>';
+  const wk = Number(s.balance);
+  const lim = Number(s.granted) > 0 ? Number(s.granted) : null;
+  if (!Number.isFinite(wk)) return newapiBalanceCell(s, kJ, 'ns');
+  const pct = lim ? Math.max(0, Math.min(100, Math.round((wk / lim) * 100))) : null;
+  const color = pct === null ? 'text-purple' : (pct <= 10 ? 'text-crimson' : pct <= 30 ? 'text-amber' : 'text-purple');
+  const hq = s.quotaHour && Number.isFinite(Number(s.quotaHour.used)) && Number.isFinite(Number(s.quotaHour.limit))
+    ? { used: Number(s.quotaHour.used), limit: Number(s.quotaHour.limit) } : null;
+  // 🪤 Часовое окно выводится ВЫЧИТАНИЕМ ряда недельного остатка, поэтому у аккаунта,
+  // который живёт меньше часа, его физически нет. Раньше строка просто пропускала сегмент,
+  // и две записи в одной колонке выглядели как разные форматы (13.12.2026: «почему
+  // по-разному отображается»). Теперь на месте часа стоит прочерк с причиной и сроком.
+  let hourWait = '';
+  if (!hq) {
+    // Ждём ровно час НЕПРЕРЫВНОГО наблюдения, поэтому меряем не «весь ряд», а его
+    // покрытие внутри последнего часа: у долгоживущего аккаунта ряд может тянуться
+    // сутками, но с дырой в середине (хаб не работал) - тогда базы для вычитания нет.
+    const ser = Array.isArray(s.quotaSeries) ? s.quotaSeries.filter(p => Array.isArray(p) && Number.isFinite(Number(p[0]))) : [];
+    const cutoff = Date.now() - 60 * 60 * 1000;
+    const recent = ser.filter(p => Number(p[0]) >= cutoff).map(p => Number(p[0])).sort((a, b) => a - b);
+    const mins = recent.length > 1 ? Math.round((recent[recent.length - 1] - recent[0]) / 60000) : 0;
+    hourWait = mins > 0
+      ? `окно накопится через ~${Math.max(1, 60 - mins)} мин (в последний час точек на ${mins} мин из 60)`
+      : 'окно накопится, когда пройдёт час наблюдений';
+  }
+  // `0/.50h` без лишних нулей - ровно как форматирует бар.
+  const hUsed = hq ? (hq.used === 0 ? '0' : hq.used.toFixed(2)) : '';
+  const hLim = hq ? (hq.limit === 0.5 ? '.50' : String(hq.limit)) : '';
+  const spentTip = Number.isFinite(Number(s.spent)) ? ` · потрачено $${Number(s.spent).toFixed(4)}` : '';
+  const resetTip = s.weeklyReset ? ` · до сброса недели ${esc(String(s.weeklyReset))}` : '';
+  const tip = `Nous, плата за неделю: осталось $${wk.toFixed(4)}${lim ? ` из $${lim.toFixed(2)}` : ''}${spentTip}${resetTip}`
+    + (hq ? `\nЧасовое окно (скользящие 60 мин): потрачено $${hq.used.toFixed(4)} из $${hq.limit.toFixed(2)}` : `\nЧасовое окно: ${hourWait}. Оно выводится вычитанием ряда недельного остатка, а в заголовках API его нет.`)
+    + '\nИсточник - заголовки ответов API (x-nous-weekly-remaining-usd). Клик = пересчитать.';
+  return `<span class="inline-flex flex-col items-center gap-0.5" title="${esc(tip)}">`
+    + `<button onclick='nsCheckBalance(${kJ})' class="inline-flex flex-col items-center gap-0.5 leading-none hover:opacity-80">`
+    + `<span class="font-mono text-[13px] font-semibold ${color}">$${wk.toFixed(2)}${lim ? `<span class="text-[10px] text-faint font-normal">/${lim % 1 ? lim.toFixed(2) : lim}</span>` : ''}</span>`
+    + (hq
+      ? `<span class="font-mono text-[10px] text-muted">⏱ ${hUsed}/${hLim}h</span>`
+      : `<span class="font-mono text-[10px] text-faint/70" title="${esc(`Часовое окно: ${hourWait}`)}">⏱ — h</span>`)
+    + `</button>`
+    + `<span class="font-mono text-[9px] text-muted leading-none">неделя${hq ? ' · час' : ''}</span>${balanceFreshMark(s)}</span>`;
+}
 
 function nsShowAdd(show = true) {
   $('ns-add-form').classList.toggle('hidden', !show);
@@ -22664,6 +22725,10 @@ async function nsCheckBalance(api_key) {
       if (data.status === 'live') {
         s.spent = data.spent; s.balance = data.balance;
         s.balanceSource = data.balanceSource; s.granted = data.granted; s.selfError = data.selfError;
+        // Часовое окно считает бэкенд из ряда недельного остатка - забираем его сразу,
+        // иначе вкладка покажет старую цифру до следующего полного перечитывания пула.
+        if (data.quotaHour) s.quotaHour = data.quotaHour;
+        if (data.resetText) s.weeklyReset = data.resetText;
         applySelfSeen(s, data);
       }
       s.balanceCheckedAt = new Date().toISOString();
@@ -22671,8 +22736,12 @@ async function nsCheckBalance(api_key) {
     renderNs();
     renderNsGauge();
     if (data.status === 'live') {
-      const lbl = balSrcLabel(data);
-      toast(`💰 баланс ${Number(data.balance).toFixed(2)} (${lbl} · потрачено ${Number(data.spent).toFixed(2)})`, 'success', 4000);
+      // Тот же двухсегментный вид, что в статусбаре: неделя + часовое окно.
+      const hq = data.quotaHour;
+      const hour = hq && Number.isFinite(Number(hq.used)) && Number.isFinite(Number(hq.limit))
+        ? ` · ⏱ $${Number(hq.used).toFixed(2)}/$${Number(hq.limit).toFixed(2)}ч` : '';
+      toast(`💰 неделя $${Number(data.balance).toFixed(2)}${Number(data.granted) > 0 ? ` из $${Number(data.granted).toFixed(2)}` : ''}`
+        + `${hour} · потрачено $${Number(data.spent || 0).toFixed(4)}`, 'success', 6000);
     }
     else if (data.status === 'dead') toast('🔴 ключ мёртв', 'error', 3000);
     else toast('⚪ не удалось посчитать: ' + (data.error || 'неизвестно'), 'warn', 4000);

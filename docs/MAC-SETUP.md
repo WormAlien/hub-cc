@@ -123,6 +123,7 @@ Claude Code. Нужен именно перезапуск — пункт «Пе�
 | --- | --- |
 | `node tools/mac-balance-probe.js ar` | весь путь точного баланса по шагам: профиль → ключ → куки → ответ сервера (`go`/`tb`/`xp`/`jw` — другие провайдеры) |
 | `node tools/mac-cookie-probe.js` | подбор ключа куки: перебирает пароли × итерации × шифры и печатает форму данных |
+| `node tools/mac-gh-seed-probe.js` | заселение GitHub-сессии: есть ли `user_session` в БД профиля, поднимает ли её браузер, сколько ей дней, есть ли куки провайдера |
 | `node tools/enable-statusline.js` | включает статус-лайн в `~/.claude/settings.json` (с бэкапом) |
 
 Оба пробника не печатают значения куки — только имена и длины.
@@ -132,8 +133,12 @@ Claude Code. Нужен именно перезапуск — пункт «Пе�
 - Нужны: **Node.js ≥ 18**, git, Claude Code; Playwright chromium — для браузеров ЛК.
 - `node-pty`/`better-sqlite3` собираются автоматически — нужен **Xcode Command Line
   Tools** (`xcode-select --install`), установщик ставит их сам.
-- Автореги аккаунтов (Camoufox/rebrowser) и Telegram-пульт — вне охвата этой
-  обёртки; они Windows-специфичны и для сценария «свои аккаунты» не нужны.
+- **Автореги GAZAI (Camoufox)** с 14.12.2026 ставит сам установщик — шаг
+  «Python + CamouFox». Проверка: `python3 -c "from camoufox.sync_api import Camoufox; print('ok')"`.
+  Если шаг пропущен (нет сети), добрать руками:
+  `python3 -m pip install --user camoufox playwright && python3 -m camoufox fetch`.
+  Браузер CamouFox — отдельная загрузка, около 300 МБ, один раз.
+- Telegram-пульт — вне охвата обёртки.
 - Если код дашборда на Windows обновился — на Mac просто сделай
   `git pull` (или кнопка «Обновить» в самом дашборде) и перезапусти `DASHBOARD.command`.
 

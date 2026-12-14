@@ -218,6 +218,36 @@ else
   fi
 fi
 
+# 5в. Python + CamouFox — автореги GAZAI (вкладка GAZAI, ферма `routing/gazai`).
+#
+# До 14.12.2026 в docs/MAC-SETUP.md стояло «автореги вне охвата обёртки»: на маке их
+# просто не ставили, и запуск фермы падал с `ModuleNotFoundError: No module named
+# 'camoufox'`. Пакет тут ни при чём — его никто не устанавливал. Ставим сами.
+#
+# Шаг не валит установку: без него дашборд, баланс и заселение работают как раньше.
+step "Python + CamouFox (автореги GAZAI)"
+if have python3; then
+  if python3 -c "import camoufox" >/dev/null 2>&1; then
+    ok "camoufox уже установлен"
+  else
+    warn "ставлю python-зависимости фермы GAZAI (camoufox, playwright)"
+    # PEP 668: Homebrew-python запрещает установку в системный site-packages и требует
+    # --break-system-packages либо venv. venv тут не годится - хаб зовёт `python` из PATH,
+    # поэтому идём флагом.
+    python3 -m pip install --user --upgrade camoufox playwright >/dev/null 2>&1       || python3 -m pip install --user --break-system-packages --upgrade camoufox playwright       || warn "pip не справился - поставь вручную: python3 -m pip install --user camoufox playwright"
+  fi
+  if python3 -c "import camoufox" >/dev/null 2>&1; then
+    # Браузер CamouFox (сборка Firefox) качается отдельно, около 300 МБ, один раз.
+    if python3 -m camoufox fetch >/dev/null 2>&1; then
+      ok "браузер camoufox готов"
+    else
+      warn "`python3 -m camoufox fetch` не прошёл - повтори вручную (нужна сеть, ~300 МБ)"
+    fi
+  fi
+else
+  warn "python3 нет - автореги GAZAI работать не будут. Лечится: xcode-select --install"
+fi
+
 # 6. Claude Code
 #
 # `npm install -g` на маке падает с EACCES, когда npm-префикс — системный

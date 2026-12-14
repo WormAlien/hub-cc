@@ -69,6 +69,35 @@ function isGithubOrigin(origin) {
   try { return isGithubDomain(new URL(origin).hostname); } catch { return false; }
 }
 
+
+// Куки GitHub из БД профиля — в формате, который примет `context.addCookies`.
+//
+// Зачем это здесь. `user_session` у GitHub бывает СЕССИОННОЙ (без срока). Chromium
+// кладёт её в БД, но новый контекст Playwright сессионные куки не восстанавливает:
+// на macOS из-за этого харвест всегда выходил кодом 3 при живой куке в профиле —
+// заселение не работало вовсе, а в индексе профиль числился «с сессией».
+// Атрибуты берём из самой БД (is_secure/is_httponly/path/samesite), а не придумываем:
+// для `__Host-` кук неверные атрибуты означают молчаливый отброс.
+function cookiesFromProfileDb(dir) {
+  try {
+    const nac = require('../routing/lib/newapi-account');
+    const rows = nac.readProfileCookies(dir, { attrs: true });
+    const sameSite = { strict: 'Strict', no_restriction: 'None' };
+    return rows
+      .filter(c => isGithubDomain(c.host) && c.value)
+      .map(c => ({
+        name: c.name,
+        value: c.value,
+        domain: c.host,                       // без точки = host-only, как у __Host-
+        path: c.path || '/',
+        expires: Number(c.expires) > 0 ? Math.round(Number(c.expires) / 1000) : -1,
+        httpOnly: !!c.httpOnly,
+        secure: !!c.secure,
+        sameSite: sameSite[c.sameSite] || 'Lax',
+      }));
+  } catch { return []; }
+}
+
 async function main() {
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
 
@@ -96,19 +125,43 @@ async function main() {
 
     // Сначала живость, потом снимок: мёртвую сессию кешировать нельзя — заселим ею
     // профиль, браузер откроется и снова попросит пароль, а причина будет не видна.
-    await page.goto(CHECK_URL, { waitUntil: 'domcontentloaded' }).catch(e => {
-      console.log(`⚠️  навигация не задалась: ${e.message}`);
-    });
     // Живость settings-страницы — ВЕРДИКТ, а не блокировка. Мёртвой её делает /login,
     // но заселять снимок всё равно можно (см. заголовок про код 4): вход в аккаунт
     // сам оживит сессию, а хардблок этот шаг отбирал.
-    const verified = !/\/login/.test(page.url());
-    const pageLogin = await page.evaluate(() => {
-      const m = document.querySelector('meta[name="user-login"]');
-      if (m && m.content) return m.content;
-      const el = document.querySelector('[data-login]');
-      return el ? el.getAttribute('data-login') : null;
-    }).catch(() => null);
+    const liveSession = async () => {
+      try {
+        return (await context.cookies('https://github.com')).some(c => c.name === 'user_session' && c.value);
+      } catch { return false; }
+    };
+    const visit = async () => {
+      await page.goto(CHECK_URL, { waitUntil: 'domcontentloaded' }).catch(e => {
+        console.log(`⚠️  навигация не задалась: ${e.message}`);
+      });
+      return {
+        verified: !/\/login/.test(page.url()),
+        login: await page.evaluate(() => {
+          const m = document.querySelector('meta[name="user-login"]');
+          if (m && m.content) return m.content;
+          const el = document.querySelector('[data-login]');
+          return el ? el.getAttribute('data-login') : null;
+        }).catch(() => null),
+      };
+    };
+
+    let { verified, login: pageLogin } = await visit();
+
+    // Браузер сессионную куку не поднял — значит берём её из БД профиля и заходим ещё раз.
+    if (!await liveSession()) {
+      const fromDb = cookiesFromProfileDb(profileDir);
+      if (fromDb.length) {
+        await context.addCookies(fromDb).catch(e => {
+          console.log(`⚠️  куки из БД не принялись: ${e.message}`);
+        });
+        console.log(`   сессия взята из БД профиля (${fromDb.length} кук)`);
+        await new Promise(r => setTimeout(r, 500));
+        ({ verified, login: pageLogin } = await visit());
+      }
+    }
 
     console.log(verified ? `🔓 сессия жива${pageLogin ? ` (${pageLogin})` : ''}`
                          : '⚠️  settings увёл на /login — живость не подтверждена, снимаю снимок как непроверенный');

@@ -7925,6 +7925,12 @@ async function handleGhAvailable(req, res) {
                 sessionFrom: sources.length ? `${sources[0].tag}/${sources[0].label}` : null,
                 sessionAgeDays: sources.length
                     ? Math.round(gsl.freshnessMs(sources[0]) / 86400000) : null,
+                // Живость сессии и НАЛИЧИЕ куки — разные факты (14.12). GitHub держит
+                // user_session 14 суток: профиль с кукой от 11.11 индекс показывал «есть
+                // сессия», а харвест отвечал «нет живой». Подсказка в списке, не запрет:
+                // кука могла пережить срок, и харвест всё равно скажет правду.
+                sessionStale: sources.length
+                    ? sources.every(x => gsl.isStaleSession(x.lastUpdate)) : null,
                 allSourcesBusy: sources.length > 0 && free.length === 0,
             };
         });

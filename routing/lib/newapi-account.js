@@ -794,7 +794,12 @@ const msToChromeTime = ms => (Number(ms) + CHROME_EPOCH_OFFSET_MS) * 1000;
 // а readonly-открытие оригинала всё равно требует создать -wal/-shm рядом.
 // Возвращаем [{ host, name, value, lastUpdate }]; host без ведущей точки,
 // lastUpdate — мс epoch (по нему решаем, чья ротация свежее, см. effectiveCookieHeader).
-function readProfileCookies(profileDir) {
+// opts.attrs — добрать к записи атрибуты куки (path/secure/httpOnly/sameSite/expires).
+// Нужно тому, кто собирает storageState ИЗ БД, а не из живого браузера: у `__Host-`
+// кук атрибуты не косметика, с неверными Chromium молча её выбросит. По умолчанию
+// выключено — прежние вызовы получают ровно те же записи, что и раньше.
+function readProfileCookies(profileDir, opts) {
+    const attrs = !!(opts && opts.attrs);
     const src = cookieDbPath(profileDir);
     if (!src) return [];
     // 🪤 Ключа может не быть ЗАКОННО, и это не повод сдаваться. Playwright при
@@ -821,7 +826,9 @@ function readProfileCookies(profileDir) {
         const db = new Database(tmp, { readonly: true });
         let rows;
         try {
-            rows = db.prepare('SELECT host_key, name, value, encrypted_value, last_update_utc FROM cookies').all();
+            rows = db.prepare(attrs
+                ? 'SELECT host_key, name, value, encrypted_value, last_update_utc, expires_utc, path, is_secure, is_httponly, samesite FROM cookies'
+                : 'SELECT host_key, name, value, encrypted_value, last_update_utc FROM cookies').all();
         } finally { db.close(); }
         const out = [];
         for (const r of rows) {
@@ -833,12 +840,23 @@ function readProfileCookies(profileDir) {
             const value = hasEnc
                 ? (key ? decryptCookieValue(enc, key) : null)
                 : (typeof r.value === 'string' && r.value ? r.value : null);
-            if (value) out.push({
+            if (!value) continue;
+            const rec = {
                 host: String(r.host_key || '').replace(/^\./, ''),
                 name: r.name,
                 value,
                 lastUpdate: r.last_update_utc ? chromeTimeToMs(r.last_update_utc) : 0,
-            });
+            };
+            if (attrs) {
+                // В БД срок тоже в микросекундах от 1601. Ноль/мусор = сессионная кука.
+                const expMs = Number(r.expires_utc) > 0 ? chromeTimeToMs(r.expires_utc) : 0;
+                rec.path = r.path || '/';
+                rec.secure = !!r.is_secure;
+                rec.httpOnly = !!r.is_httponly;
+                rec.expires = expMs > 0 ? expMs : -1;            // -1 — как у Playwright
+                rec.sameSite = ['no_restriction', 'lax', 'strict'][Number(r.samesite)] || 'lax';
+            }
+            out.push(rec);
         }
         return out;
     } catch {

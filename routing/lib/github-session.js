@@ -138,6 +138,21 @@ const INDEX_VERSION = 1;
 let lastScanStats = null;
 function scanStats() { return lastScanStats; }
 
+// Возраст живой сессии. GitHub держит `user_session` 14 суток с последнего визита,
+// поэтому «кука есть» и «сессия жива» — разные факты. До 14.12 индекс показывал
+// второе по первому: на маке профили с сессией от 11–19.11 числились живыми,
+// заселение шло в мёртвую сессию и молча открывало регистрацию без логина.
+const SESSION_TTL_DAYS = 14;
+function sessionAge(lastUpdate) {
+    const last = Number(lastUpdate);
+    if (!last) return null;
+    return Math.floor((Date.now() - last) / 86400000);
+}
+function isStaleSession(lastUpdate) {
+    const age = sessionAge(lastUpdate);
+    return age != null && age > SESSION_TTL_DAYS;
+}
+
 function cookiesMtime(dir) {
     try {
         const file = nac.cookieDbPath(dir);
@@ -220,6 +235,8 @@ function scanProfiles() {
         out.push({
             tag: p.root.tag, host: p.root.host, label: p.label, dir: p.dir,
             login: rec.login, hasUserSession: rec.hasUserSession, lastUpdate: rec.lastUpdate,
+            sessionAgeDays: sessionAge(rec.lastUpdate),
+            stale: !!rec.hasUserSession && isStaleSession(rec.lastUpdate),
             archived: isArchivedLabel(p.label),
         });
     }
@@ -299,6 +316,8 @@ function profilesFromIndex() {
             login: rec.login,
             hasUserSession: !!rec.hasUserSession,
             lastUpdate: rec.lastUpdate || 0,
+            sessionAgeDays: sessionAge(rec.lastUpdate),
+            stale: !!rec.hasUserSession && isStaleSession(rec.lastUpdate),
             archived: isArchivedLabel(r.label),
         });
     }
@@ -493,5 +512,6 @@ module.exports = {
     indexInfo, profilesFromIndex, transferableProfile, indexOutdatedDirs,
     indexByLogin, usedOnHost, freshnessMs,
     cachePath, readCache, writeCache, cacheAgeMs, cacheStale, cacheLive, userSessionCookie,
+    sessionAge, isStaleSession, SESSION_TTL_DAYS,
     seedPayload,
 };

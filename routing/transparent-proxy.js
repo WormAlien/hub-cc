@@ -9602,7 +9602,26 @@ async function arKeepaliveSpawn() {
     }
 }
 
-const AR_MODELS_CACHE = { data: null, ts: 0, TTL: 300_000 };
+// 🔴 Кеш ПО КЛЮЧУ, а не один на всех. Каталог AgentRouter зависит от группы аккаунта:
+// замер 14.12.2026 - группа `core` отдаёт 3 модели (включая gemini-4-carbon/neon),
+// группа `default` - одну, без gemini. Общий слот означал, что каталог `default`
+// «побеждал» и gemini пропадал из вкладки, пока человек не делал активным core-ключ.
+const AR_MODELS_CACHE = new Map();
+const AR_MODELS_TTL = 300_000;
+function arModelsCacheGet(key) {
+    const hit = AR_MODELS_CACHE.get(key);
+    if (!hit) return null;
+    if (Date.now() - hit.ts >= AR_MODELS_TTL) { AR_MODELS_CACHE.delete(key); return null; }
+    return hit.data;
+}
+function arModelsCacheSet(key, data) {
+    AR_MODELS_CACHE.set(key, { data, ts: Date.now() });
+    // Пул на 50 аккаунтов: держим кеш конечным, иначе он растёт на каждый ключ.
+    if (AR_MODELS_CACHE.size > 64) {
+        const oldest = [...AR_MODELS_CACHE.entries()].sort((a, b) => a[1].ts - b[1].ts)[0];
+        if (oldest) AR_MODELS_CACHE.delete(oldest[0]);
+    }
+}
 const AR_CC_HEADERS = {
     'user-agent': 'claude-cli/2.1.158 (external, sdk-cli)',
     'anthropic-version': '2023-06-01',
@@ -16007,14 +16026,19 @@ async function handleArModels(req, res) {
     const catalogRows = rows => (Array.isArray(rows) ? rows : [])
         .filter(m => m && typeof m.id === 'string' && m.id);
     let timeout = null;
+    // api_key объявлен ДО try: он нужен и в catch (там берём закешированный каталог
+    // именно этого ключа), а из области try он туда не виден.
+    let modelsKey = '';
     try {
         const url = new URL(req.url, `http://${req.headers.host}`);
         const api_key = url.searchParams.get('api_key');
         const force = url.searchParams.get('force') === '1';
         if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
+        modelsKey = api_key;
 
-        if (AR_MODELS_CACHE.data && Date.now() - AR_MODELS_CACHE.ts < AR_MODELS_CACHE.TTL && !force) {
-            return jsonRes(res, 200, { ok: true, models: catalogRows(AR_MODELS_CACHE.data),
+        const cachedForKey = arModelsCacheGet(api_key);
+        if (cachedForKey && !force) {
+            return jsonRes(res, 200, { ok: true, models: catalogRows(cachedForKey),
                                        cached: true, source: 'cache', stale: false });
         }
         const controller = new AbortController();
@@ -16033,12 +16057,12 @@ async function handleArModels(req, res) {
             owned_by: m.owned_by,
             supported_endpoint_types: m.supported_endpoint_types || [],
         }));
-        AR_MODELS_CACHE.data = models;
-        AR_MODELS_CACHE.ts = Date.now();
+        arModelsCacheSet(api_key, models);
         jsonRes(res, 200, { ok: true, models, cached: false, source: 'live', stale: false });
     } catch (e) {
-        const cached = Array.isArray(AR_MODELS_CACHE.data);
-        jsonRes(res, 502, { ok: false, models: cached ? catalogRows(AR_MODELS_CACHE.data) : [],
+        const staleModels = arModelsCacheGet(modelsKey);
+        const cached = Array.isArray(staleModels);
+        jsonRes(res, 502, { ok: false, models: cached ? catalogRows(staleModels) : [],
                            cached, stale: cached, source: cached ? 'cache' : 'none',
                            status: Number(e.status) || null, error: e.message,
                            ...(cached ? { note: 'Stale cached catalog; refresh failed' } : {}) });

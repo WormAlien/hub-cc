@@ -1917,7 +1917,7 @@ function randomThemeId() {
   #finTab .tip h4{margin:0 0 4px;font:11px var(--mono);color:var(--dim);font-weight:400}
   #finTab .tip s{text-decoration:none;display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px}
   #finTab #finDayTip{width:max-content;max-width:calc(100vw - 16px);pointer-events:none;position:fixed;z-index:1000}
-  #finTab .finHistory{margin-top:16px;padding:20px;border:1px solid var(--lineSoft);border-radius:12px;background:var(--surface);color:var(--ink)}
+  #finTab .finHistory{margin-top:16px;padding:20px;border:1px solid var(--lineSoft);border-radius:12px;background:var(--surface);color:var(--ink);overflow:hidden}
   #finTab .finHistory header,#finTab .finHistory footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
   #finTab .finHistory footer,#finTab .finHistory output{font:12px var(--mono);color:var(--dim)}
   #finTab .finHistory output{color:var(--ink)}
@@ -1926,6 +1926,7 @@ function randomThemeId() {
   #finTab .finScroll{overflow-x:auto;padding:14px 3px;min-width:0}
   #finTab .finGrid{display:grid;grid-template-rows:20px repeat(7,16px);gap:3px;align-items:center;font:11px var(--mono);color:var(--dim)}
   #finTab .finDay{display:block;height:16px;border-radius:3px;background:color-mix(in oklab,var(--spend) var(--heat),var(--lineSoft))}
+  #finTab .finSlot{display:block;height:16px;border-radius:3px;background:var(--lineSoft);opacity:.45}
   #finTab .finDay:hover,#finTab .finDay:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
   #finTab .finScale{display:flex;gap:3px;align-items:center}
   #finTab .finScale i{width:13px;height:13px}
@@ -5170,6 +5171,9 @@ async function loadCalendar() {
       const level = values[i]>0 ? Math.ceil(4*Math.sqrt(values[i]/peak)) : 0;
       cells += `<span class="finDay" data-day="${i}" style="grid-area:${day+2} / ${week+2};--heat:${level*25}%"></span>`;
     });
+    const tailWeek = Math.floor((dates.length-1+offset)/7), tailDay = (dates.length-1+offset)%7;
+    for (let d = tailDay+1; d < 7; d++)
+      cells += `<span class="finSlot" aria-hidden="true" style="grid-area:${d+2} / ${tailWeek+2}"></span>`;
     const scale = [0,25,50,75,100].map(n=>`<i class="finDay" style="--heat:${n}%"></i>`).join('');
     box.innerHTML = `<div class="finScroll"><div class="finGrid" style="grid-template-columns:26px repeat(${weeks},minmax(14px,1fr))">
       <span style="grid-area:2/1">Пн</span><span style="grid-area:4/1">Ср</span><span style="grid-area:6/1">Пт</span><span style="grid-area:8/1">Вс</span>${cells}</div></div>

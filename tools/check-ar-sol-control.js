@@ -190,7 +190,9 @@ async function withCatalog(cache, outcome, run) {
     const touches = [];
     const timers = new Set();
     const upstreamRequests = [];
-    const code = `${cutFunction('jsonRes')}\n${cutFunction('handleArModels')}\nreturn handleArModels;`;
+    const code = `${cutFunction('jsonRes')}\n${cutFunction('arModelsCacheGet')}
+${cutFunction('arModelsCacheSet')}
+${cutFunction('handleArModels')}\nreturn handleArModels;`;
     fs.writeFileSync(path.join(evidence, 'catalog-handler.js'), code);
     return withServer((req, res) => {
         upstreamRequests.push(req.url);
@@ -198,7 +200,7 @@ async function withCatalog(cache, outcome, run) {
         res.end(outcome.raw === undefined ? JSON.stringify(outcome.data) : outcome.raw);
     }, async (upstreamPort) => {
         const dependencies = {
-            AR_MODELS_CACHE: cache, AR_BASE_URL: 'https://agentrouter.org', AR_CC_HEADERS: { 'x-app': 'cli' },
+            AR_MODELS_CACHE: cache, AR_MODELS_TTL: 300_000, AR_BASE_URL: 'https://agentrouter.org', AR_CC_HEADERS: { 'x-app': 'cli' },
             fs: guardedObject(touches, 'fs'), poolRestoreTiers: forbidden(touches, 'poolRestoreTiers'),
             setTimeout: () => { const timer = {}; timers.add(timer); return timer; },
             clearTimeout: (timer) => timers.delete(timer),
@@ -572,7 +574,7 @@ test('statusline', 'real statusline keeps Sol identity, balance and check-in but
 });
 
 test('catalogfailure', 'actual AgentRouter catalog HTTP failures are explicit errors, never valid empty success', async () => {
-    const cache = { data: null, ts: 0, TTL: 300_000 };
+    const cache = new Map();
     const outcome = await withCatalog(cache, { status: 503, data: { error: 'fixture unavailable' } }, async (port) => {
         const reply = await request(port, '/__switch/api/ar/models?api_key=fixture-not-live&force=1');
         assert.equal(reply.body.ok, false, `HTTP failure must not masquerade as valid empty catalog: ${JSON.stringify(reply)}`);
@@ -584,7 +586,7 @@ test('catalogfailure', 'actual AgentRouter catalog HTTP failures are explicit er
         assert.equal(reply.body.cached, false);
         return reply;
     });
-    assert.equal(cache.data, null, 'failed catalog cannot poison the successful cache');
+    assert.equal(cache.size, 0, 'failed catalog cannot poison the successful cache');
     assert.equal(outcome.timersRemaining, 0, 'catalog timer is always cleared');
     fs.writeFileSync(path.join(evidence, 'catalogfailure-reply.json'), JSON.stringify(outcome, null, 2) + '\n');
 });
@@ -597,8 +599,8 @@ test('catalogpassthrough', 'live and cached AgentRouter catalogs pass provider r
         { id: 'GPT-6.1-SOL' }, { id: 'gpt-6.1-sol[1m]' }, { id: ' gpt-5.6-sol ' },
         { id: 'gpt-6.1-sol-preview' },
     ];
-    const cache = { data: rows, ts: Date.now(), TTL: 300_000 };
-    const cacheBefore = JSON.stringify(cache.data);
+    const cache = new Map([['fixture-not-live', { data: rows, ts: Date.now() }]]);
+    const cacheBefore = JSON.stringify(cache.get('fixture-not-live').data);
     const evidenceRows = [];
     const cached = await withCatalog(cache, { status: 200, data: { data: rows } }, async (port) => {
         const reply = await request(port, '/__switch/api/ar/models?api_key=fixture-not-live');
@@ -610,7 +612,7 @@ test('catalogpassthrough', 'live and cached AgentRouter catalogs pass provider r
         return reply;
     });
     assert.equal(cached.upstreamRequests.length, 0, 'normal cache hit must not call a provider');
-    assert.equal(JSON.stringify(cache.data), cacheBefore, 'filtering a historical cache response does not rewrite owner/cache state');
+    assert.equal(JSON.stringify(cache.get('fixture-not-live').data), cacheBefore, 'filtering a historical cache response does not rewrite owner/cache state');
     evidenceRows.push(cached);
     const live = await withCatalog(cache, { status: 200, data: { data: rows } }, async (port) => {
         const reply = await request(port, '/__switch/api/ar/models?api_key=fixture-not-live&force=1');
@@ -623,7 +625,7 @@ test('catalogpassthrough', 'live and cached AgentRouter catalogs pass provider r
         return reply;
     });
     assert.equal(live.upstreamRequests.length, 1);
-    assert.deepEqual(cache.data.map(({ id }) => id), rows.map(({ id }) => id));
+    assert.deepEqual(cache.get('fixture-not-live').data.map(({ id }) => id), rows.map(({ id }) => id));
     evidenceRows.push(live);
     const empty = await withCatalog(cache, { status: 200, data: { data: [] } }, async (port) => {
         const reply = await request(port, '/__switch/api/ar/models?api_key=fixture-not-live&force=1');
@@ -632,7 +634,7 @@ test('catalogpassthrough', 'live and cached AgentRouter catalogs pass provider r
         assert.equal(reply.body.error, undefined);
         return reply;
     });
-    assert.deepEqual(cache.data, [], 'a successful empty list replaces old cached availability');
+    assert.deepEqual(cache.get('fixture-not-live').data, [], 'a successful empty list replaces old cached availability');
     const emptyCached = await withCatalog(cache, { status: 503, data: {} }, async (port) => request(port, '/__switch/api/ar/models?api_key=fixture-not-live'));
     assert.equal(emptyCached.upstreamRequests.length, 0);
     assert.equal(emptyCached.value.body.ok, true);
@@ -644,11 +646,11 @@ test('catalogpassthrough', 'live and cached AgentRouter catalogs pass provider r
 test('catalogtransport', 'transport or invalid catalog responses report errors and stale cache provenance without renewing availability', async () => {
     const initial = [{ id: 'gpt-6.1-sol' }, { id: 'gpt-6-astra' }, { id: 'gpt-5.6-sol' }];
     const scenarios = [
-        { name: 'transport no cache', cache: { data: null, ts: 0, TTL: 300_000 }, outcome: { status: 200, transportError: 'fixture connection failure' }, expectedStatus: null },
-        { name: 'transport with cache', cache: { data: initial, ts: Date.now() - 600_000, TTL: 300_000 }, outcome: { status: 200, transportError: 'fixture connection failure' }, expectedStatus: null },
-        { name: 'HTTP with cache', cache: { data: initial, ts: Date.now() - 600_000, TTL: 300_000 }, outcome: { status: 503, data: {} }, expectedStatus: 503 },
-        { name: 'invalid JSON', cache: { data: null, ts: 0, TTL: 300_000 }, outcome: { status: 200, raw: 'not-json' }, expectedStatus: null },
-        { name: 'invalid envelope', cache: { data: null, ts: 0, TTL: 300_000 }, outcome: { status: 200, data: { error: 'not a catalog' } }, expectedStatus: null },
+        { name: 'transport no cache', cache: new Map(), outcome: { status: 200, transportError: 'fixture connection failure' }, expectedStatus: null },
+        { name: 'transport with cache', cache: new Map([['fixture-not-live', { data: initial, ts: Date.now() - 600_000 }]]), outcome: { status: 200, transportError: 'fixture connection failure' }, expectedStatus: null },
+        { name: 'HTTP with cache', cache: new Map([['fixture-not-live', { data: initial, ts: Date.now() - 600_000 }]]), outcome: { status: 503, data: {} }, expectedStatus: 503 },
+        { name: 'invalid JSON', cache: new Map(), outcome: { status: 200, raw: 'not-json' }, expectedStatus: null },
+        { name: 'invalid envelope', cache: new Map(), outcome: { status: 200, data: { error: 'not a catalog' } }, expectedStatus: null },
     ];
     const evidenceRows = [];
     for (const scenario of scenarios) {
@@ -659,8 +661,9 @@ test('catalogtransport', 'transport or invalid catalog responses report errors a
             assert.equal(reply.status, 502);
             assert.equal(reply.body.status, scenario.expectedStatus);
             assert.ok(reply.body.error);
-            if (scenario.cache.data) {
-                assert.deepEqual(reply.body.models.map(({ id }) => id), scenario.cache.data.map(({ id }) => id),
+            const scenarioCached = scenario.cache.get('fixture-not-live');
+            if (scenarioCached && scenarioCached.data) {
+                assert.deepEqual(reply.body.models.map(({ id }) => id), scenarioCached.data.map(({ id }) => id),
                     'stale cache keeps the full provider catalog, no hardcoded filtering');
                 assert.equal(reply.body.cached, true);
                 assert.equal(reply.body.stale, true);

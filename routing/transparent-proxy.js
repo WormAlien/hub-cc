@@ -21611,7 +21611,23 @@ async function baiBalance(target, opts = {}) {
 }
 
 function kkApplyBalance(target, bal) { return newapiApplyBalance(target, bal, { provider: 'kktoken' }); }
-function dsApplyBalance(target, bal) { return newapiApplyBalance(target, bal, { provider: 'deepseek' }); }
+function dsApplyBalance(target, bal) {
+    const r = newapiApplyBalance(target, bal, { provider: 'deepseek' });
+    // 🪤 `newapiApplyBalance` пишет цифру ТОЛЬКО на ветви `live`: у мёртвого ключа
+    // `balance` остаётся прежним или отсутствует, и в таблице не видно, что он именно
+    // В МИНУСЕ, а не просто пуст (владелец 14.12.2026: «а ключи где, я же 3 кидал» —
+    // ждал увидеть −4.73, а видел ноль). У официального DeepSeek минус приходит
+    // штатно в `/user/balance`, поэтому храним его в родной валюте. В `balance` (USD)
+    // по-прежнему 0: минус не должен попадать в сумму «Общий запас».
+    if (target && bal && bal.status === 'dead' && typeof bal.balanceLocal === 'number') {
+        target.currency = bal.currency || 'CNY';
+        target.currencySymbol = bal.currencySymbol || '¥';
+        target.currencyRate = bal.currencyRate || null;
+        target.balanceLocal = bal.balanceLocal;
+        target.balance = 0;
+    }
+    return r;
+}
 function opmApplyBalance(target, bal) { return newapiApplyBalance(target, bal, { provider: 'openmo' }); }
 function nsApplyBalance(target, bal) {
     // Ряд недельного остатка для часового окна: одна точка на каждый чек, не больше

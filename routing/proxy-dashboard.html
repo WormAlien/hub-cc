@@ -20112,7 +20112,25 @@ function newapiBalanceCell(s, kJ, prov, sym = '$', keyOk = isRealKey) {
   // забыли, поэтому вкладка показывала «—» у ВСЕХ десяти аккаунтов. Остальные 11
   // шлюзов ходят по умолчанию, их поведение не меняется.
   if (!keyOk(s.api_key)) return NO_KEY_BALANCE;   // ключа нет — считать нечего
-  if (s.status === 'dead') return '<span class="text-crimson text-sm" title="ключ мёртв">🔴</span>';
+  // 🪤 Мёртвый ключ с ИЗВЕСТНОЙ цифрой в родной валюте показывает её, а не голый 🔴.
+  // Так бывает у площадок, которые называют ОТРИЦАТЕЛЬНЫЙ баланс (`/user/balance`
+  // официального DeepSeek: `-4.73 CNY`, `is_available:false`) и у юаневых панелей.
+  // Голый 🔴 в этом случае скрывал единственное, что объясняет смерть ключа: владелец
+  // 14.12.2026 спрашивал «а ключи где, я же 3 кидал», видя красную точку вместо −4.73.
+  // Затрагивает только валютные панели (`currencyRate > 1`), у долларовых всё как прежде.
+  if (s.status === 'dead') {
+    const deadTip = `ключ мёртв${s.balanceError ? ' · ' + s.balanceError : ''}`;
+    const hasLocalDead = typeof s.balanceLocal === 'number' && s.currencySymbol && Number(s.currencyRate) > 1;
+    if (hasLocalDead) {
+      return `<span class="inline-flex flex-col items-center" title="${esc(deadTip)}">`
+        + `<span class="inline-flex items-center gap-1">`
+        + `<button onclick='${prov}CheckBalance(${kJ})' class="font-mono text-[13px] font-semibold text-crimson hover:underline leading-none">`
+        + `${s.currencySymbol}${Number(s.balanceLocal).toFixed(2)}</button>`
+        + `<span class="text-sm">🔴</span></span>`
+        + `<span class="font-mono text-[9px] text-muted leading-none mt-0.5">в минусе</span></span>`;
+    }
+    return `<span class="text-crimson text-sm" title="${esc(deadTip)}">🔴</span>`;
+  }
 
   const editTip = s.balanceSource === 'anchor'
     ? `Вписать баланс заново (сейчас ${sym}${(s.balanceAnchor ?? 0).toFixed(2)} от ${s.anchoredAt ? new Date(s.anchoredAt).toLocaleDateString('ru-RU') : '—'}). Пусто = сбросить.`
@@ -27622,6 +27640,7 @@ function renderXc() {
         ${ghCredBtn(s, 'xc', idJ)}
         ${actBtn(`xcOpenLk(${idJ})`,    noKey ? 'Зарегистрироваться по рефке (браузер аккаунта)' : 'Открыть браузер аккаунта (баланс xingchi)', '🌐', 'violet')}
         ${s.login && s.login.password ? actBtn(`xcRelogin(${idJ})`, 'Поднять сессию панели входом по паролю (нужна для ежедневного Claim). Занимает ~20 с', '🔓', 'emerald') : ''}
+        ${xcCredBtn(s)}
         ${actBtn(`xcDelete(${idJ})`,    'Удалить аккаунт',        '🗑', 'crimson')}
       </td>
     </tr>`;
@@ -27817,6 +27836,33 @@ async function xcRelogin(id) {
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = '🔓'; }
   }
+}
+
+// Кнопка «👤 креды» в строке пула Xingchi: логин и пароль аккаунта.
+//
+// 🔴 Зачем это вообще нужно. Пароль - единственный вход, когда пара токенов панели
+// потеряна (`refresh` одноразовый, а кук у панели нет вовсе). Без этой кнопки пароль
+// лежал в записи пула, но достать его можно было только руками из JSON.
+//
+// 🪤 Показываем ТОЛЬКО когда пароль есть: у аккаунтов, заведённых вручную или через
+// GitHub-профиль, поля `login` нет, и кнопка была бы пустышкой. Меню - общий `popMenu`,
+// поэтому не заводим третье окно на страницу.
+function xcCredBtn(s) {
+  const creds = s.login || {};
+  if (!creds.password) return '';
+  const email = creds.email || s.email || '';
+  const pw = creds.password;
+  const items = [
+    { icon: '📋', label: 'скопировать логин', run: `copyToClipboard(${JSON.stringify(email)}, 'логин ${email} скопирован')`,
+      hint: email },
+    { icon: '🔑', label: 'скопировать пароль', run: `copyToClipboard(${JSON.stringify(pw)}, 'пароль скопирован')`,
+      hint: 'пароль этого аккаунта Xingchi' },
+    { icon: '📦', label: 'логин и пароль вместе', run: `copyToClipboard(${JSON.stringify(email + '\n' + pw)}, 'логин и пароль скопированы (две строки)')`,
+      hint: 'Две строки подряд: логин, затем пароль - удобно вставлять в форму входа' },
+  ];
+  return `<button onclick='popMenu(event, ${esc(JSON.stringify(items)).replace(/'/g, '&#39;')})'
+    title="Креды Xingchi ${esc(email)}: логин, пароль и оба вместе. Нужны, когда сессия панели потеряна - вход по паролю восстанавливает Claim"
+    class="size-6 inline-flex items-center justify-center rounded-md border border-line-soft text-emerald hover:border-emerald/60 hover:bg-emerald/10 transition text-[12px]">👤</button>`;
 }
 
 async function xcDelete(id) {

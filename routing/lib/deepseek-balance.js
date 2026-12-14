@@ -178,18 +178,25 @@ async function readBalance(target, opts = {}) {
 
     if (d.is_available === false || total <= 0) {
         // Отрицательный или нулевой баланс: ключ принимается, но платить нечем.
+        // 🪤 `balance` (USD) отдаём 0 — в минус деньги хаба не уходят, и складывать
+        // минус в «Общий запас» нельзя. Но `balanceLocal` отдаём НАСТОЯЩИЙ, включая
+        // отрицательный: иначе в таблице стоит `¥0.00`, и по ней не понять, что ключ
+        // в долгах, а не просто пуст (владелец 14.12.2026: «а ключи где, я же 3 кидал» —
+        // ровно этот случай: человек ждал цифру −4.73, а видел ноль).
         return {
             status: 'dead',
             balanceSource: 'key',
             balance: 0,
-            balanceLocal: 0,
-            granted: 0,
+            balanceLocal: total,
+            granted: granted == null ? 0 : granted,
             spent: null,
             currency,
             currencySymbol: currency === 'CNY' ? '¥' : '$',
             currencyRate: Math.round(fx.cnyPerUsd * 100) / 100,
             fxEstimated: fx.estimated,
-            error: d.is_available === false ? 'is_available=false (нет средств)' : 'нулевой баланс',
+            error: d.is_available === false
+                ? (total < 0 ? `в минусе (${total} ${currency})` : 'is_available=false (нет средств)')
+                : 'нулевой баланс',
         };
     }
 

@@ -289,7 +289,8 @@ test('the production Gateway SPI advertises exactly the hooked tabs, reuses scop
     const expected = [...Object.keys(endpoints), 'ourtoken', 'cun', 'svrtr', 'helpcoder', 'conduit', 'vyce_openai', 'freemodel', 'fm_openai', 'gemini'];
     const factory = source.match(/const pickerCatalogs = createPickerCatalogRegistry\(\{.*?\}\);/s)[0];
     const feed = new Function('createPickerCatalogRegistry', 'ROUTE_EP', 'AR_PROXY_PORT', 'refreshHubPickerVisibility',
-        factory + '; return pickerCatalogs')(registry, endpoints, undefined, () => {});
+        'arUnionCatalogForPicker',
+        factory + '; return pickerCatalogs')(registry, endpoints, undefined, () => {}, () => null);
     const scopedReads = [];
     const scoped = p => ({ snapshot: () => ({ models: [{ id: p }], complete: true, freshForMs: 300 }),
         availability() { scopedReads.push(p); return id => id === p ? 'listed' : 'missing'; } });

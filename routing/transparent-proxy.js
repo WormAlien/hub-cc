@@ -17375,10 +17375,49 @@ function agentRouterCatalogScope() {
     } catch { return null; }
 }
 
+// 🔴 Каталог AgentRouter для пикера - ОБЪЕДИНЕНИЕ по группам аккаунтов. Замер 14.12.2026:
+// группа `core` отдаёт 3 модели (gemini-4-carbon/neon), `default` - одну, без gemini.
+// Конвертер (`:20132`) ходит одним активным ключом, поэтому при default-аккаунте gemini
+// числились «недоступными» в публикации, хотя шлюз их отдаёт. Спрашиваем по одному ключу
+// на группу (по-ключевой кеш уже есть в arModelsCacheGet/Set) и объединяем.
+async function arUnionCatalogForPicker() {
+    let pool = [];
+    try { pool = arLoad() || []; } catch { return null; }
+    const perGroup = new Map();
+    for (const s of pool) {
+        if (!s || !isRealKey(s.api_key) || s.status === 'dead') continue;
+        const g = String(s.group || '(нет)');
+        if (!perGroup.has(g)) perGroup.set(g, s);
+    }
+    if (!perGroup.size) return null;
+    const models = new Map();
+    let complete = true;
+    for (const s of perGroup.values()) {
+        let rows = arModelsCacheGet(s.api_key);
+        if (!rows) {
+            try {
+                const resp = await fetch(`${AR_BASE_URL}/v1/models`, {
+                    headers: { ...AR_CC_HEADERS, 'Authorization': `Bearer ${s.api_key}` },
+                    signal: AbortSignal.timeout(4500),
+                });
+                if (resp.status !== 200) { complete = false; continue; }
+                const body = await resp.json();
+                if (!body || !Array.isArray(body.data)) { complete = false; continue; }
+                rows = body.data.filter(m => m && typeof m.id === 'string' && m.id);
+                arModelsCacheSet(s.api_key, rows);
+            } catch { complete = false; continue; }
+        }
+        for (const m of rows) if (!models.has(m.id)) models.set(m.id, m);
+    }
+    if (!models.size) return null;
+    return { data: [...models.values()], complete };
+}
+
 const pickerCatalogs = createPickerCatalogRegistry({
     providers: [...Object.keys(ROUTE_EP).filter(p => !['premier', 'talos', 'agentrouter'].includes(p)),
         'ourtoken', 'cun', 'svrtr', 'helpcoder', 'conduit', 'vyce_openai', 'freemodel', 'fm_openai', 'gemini'],
-    agentRouterPort: AR_PROXY_PORT, agentRouterScope: () => agentRouterCatalogScope(), onChange: refreshHubPickerVisibility,
+    agentRouterPort: AR_PROXY_PORT, agentRouterScope: () => agentRouterCatalogScope(),
+    agentRouterCatalog: arUnionCatalogForPicker, onChange: refreshHubPickerVisibility,
 });
 const scheduledPickerCatalogs = new Map([['premier', PM_MODEL_CATALOG], ['talos', TQ_MODEL_CATALOG],
     ['agentrouter', { refresh: pickerCatalogs.refreshAgentRouter }]]);

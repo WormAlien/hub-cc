@@ -18,7 +18,7 @@ function parseListing(body, { scopeComplete = false, rows = body?.data, strings 
 }
 
 function createPickerCatalogRegistry({ providers: passive = [], agentRouterPort, agentRouterScope = () => true,
-    now = Date.now, ttlMs = 300_000, onChange = () => {} }) {
+    agentRouterCatalog = null, now = Date.now, ttlMs = 300_000, onChange = () => {} }) {
     const entries = new Map();
     const providers = new Set(['agentrouter', ...passive]);
     let agentRequest, checkedScope, agentNextAt = 0;
@@ -59,12 +59,22 @@ function createPickerCatalogRegistry({ providers: passive = [], agentRouterPort,
         agentRequest = (async () => {
             let listing;
             try {
-                // The converter supplies its own active credential. Do not call
-                // the keepalive, dashboard key/session handlers or quota APIs.
-                const response = await fetch(`http://127.0.0.1:${agentRouterPort}/v1/models`, {
-                    method: 'GET', redirect: 'error', signal: AbortSignal.timeout(4500),
-                });
-                if (response.status === 200) listing = parseListing(await response.json(), { scopeComplete: true });
+                if (agentRouterCatalog) {
+                    // 🔴 Каталог AgentRouter зависит от ГРУППЫ аккаунта: `core` отдаёт
+                    // gemini, `default` - нет (замер 14.12.2026). Пока источником был
+                    // конвертер с ОДНИМ активным ключом, половина моделей выглядела
+                    // «недоступной», стоило выбрать default-аккаунт. Вызывающий код
+                    // отдаёт объединение по группам; если он его не дал - старый путь.
+                    const body = await agentRouterCatalog();
+                    if (body) listing = parseListing(body, { scopeComplete: true });
+                } else {
+                    // The converter supplies its own active credential. Do not call
+                    // the keepalive, dashboard key/session handlers or quota APIs.
+                    const response = await fetch(`http://127.0.0.1:${agentRouterPort}/v1/models`, {
+                        method: 'GET', redirect: 'error', signal: AbortSignal.timeout(4500),
+                    });
+                    if (response.status === 200) listing = parseListing(await response.json(), { scopeComplete: true });
+                }
             } catch { /* failure is unknown, not an empty catalog */ }
             checkedScope = scope;
             agentNextAt = now() + (listing?.complete ? ttlMs : Math.min(ttlMs, 45_000));

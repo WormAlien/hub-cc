@@ -75,7 +75,9 @@ async function main() {
     if (mode !== 'register' && mode !== 'console') mode = isFreshProfile() ? 'register' : 'console';
 
     const ctx = await chromium.launchPersistentContext(profileDir, {
-        headless: false,
+        // 🪤 `XC_HEADLESS=1` - только для гейтов и разбора: окно не мешает и не требует
+        // ручного закрытия. Боевой путь всегда с окном, иначе человек не увидит кабинет.
+        headless: process.env.XC_HEADLESS === '1',
         viewport: null,                          // иначе страница заперта в 1280x800
         args: [
             '--window-size=600,1000', '--window-position=60,40',
@@ -96,6 +98,72 @@ async function main() {
 
     const page = ctx.pages()[0] || await ctx.newPage();
 
+    // 🔴 ЗАСЕВ СЕССИИ. Авторега регистрирует аккаунт в Camoufox (Firefox), поэтому у
+    // такого аккаунта профиля Chromium нет вовсе - кнопка 🌐 открывала пустой профиль,
+    // то есть окно входа. Хаб передаёт пару токенов панели из пула (`panel`), и её
+    // достаточно: вход у панели живёт в localStorage, а не в куке.
+    //
+    // 🪤 Порядок важен: сначала открываем ЛЮБУЮ страницу origin (localStorage привязан к
+    // origin, на about:blank его не видно), пишем токены, и только потом идём в кабинет -
+    // иначе SPA успеет отрендерить форму входа и увести на /login.
+    // 🪤 ПАРА БЕРЁТСЯ ИЗ ПУЛА САМА, если хаб её не передал. env-путь требует, чтобы новый
+    // код был в памяти хаба (то есть рестарта дашборда). А чтение того же файла пула даёт
+    // засев сразу после правки скрипта: он запускается на каждый клик и читается с диска.
+    // Файл наш, локальный, формат стабилен; ищем строго по своему id - чужого не возьмём.
+    const seedRaw = process.env.XC_SEED_TOKENS || '';
+    function seedFromPool() {
+        const id = label.startsWith('acct_') ? label.slice(5) : '';
+        if (!id) return null;
+        try {
+            const file = path.join(__dirname, '..', 'routing', 'xingchi-sessions.json');
+            const rows = JSON.parse(fs.readFileSync(file, 'utf8'));
+            const row = (Array.isArray(rows) ? rows : []).find(r => String(r.id) === id);
+            const panel = (row && row.panel) || null;
+            if (!panel || typeof panel.refresh !== 'string' || panel.refresh.length < 20) return null;
+            return {
+                access: typeof panel.access === 'string' ? panel.access : '',
+                refresh: panel.refresh,
+                expiresAt: Number.isFinite(panel.expiresAt) ? panel.expiresAt : null,
+            };
+        } catch (e) {
+            log('пул не прочитан:', e && e.message);
+            return null;
+        }
+    }
+    const seed = seedRaw ? JSON.parse(seedRaw) : seedFromPool();
+    if (seed) {
+        try {
+            if (seed.refresh) {
+                await page.goto(PANEL_ORIGIN, { waitUntil: 'domcontentloaded' }).catch(() => {});
+                // 🪤 ОДНОЙ ПАРЫ ТОКЕНОВ НЕ ХВАТАЕТ. Замер 14.12: после записи `auth_token`
+                // и `refresh_token` SPA всё равно уводила на `/login?redirect=/keys`.
+                // Фронт решает «я вошёл» по `auth_user` (JSON объекта юзера с числовым id):
+                // без него роутер считает сессию пустой. Забираем объект тем же токеном
+                // через `/auth/me` и кладём рядом.
+                const user = await page.evaluate(async (t) => {
+                    try {
+                        const r = await fetch('/api/v1/auth/me', {
+                            headers: t.access ? { Authorization: 'Bearer ' + t.access } : {},
+                        });
+                        const j = await r.json();
+                        return (j && j.data) || null;
+                    } catch (e) { return null; }
+                }, seed);
+                await page.evaluate(({ t, user }) => {
+                    if (t.access) localStorage.setItem('auth_token', t.access);
+                    localStorage.setItem('refresh_token', t.refresh);
+                    if (t.expiresAt) localStorage.setItem('token_expires_at', String(t.expiresAt));
+                    if (user) localStorage.setItem('auth_user', JSON.stringify(user));
+                }, { t: seed, user });
+                log(user
+                    ? 'сессия панели засеяна из пула (пара токенов + auth_user)'
+                    : '⚠️ токены записаны, но /auth/me не ответил - вход может не подхватиться');
+            }
+        } catch (e) {
+            log('засев не удался:', e && e.message);
+        }
+    }
+
     // Регистрация по рефке: один переход СРАЗУ по ссылке с кодом — сайт кладёт код в
     // localStorage и больше переходов до входа не делает (человек проходит Turnstile и
     // вход руками). Отдельный прогрев корня не нужен: рефка сама открывается 200.
@@ -111,13 +179,17 @@ async function main() {
 
     // Вход держится в localStorage, а не в куке: у панели на этом движке признак «я
     // вошёл» — токен в localStorage + отсутствие формы пароля.
+    // 🪤 Проверяем входа ТЕМИ ЖЕ ключами, которые пишем сами. Первая версия смотрела
+    // `token`/`user` - их SPA не использует, и засеянный профиль объявлялся «формой
+    // входа» при полностью рабочем кабинете. Смотрим `auth_token`/`refresh_token`, URL
+    // и наличие поля пароля: этого достаточно, чтобы отличить вход от его отсутствия.
     await page.waitForTimeout(3500);
-    const loggedIn = await page.evaluate(() => {
-        const hasPw = !!document.querySelector('input[type=password]');
-        let tok = null;
-        try { tok = localStorage.getItem('token') || localStorage.getItem('access_token') || localStorage.getItem('user'); } catch {}
-        return !hasPw && !!tok;
-    }).catch(() => false);
+    const state = await page.evaluate(() => ({
+        url: location.href,
+        hasPw: !!document.querySelector('input[type=password]'),
+        token: localStorage.getItem('auth_token') || localStorage.getItem('refresh_token') || '',
+    })).catch(() => ({ url: '', hasPw: false, token: '' }));
+    const loggedIn = !state.hasPw && !/\/login/.test(state.url) && String(state.token).length > 20;
 
     if (mode === 'register') {
         log('окно регистрации открыто — пройди Turnstile и вход руками; профиль сохранится сам');
@@ -126,6 +198,14 @@ async function main() {
     }
 
     log(`окно открыто: ${url} (профиль ${label}, режим ${mode})`);
+    // 🪤 В headless-режиме закрываемся сами: он существует для гейтов и для засева
+    // профиля без открытия окна, а не для работы человека. Ждать «закроют окно» там
+    // некому, и процесс висел бы до таймаута, теряя незаписанный localStorage.
+    if (process.env.XC_HEADLESS === '1') {
+        await page.waitForTimeout(1500);
+        await ctx.close();
+        process.exit(0);
+    }
     await new Promise(resolve => ctx.on('close', resolve));
     process.exit(0);
 }

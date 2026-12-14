@@ -106,6 +106,8 @@ function makeWorld(opts) {
     };
     const factory = new Function('deps', `
         const { napMs, logLine, killPortListeners, stopPortSoftly, portIsFree, keepaliveInstances, fetch, AbortSignal, A6_KEEPALIVE_PORT, A6_CONVERTER_PORT, a6Gateway } = deps;
+        // probeStatus с 01.12 шлёт заголовок локального перехода; в песочнице его нет.
+        const customIdentityHeaders = () => ({});
         ${parts.join('\n')}
         return { keepaliveBring, portAnswers, probeStatus };
     `);

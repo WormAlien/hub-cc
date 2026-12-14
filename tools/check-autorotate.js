@@ -1092,6 +1092,73 @@ async function main() {
             'лимит на модель не считается концом аккаунта — ротация не жжёт пул зря');
     }
 
+    // 21. Nous (14.12.2026): отказ приходит по ЧАСОВОМУ окну, хотя неделя цела.
+    //     `429 This request costs about $0.02, more than the $0.01 left in your hourly
+    //     allowance and credit.` Ни одной фразы из OUT_OF_BALANCE_RE там не было,
+    //     rotateReason отвечал null — аккаунт с выжранным часом оставался активным,
+    //     и владелец видел `API Error: Request rejected (429)` при живых аккаунтах в пуле.
+    {
+        const NS_HOUR = JSON.stringify({
+            type: 'error',
+            error: {
+                type: 'rate_limit_error',
+                message: 'This request costs about $0.02, more than the $0.01 left in your '
+                    + 'hourly allowance and credit. Send a shorter request, wait 49m, or use a '
+                    + 'usage reset, upgrade your plan or buy a credit pack in the Nous console.',
+            },
+        });
+        const rotate = new Function('deps', `
+            ${cutConst(kaSrc, 'OUT_OF_BALANCE_RE')}
+            ${cutConst(kaSrc, 'DEAD_KEY_RE')}
+            ${cutFn(kaSrc, 'function rotateReason(')}
+            return rotateReason;
+        `)({});
+        check(rotate(429, Buffer.from(NS_HOUR)) === 'out-of-balance',
+            'nous: «left in your hourly allowance» на 429 распознан как конец квоты');
+
+        // Числа из отказа: сколько стоит запрос и сколько осталось В ЧАСОВОМ окне.
+        // Остаток обязан лечь в quotaHour, а НЕ в недельный balance: иначе аккаунт с
+        // $1.53 на неделе объявлялся бы пустым до конца недели.
+        const num = new Function('deps', `
+            ${cutFn(kaSrc, 'function moneyNum(')}
+            ${cutFn(kaSrc, 'function neededUsd(')}
+            ${cutFn(kaSrc, 'function leftUsd(')}
+            return { neededUsd, leftUsd };
+        `)({});
+        check(num.neededUsd(NS_HOUR) === 0.02 && num.leftUsd(NS_HOUR) === 0.01,
+            `nous: числа из отказа разобраны (need ${num.neededUsd(NS_HOUR)}, left ${num.leftUsd(NS_HOUR)})`);
+
+        // У Nous ротация обязана смотреть на МИНИМУМ из двух окон: неделя $1.53 при часе
+        // $0.00 - аккаунт непригоден, хотя недельная цифра выглядит живой.
+        const tpSrc = src;
+        const moneyLeft = new Function('deps', `
+            const MONEY_GW = { ns: { quotaMode: false } };
+            ${cutFn(tpSrc, 'function moneyLeft(')}
+            return moneyLeft;
+        `)({});
+        const fresh = new Date().toISOString();
+        check(moneyLeft({ balance: 1.53, quotaHour: { used: 0.5, limit: 0.5, checkedAt: fresh } }, 'ns') === 0,
+            'nous: выжранный час делает аккаунт непригодным при живом недельном остатке');
+        const stale = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+        check(moneyLeft({ balance: 1.53, quotaHour: { used: 0.5, limit: 0.5, checkedAt: stale } }, 'ns') === 1.53,
+            'nous: протухший снимок часа не держит живой аккаунт вне пула');
+    }
+
+    // 22. AgentRouter (14.12.2026): ротация не сработала при полном пуле - дашборд был
+    //     недостижим. Keepalive :20133 поднялся с `DASHBOARD_URL` чужого порта (20999,
+    //     хвост прогона аудита в оболочке), каждая просьба о подмене умирала
+    //     `ECONNREFUSED`, а клиент получал `403 pre-consume quota failed` при 50 живых
+    //     аккаунтах. Две независимые страховки, и обе обязаны быть на месте.
+    {
+        check(/process\.env\.DASHBOARD_URL = `http:\/\/127\.0\.0\.1:\$\{LISTEN_PORT\}`/.test(src),
+            'дашборд переписывает DASHBOARD_URL своим портом — дети не наследуют чужой');
+        check(/askRotateAt\(fallback, payload\)/.test(kaSrc),
+            'просьба о ротации имеет повтор на :8200, если унаследованный адрес молчит');
+        const keepRestart = fs.readFileSync(path.join(__dirname, '..', 'routing', 'keepalive-restart.ps1'), 'utf8');
+        check(/\$env:DASHBOARD_URL = 'http:\/\/127\.0\.0\.1:8200'/.test(keepRestart),
+            'keepalive-restart.ps1 не наследует чужой DASHBOARD_URL молча');
+    }
+
     // Итог
     for (const m of ok) console.log(`  ok   ${m}`);
     for (const m of fails) console.log(`  FAIL ${m}`);

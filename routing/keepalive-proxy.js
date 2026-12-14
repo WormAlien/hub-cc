@@ -2295,20 +2295,31 @@ const MAX_KEY_FALLBACKS = Number(process.env.MAX_KEY_FALLBACKS || 3);
 function isTierModelName(m) { return /(^|[-_/])(opus|sonnet|haiku)([-_/]|$)/i.test(String(m || '')); }
 
 // Просьба к дашборду сменить активный ключ. Возвращает {ok, already?, email, mask}.
-// Таймаут - потолок НАД бюджетом дашборда (`MONEY_ROTATE_BUDGET_MS`, 25 с): на той стороне
-// считается, сколько стоит живой чек кандидата, и по исчерпании бюджета кандидат берётся по
-// кешу. Так прокси всегда получает ОТВЕТ - подмену или честный `pool-dry`, - а не
-// «не дождался», который снаружи неотличим от «ротации не было».
-// 🪤 Прежние 20 с были МЕНЬШЕ худшего случая: у agentrouter.org чек идёт через гейт хоста
-// 2,5 с между стартами и это 3-4 запроса, то есть ~10 с на кандидата, а кандидатов до трёх.
-// Живой отказ 20.09 10:18 МСК: пять таймаутов за сорок минут, каждый доехал до клиента
-// сырым `403` при пуле в 37 живых аккаунтов и подменой, случившейся уже «в фоне».
-// Ключ в лог не пишем — только маску (контракт прокси).
 function askRotate(payload) {
+  return askRotateAt(DASH_URL, payload).then((res) => {
+    // 🪤 Дашборд, к которому мы ходим, наследуется из окружения, и 14.12.2026 keepalive
+    // :20133 поднялся с чужим портом от прежнего прогона аудита: `ECONNREFUSED` на каждую
+    // просьбу о подмене, а 403 уезжал клиенту - снаружи «авторотация не работает» при
+    // полном пуле. Дашборд по умолчанию живёт на :8200, поэтому один повтор туда - дешёвая
+    // страховка: если и там нет, честно отдаём ошибку исходного адреса.
+    const fallback = 'http://127.0.0.1:8200';
+    if (res && res.ok) return res;
+    if (/ECONNREFUSED|EHOSTUNREACH|ETIMEDOUT|not found/i.test(String(res && res.error || '')) && DASH_URL !== fallback) {
+      return askRotateAt(fallback, payload).then((r2) => {
+        if (r2 && r2.ok) log(`ротация: ${DASH_URL} не ответил (${res.error}) - подменил ключ через ${fallback}`);
+        else if (!r2 || !r2.ok) log(`ротация: ни ${DASH_URL} (${res.error}), ни ${fallback} (${r2 && r2.error}) не ответили`);
+        return r2 && r2.ok ? r2 : res;
+      });
+    }
+    return res;
+  });
+}
+
+function askRotateAt(base, payload) {
   return new Promise((resolve) => {
     let body;
     try { body = Buffer.from(JSON.stringify(payload)); } catch (e) { return resolve({ ok: false, error: e.message }); }
-    const u = new URL(`${DASH_URL}/__switch/api/${ROTATE_PROVIDER}/rotate`);
+    const u = new URL(`${base}/__switch/api/${ROTATE_PROVIDER}/rotate`);
     const requester = u.protocol === 'https:' ? https.request : http.request;
     const r = requester({
       hostname: u.hostname, port: u.port, method: 'POST', path: u.pathname,
@@ -5483,6 +5494,7 @@ server.on('clientError', (err, socket) => {
 });
 
 server.listen(PORT, '127.0.0.1', () => {
+  log(`дашборд: ${DASH_URL} · ротация ${ROTATE_ON ? 'вкл (' + ROTATE_PROVIDER + ')' : 'выкл'}`);
   log(`listening on http://127.0.0.1:${PORT} -> ${UPSTREAM} (idle ${IDLE_MS}ms, попыток ${cfg.maxAttempts} x ${RETRY_DELAY_MS}ms, мульти-запрос ${hedgeOff(cfg) ? 'выкл' : cfg.hedgeMs + 'ms (дублей ≤' + cfg.maxHedges + ')'}, пре-коммит ${cfg.preCommitMs ? cfg.preCommitMs + 'ms' : 'off'}, upstream_timeout ${cfg.upstreamTimeoutMs}ms, удержание ${cfg.holdMs ? cfg.holdMs + 'ms (≤' + HOLD_MAX_LAUNCHES + ' повторов)' : 'выкл'}, пустой поток ${cfg.emptyStreamMs ? cfg.emptyStreamMs + 'ms (≤' + EMPTY_MAX_RETRIES + ')' : 'выкл'}, каталог моделей ${cfg.catalogTtlMs ? cfg.catalogTtlMs + 'ms' : 'выкл (строго по карте)'}, JSON-удержание ${cfg.jsonHoldMs ? cfg.jsonHoldMs + 'ms' : 'выкл'}, вставший поток ${cfg.stallMs ? cfg.stallMs + 'ms' : 'выкл'}, фолбэк пула ${cfg.poolFallbackModel ? cfg.poolFallbackModel : 'выкл'})`);
 
   ev.note('boot');

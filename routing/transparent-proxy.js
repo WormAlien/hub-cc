@@ -24289,7 +24289,23 @@ async function handleXcSessionOpen(req, res) {
         const wantMode = String(body.mode || '').trim();
         const mode = (wantMode === 'console' || wantMode === 'register') ? wantMode
             : isRealKey(target.api_key) ? 'console' : 'register';
-        const proc = spawn(process.execPath, [script, label, mode], { detached: true, stdio: 'pipe' });
+        // 🔴 ЗАСЕВ ПРОФИЛЯ ПАРОЙ ТОКЕНОВ. У авторег-аккаунтов профиля Chromium нет вовсе:
+        // драйвер регистрирует в Camoufox (Firefox), а его хранилище Chromium не читает.
+        // Без засева кнопка 🌐 открывала ПУСТОЙ профиль, то есть окно входа - снаружи это
+        // читается как «браузер открывается не залогиненный». Пара `panel` из пула решает
+        // задачу без пароля и без Turnstile: скрипт кладёт её в localStorage панели.
+        const seed = (target.panel && typeof target.panel.refresh === 'string' && target.panel.refresh.length >= 20)
+            ? JSON.stringify({
+                access: typeof target.panel.access === 'string' ? target.panel.access : '',
+                refresh: target.panel.refresh,
+                expiresAt: Number.isFinite(target.panel.expiresAt) ? target.panel.expiresAt : null,
+            })
+            : '';
+        const proc = spawn(process.execPath, [script, label, mode], {
+            detached: true,
+            stdio: 'pipe',
+            env: seed ? { ...process.env, XC_SEED_TOKENS: seed } : process.env,
+        });
         proc.stdout.on('data', d => logLine(`xingchi session/open [${label}]: ${String(d).trim()}`));
         proc.stderr.on('data', d => logLine(`xingchi session/open ERR [${label}]: ${String(d).trim()}`));
         proc.on('error', e => logLine(`xingchi session/open spawn error: ${e.message}`));
@@ -38903,6 +38919,7 @@ const XC_AUTOADD_FAIL = {
     4: 'регистрация отклонена площадкой: адрес или отпечаток не приняты',
     5: 'аккаунт создан, но ключ не снят (или нет доступной группы) - повтори прогон',
     6: 'ключ живой, но в пул вкладки не вписался: дашборд не ответил на /xc/add',
+    7: 'площадка не ответила (таймаут или 5xx): это их сторона, прогон повторит попытку сам',
 };
 
 function xcAutoregPublic() {

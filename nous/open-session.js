@@ -111,6 +111,50 @@ async function isSignedIn(page) {
     return /\/console/.test(url);
 }
 
+// ── Кэш квот, пока окно открыто ───────────────────────────────────────────────
+// 🔴 Пока профиль держит живой Chromium, файл `Network/Cookies` не читается вообще
+// (Permission denied даже на сырое чтение), поэтому копия профиля остаётся без сессии,
+// и отдельная читалка `nous/read-usage.js` по такому аккаунту уходит на /login. Зато
+// САМО окно сессией владеет: пока оно открыто, тянем `/console/usage` из страницы и
+// кладём разобранные окна в `<module>/usage-cache/<label>.json`. Бэкенд берёт оттуда,
+// если снимок свежий (замер 13.12.2026: «да как нет, такие же лимиты» - в кабинете час
+// есть всегда, просто по занятому профилю его нечем было снять).
+const USAGE_CACHE_DIR = path.join(__dirname, 'usage-cache');
+const USAGE_POLL_MS = 2 * 60 * 1000;
+
+function startUsageCache(page) {
+    let busy = false;
+    const tick = async () => {
+        if (busy) return;
+        busy = true;
+        try {
+            const { planToResult } = require('./parse-usage');
+            const text = await page.evaluate(async () => {
+                const r = await fetch('/console/usage', { credentials: 'include' });
+                return r.ok ? await r.text() : '';
+            }).catch(() => '');
+            if (!text) return;
+            // HTML: числа лежат в тексте `$0.50 <span>/ $2</span>`, а не в innerText -
+            // разбираем регуляркой по разметке (aria-valuenow в микродолларах, точность та же).
+            const plain = String(text)
+                .replace(/<!--[\s\S]*?-->/g, '')
+                .replace(/<[^>]+>/g, '\n')
+                .replace(/&nbsp;| /g, ' ')
+                .replace(/\n{2,}/g, '\n');
+            const res = planToResult(plain, new Date().toISOString());
+            if (!res.ok) return;
+            fs.mkdirSync(USAGE_CACHE_DIR, { recursive: true });
+            fs.writeFileSync(path.join(USAGE_CACHE_DIR, label + '.json'), JSON.stringify(res, null, 1), 'utf8');
+            log(`📊 квоты кабинета обновлены: неделя $${res.week.spent}/$${res.week.limit} · час $${res.hour.spent}/$${res.hour.limit}`);
+        } catch { /* тихо: следующий тик повторит */ }
+        finally { busy = false; }
+    };
+    setTimeout(tick, 2000);
+    const timer = setInterval(tick, USAGE_POLL_MS);
+    if (timer.unref) timer.unref();
+    return () => clearInterval(timer);
+}
+
 async function main() {
     if (!label.startsWith('acct_')) {
         log('❌ label должен быть вида acct_<id>, получено:', label);
@@ -168,6 +212,8 @@ async function main() {
     }
 
     log(`окно открыто: ${page.url()} (профиль ${label}, режим ${mode})`);
+    // Пока окно открыто и мы внутри кабинета - держим кэш квот свежим (см. startUsageCache).
+    if (signed) { try { startUsageCache(page); } catch { /* не критично для входа */ } }
     await ghCapture.holdOpen(ctx);
     process.exit(0);
 }

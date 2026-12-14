@@ -36,6 +36,12 @@ $common = @{
   IDLE_MS = '5000'; RETRY_DELAY_MS = '1500';
   COUNT_TOKENS_FALLBACK = '1'; UPSTREAM_TIMEOUT_MS = '600000';
 }
+# 🪤 Дашборд, к которому ходит ротация, задаётся `DASHBOARD_URL` (иначе `SWITCHER_PORT`).
+# Скрипт наследует окружение вызывающей оболочки, и 14.12.2026 keepalive :20133 поднялся
+# с ЧУЖИМ портом от прежнего прогона аудита: каждая просьба о подмене аккаунта умирала
+# `ECONNREFUSED 127.0.0.1:20999`, а 403 уезжал клиенту - снаружи «авторотация не работает».
+# Молчаливое наследование здесь опаснее хардкода: дашборд по умолчанию слушает :8200.
+if (-not $env:DASHBOARD_URL) { $env:DASHBOARD_URL = 'http://127.0.0.1:8200' }
 $perPort = @{
   20133 = @{ UPSTREAM = 'https://agentrouter.org'; KEY_FILE = "$profileDir\.claude\ar-active-key.txt";
              MODELMAP_FILE = (Join-Path $dir 'ar-modelmap.json'); LOCAL_EXACT_ADAPTER = '1';
@@ -63,6 +69,8 @@ $perPort = @{
   # the gateway answers 404 on every request.
   20161 = @{ UPSTREAM = 'https://kktoken.cc'; KEY_FILE = "$profileDir\.claude\kktoken-active-key.txt";
              MODELMAP_FILE = (Join-Path $dir 'kktoken-modelmap.json') }
+  20200 = @{ UPSTREAM = 'https://api.deepseek.com'; KEY_FILE = "$profileDir\.claude\deepseek-active-key.txt";
+             MODELMAP_FILE = (Join-Path $dir 'deepseek-modelmap.json') }
   20199 = @{ UPSTREAM = 'https://openmo.dev'; KEY_FILE = "$profileDir\.claude\openmo-active-key.txt";
              MODELMAP_FILE = (Join-Path $dir 'openmo-modelmap.json') }
   20198 = @{ UPSTREAM = 'https://nousai.site'; KEY_FILE = "$profileDir\.claude\nous-active-key.txt";

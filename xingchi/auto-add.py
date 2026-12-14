@@ -50,7 +50,8 @@ Chromium его хранилище не читает. Поэтому пара `a
   XC_AUTOADD_RESULT {json} - итог одной попытки
 
 Коды возврата: 1 не запустился, 2 форма не появилась, 3 Turnstile не пройден,
-4 регистрация отклонена, 5 ключ не снят, 6 в пул не завёл.
+4 регистрация отклонена, 5 ключ не снят, 6 в пул не завёл, 7 площадка не ответила
+(инфраструктурный отказ: повторяем).
 
 Запуск:
   python xingchi/auto-add.py [--count 1] [--group 0] [--aff CODE] [--proxy URL|none]
@@ -214,7 +215,11 @@ def probe_key(key):
     """
     headers = {
         "authorization": "Bearer " + key,
-        "user-agent": "codex_cli_rs/0.150.0",
+        # 🔴 14.12.2026 площадка подняла планку версии клиента: 0.150 -> 403
+        # client_not_allowed («请升级客户端...»), 0.161 и выше -> 200. Держим МИНИМАЛЬНО
+        # допустимую, как конвертер хаба: у слишком новых версий замечен свой дефект
+        # биллинга. Значение синхронно с `XC_CLIENT_UA` в routing/xingchi-proxy.js.
+        "user-agent": "codex_cli_rs/0.161.0",
         "content-type": "application/json",
     }
     out = {}
@@ -233,31 +238,107 @@ def probe_key(key):
         out["models"] = [m.get("id") for m in (d.get("data") or [])]
     except Exception as e:
         out["modelsError"] = flat(str(e), 80)
+    # 🔴 ИНФЕРЕНС - единственное доказательство, что ключ рабочий. Замер 14.12:
+    # `/v1/usage` и `/v1/models` отвечали 200 и `isValid:true`, а сам ответ модели -
+    # `403 client_not_allowed`, потому что площадка подняла планку версии клиента.
+    # Без этой проверки драйвер писал в пул мёртвый ключ с зелёным бейджем.
+    models = out.get("models") or []
+    if models:
+        body = json.dumps({"model": models[0], "input": "ping", "stream": True}).encode("utf-8")
+        try:
+            req = urllib.request.Request("https://api.xingchiapi.com/v1/responses", data=body, headers=headers)
+            with urllib.request.urlopen(req, timeout=90) as r:
+                text = r.read().decode("utf-8", "ignore")
+            out["inference"] = "ok" if r.status == 200 and ("output_text" in text or '"text"' in text) else f"http {r.status}"
+        except Exception as e:
+            detail = ""
+            if isinstance(e, urllib.error.HTTPError):
+                try: detail = flat(e.read().decode("utf-8", "ignore"), 120)
+                except Exception: pass
+            out["inference"] = f"fail {flat(str(e), 60)}" + (f" {detail}" if detail else "")
     return out
 
 
-async def fetch_json(page, path, *, method="GET", token=None, payload=None):
+async def solve_turnstile(page, wait_seconds=TS_WAIT):
+    """Ждёт токен Turnstile и, если площадка показывает чекбокс, нажимает его.
+
+    🔴 ПОЧЕМУ НЕ ТОЛЬКО ОЖИДАНИЕ. Замер 14.12 (вечер): Cloudflare вернул виджет
+    `Verify you are human` с чекбоксом вместо тихого прохождения. Старый код ждал
+    токен из `input[name=cf-turnstile-response]` и висел 120 с, хотя виджет был
+    нарисован и ждал клика. Тот же прогон с кликом по левому краю виджета дал токен
+    709 сим. за 5 с. Утром того же дня клик не требовался - поведение зависит от
+    репутации IP, поэтому поддерживаем ОБА пути: сначала ждём тихо, потом кликаем.
+
+    🪤 Виджет живёт в iframe на стороне Cloudflare, и `window.turnstile` в Camoufox
+    при этом `undefined`. Кликать по DOM внутри iframe нельзя - только координатами
+    по границам контейнера `.turnstile-wrapper`, которые даёт браузер.
+    """
+    deadline = time.time() + wait_seconds
+    clicks = 0
+    while time.time() < deadline:
+        try:
+            token = await page.evaluate(
+                """() => { const i = document.querySelector('input[name="cf-turnstile-response"]'); return i ? i.value : ''; }"""
+            )
+        except Exception:
+            token = ""
+        if token:
+            return token
+
+        # Тихого прохождения нет - пробуем нажать чекбокс, но не чаще раза в 4 с.
+        if clicks < 6:
+            try:
+                wrapper = page.locator(".turnstile-wrapper").first
+                if await wrapper.count():
+                    box = await wrapper.bounding_box()
+                    if box and box.get("width") and box.get("height"):
+                        # Чекбокс слева: ~30 px от левого края, по центру по высоте.
+                        x = box["x"] + 30
+                        y = box["y"] + box["height"] / 2
+                        await page.mouse.move(x, y, steps=10)
+                        await asyncio.sleep(0.3)
+                        await page.mouse.click(x, y)
+                        clicks += 1
+                        log("КАПЧА", f"клик по чекбоксу #{clicks} в ({int(x)},{int(y)})")
+            except Exception as e:
+                log("КАПЧА", f"клик не прошёл: {flat(str(e), 80)}")
+        await asyncio.sleep(3)
+    return ""
+
+
+async def fetch_json(page, path, *, method="GET", token=None, payload=None, timeout_ms=45000):
     """Запрос из контекста страницы: cookie/заголовки панели уже на месте.
 
     🪤 Через `page.evaluate`, а не `page.request`: у панели CORS настроен на свой
     origin, и внешний запрос отдал бы префлайт-отказ на видном месте.
+
+    🔴 `timeout_ms` обязателен, и вот почему. Замер 14.12 23:40: `POST /auth/register`
+    висел 126 с и вернул `524` - это Cloudflare сдался, потому что бэкенд площадки не
+    ответил. Без своего таймаута драйвер ждал столько же, и один такой отказ съедал
+    две минуты прогона, выглядя как зависание. Свой предел возвращает управление
+    раньше и помечает отказ ПОВТОРЯЕМЫМ.
     """
-    js = """async ({path, method, token, payload}) => {
+    js = """async ({path, method, token, payload, timeoutMs}) => {
         const headers = { 'Content-Type': 'application/json' };
         if (token) headers['Authorization'] = 'Bearer ' + token;
         const init = { method, headers };
         if (payload !== null) init.body = JSON.stringify(payload);
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), timeoutMs);
         try {
-            const r = await fetch(path, init);
+            const r = await fetch(path, { ...init, signal: ctrl.signal });
             let j = null;
             try { j = await r.json(); } catch (e) { j = null; }
             return { status: r.status, body: j };
         } catch (e) {
-            return { status: 0, body: null, error: String(e) };
+            // 0 = не дождались ответа. Внешний наблюдатель различит это от 5xx по коду.
+            return { status: 0, body: null, error: String(e && e.name || e) };
+        } finally {
+            clearTimeout(timer);
         }
     }"""
     return await page.evaluate(js, {
-        "path": path, "method": method, "token": token, "payload": payload,
+        "path": path, "method": method, "token": token, "payload": payload, "timeoutMs": timeout_ms,
     })
 
 
@@ -297,19 +378,8 @@ async def register_one(idx, args):
             log("ФОРМА", f"✅ появилась за {time.time() - t0:.0f} с")
 
             # ── 2. Turnstile ────────────────────────────────────────────────────
-            stage("turnstile", f"жду токен до {TS_WAIT} с")
-            token = ""
-            deadline = time.time() + TS_WAIT
-            while time.time() < deadline:
-                await asyncio.sleep(1.5)
-                try:
-                    token = await page.evaluate(
-                        """() => { const i = document.querySelector('input[name="cf-turnstile-response"]'); return i ? i.value : ''; }"""
-                    )
-                except Exception:
-                    token = ""
-                if token:
-                    break
+            stage("turnstile", f"жду токен до {TS_WAIT} с (при чекбоксе жму его)")
+            token = await solve_turnstile(page)
             if not token:
                 stage("turnstile", "токена нет")
                 log("КАПЧА", f"❌ Turnstile не выдал токен за {TS_WAIT} с")
@@ -323,8 +393,17 @@ async def register_one(idx, args):
             payload = {"email": email, "password": password, "turnstile_token": token}
             if args.aff:
                 payload["aff_code"] = args.aff
-            reg = await fetch_json(page, "/api/v1/auth/register", method="POST", payload=payload)
+            reg = await fetch_json(page, "/api/v1/auth/register", method="POST", payload=payload, timeout_ms=50000)
             body = reg.get("body") or {}
+            # 🔴 524/5xx и «не дождались» - это авария ИНФРАСТРУКТУРЫ, а не отказ площадки.
+            # Замер 14.12 23:40: регистрация висела 126 с и вернула 524 (Cloudflare сдался,
+            # бэкенд молчал). Повтор через минуту проходил. Раньше такой случай помечался
+            # кодом 4 «регистрация отклонена» и жёг попытку как содержательный отказ.
+            if reg["status"] == 0 or reg["status"] >= 500:
+                log("РЕГИСТРАЦИЯ", f"⚠️ площадка не ответила (HTTP {reg['status'] or 'таймаут'}) - это их сторона, повторю")
+                rec.update({"error": "register transient", "status": reg["status"]})
+                save(rec)
+                return 7, rec
             if reg["status"] >= 400 or (body.get("code") not in (0, None)):
                 log("РЕГИСТРАЦИЯ", f"❌ HTTP {reg['status']}: {flat(json.dumps(body, ensure_ascii=False), 160)}")
                 rec.update({"error": "register rejected", "status": reg["status"], "answer": body})
@@ -413,8 +492,12 @@ async def register_one(idx, args):
         rec["probe"] = probe
         bal = probe.get("balance")
         models = probe.get("models") or []
-        if probe.get("isValid"):
-            log("ПРОВЕРКА", f"✅ ключ живой · баланс ${bal} · моделей {len(models)}")
+        if probe.get("isValid") and probe.get("inference") == "ok":
+            log("ПРОВЕРКА", f"✅ ключ живой · баланс ${bal} · моделей {len(models)} · инференс 200")
+        elif probe.get("isValid"):
+            # Баланс есть, а ответ модели не проходит: писать такой ключ в пул нельзя -
+            # он будет зелёным в таблице и мёртвым в работе.
+            log("ПРОВЕРКА", f"⚠️ ключ принят, но инференс не прошёл: {probe.get('inference')}")
         else:
             log("ПРОВЕРКА", f"⚠️ isValid={probe.get('isValid')} {probe.get('usageError') or ''}")
 
@@ -490,7 +573,14 @@ async def main():
         else:
             log("ИТОГ", f"❌ попытка {n} код {code}: {flat(rec.get('error') or '', 100)}")
         if done < args.count:
-            pause = random.uniform(args.pause_min, args.pause_max)
+            # 🪤 Инфраструктурный отказ (код 7) лечится временем, а не сменой адреса или
+            # аккаунта: бэкенд площадки занят. Поэтому пауза длиннее обычной, иначе три
+            # попытки подряд упираются в ту же перегрузку.
+            if code == 7:
+                pause = random.uniform(20, 40)
+                log("ПАУЗА", f"площадка перегружена - жду {int(pause)} с перед повтором")
+            else:
+                pause = random.uniform(args.pause_min, args.pause_max)
             await asyncio.sleep(pause)
 
     stage("done", f"заведено {done}/{args.count}")

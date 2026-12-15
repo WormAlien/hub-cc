@@ -25,6 +25,7 @@ const accounts = [
   { id: 'fixture-a', email: 'demo-a@example.test', api_key: 'sk-fixture-a' },
   { id: 'fixture-b', email: 'demo-b@example.test', api_key: 'sk-fixture-b' },
   { id: 'fixture-c', email: 'demo-c@example.test', api_key: 'sk-fixture-c' },
+  { id: 'fixture-stale', email: 'demo-stale@example.test', api_key: 'sk-fixture-stale' },
   { id: 'fixture-invalid', email: 'invalid@example.test', api_key: 'placeholder' },
 ];
 // Fixture-only stand-ins for helpers that live OUTSIDE the extracted production block.
@@ -53,6 +54,12 @@ function popMenu(ev,items){
     el.appendChild(b);
   });
   document.body.appendChild(el);
+  // Как у боевого popMenu: меню держится в окне. Без этого у нижних строк таблицы оно
+  // уезжало за нижнюю границу мобильного viewport, и клик по пункту не доходил.
+  const r=ev.currentTarget.getBoundingClientRect();
+  const w=el.offsetWidth,h=el.offsetHeight;
+  el.style.left=Math.max(8,Math.min(window.innerWidth-w-8,r.left+r.width/2-w/2))+'px';
+  el.style.top=(r.bottom+h+8>window.innerHeight?Math.max(8,r.top-h-4):r.bottom+4)+'px';
 }
 async function xcOpenLk(id){fixtureOpenLk.push(String(id));toast('🌐 fixture open '+id,'info');}
 function renderXc(){
@@ -78,15 +85,22 @@ fs.mkdirSync(scratch, { recursive: true });
 const out = process.env.XC_UI_ARTIFACT_DIR || fs.mkdtempSync(path.join(scratch, 'xingchi-checkin-ui-'));
 fs.mkdirSync(out, { recursive: true });
 let data, failNext, calls = [], unexpected = [];
+// Текущие сутки площадки: этим полем проверяется, что вчерашний claimed_today=true
+// не считается сегодняшним и не прячет подарок.
+const shanghaiToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date());
 function acct(id) { return data.accounts.find(a => a.id === id); }
 function reset() {
   const now = new Date().toISOString();
+  // Сутки площадки: этим полем UI отличает свежий ответ Claim от вчерашнего снимка.
+  const today = shanghaiToday();
   data = {
     config: { enabled: false, time: '09:00', timezone: 'Asia/Shanghai', resetHhmmMsk: '00:00' },
     accounts: [
-      { id: 'fixture-a', status: { claimed_today: false }, checkinAt: null, checkinFrom: null, marked: false },
-      { id: 'fixture-b', status: { claimed_today: false }, checkinAt: null, checkinFrom: null, marked: false },
-      { id: 'fixture-c', status: { claimed_today: false }, checkinAt: now, checkinFrom: 'api', marked: false },
+      { id: 'fixture-a', status: { claimed_today: false, today }, checkinAt: null, checkinFrom: null, marked: false },
+      { id: 'fixture-b', status: { claimed_today: false, today }, checkinAt: null, checkinFrom: null, marked: false },
+      { id: 'fixture-c', status: { claimed_today: false, today }, checkinAt: now, checkinFrom: 'api', marked: false },
+      // Вчерашний ответ: claimed_today=true, но про прошлые сутки площадки.
+      { id: 'fixture-stale', status: { claimed_today: true, today: '2000-01-01' }, checkinAt: null, checkinFrom: null, marked: false },
       { id: 'fixture-invalid', status: null, checkinAt: null, checkinFrom: null, marked: false },
     ],
     runs: [], events: [],
@@ -137,7 +151,7 @@ const server = http.createServer(async (req, res) => {
       const ready = data.accounts.filter(a => {
         const src = accounts.find(s => s.id === a.id) || {};
         if (!/^sk-/.test(String(src.api_key || ''))) return false;
-        if (a.status && a.status.claimed_today) return false;
+        if (a.status && a.status.claimed_today && (!a.status.today || a.status.today === shanghaiToday())) return false;
         return !a.checkinAt;
       });
       data.runs = ready.map(a => ({ id: a.id, label: a.id, name: a.id, state: 'queued', message: 'в очереди', failureKind: null, retryAt: null }));
@@ -221,12 +235,14 @@ const server = http.createServer(async (req, res) => {
       await page.goto(origin);
       await waitCard('🎁 Claim 300 кредитов');
       await page.waitForFunction(() => document.querySelector('#xc-cell-fixture-a button'));
-      await page.waitForFunction(() => document.querySelector('#xc-batch-go').textContent.includes('(2)'));
+      await page.waitForFunction(() => document.querySelector('#xc-batch-go').textContent.includes('(3)'));
       assert.equal(await page.locator('#xc-cell-fixture-invalid').innerText(), '—');
       assert.match(await cellText('fixture-c'), /^📦/);
       assert.ok(Number(await cell('fixture-c').locator('button[data-xc-checkin]').getAttribute('data-xc-checkin')) > Date.now());
-      assert.equal(await page.locator('#nav-count-xingchi').innerText(), '🎁2');
-      assert.match(await card.innerText(), /🎁 2 подарков ждут/);
+      // Вчерашний claimed_today=true не прячет сегодняшний подарок.
+      assert.match(await cellText('fixture-stale'), /^🎁/);
+      assert.equal(await page.locator('#nav-count-xingchi').innerText(), '🎁3');
+      assert.match(await card.innerText(), /🎁 3 подарков ждут/);
       assert.match(await card.innerText(), /Пачка идёт по 6 за раз с паузой 3с/);
       assert.equal(await page.locator('#xc-batch-stop').isVisible(), false);
       assert.equal(await page.locator('#xc-batch-go').isDisabled(), false);
@@ -259,7 +275,7 @@ const server = http.createServer(async (req, res) => {
       data.runs = data.runs.map(r => ({ ...r, state: 'done', message: 'Claim принят (+300)', checkedIn: true }));
       await page.waitForFunction(() => (window.fixtureToasts || []).some(t => String(t.text).includes('Claim принят (+300)')), null, { timeout: 12000 });
       await waitCell('fixture-a', '📦');
-      await page.waitForFunction(() => document.querySelector('#xc-batch-go').textContent.includes('(1)'));
+      await page.waitForFunction(() => document.querySelector('#xc-batch-go').textContent.includes('(2)'));
       assert.ok(await cell('fixture-a').locator('button[data-xc-checkin]').count());
       assert.ok(Number(await cell('fixture-a').locator('button[data-xc-checkin]').getAttribute('data-xc-checkin')) > Date.now());
       checks.push('single Claim completion -> 📦 with data-xc-checkin');
@@ -347,8 +363,8 @@ const server = http.createServer(async (req, res) => {
       await page.waitForFunction(() => !document.querySelector('#xc-batch-stop').classList.contains('hidden'));
       assert.equal(await page.locator('#xc-batch-stop').isVisible(), true);
       assert.equal(await page.locator('#xc-batch-go').isDisabled(), true);
-      assert.match(await page.locator('#xc-batch-progress').innerText(), /0\/1/);
-      await shot('batch'); checks.push('checkin-all POST, Stop visible while queued, progress 0/1');
+      assert.match(await page.locator('#xc-batch-progress').innerText(), /0\/2/);
+      await shot('batch'); checks.push('checkin-all POST, Stop visible while queued, progress 0/2');
       const cancelReply = waitPost('cancel');
       await page.locator('#xc-batch-stop').click(); await cancelReply;
       assert.deepEqual(lastPost(), { method: 'POST', path: '/__switch/api/xc/checkin-cancel', query: '', body: {} });

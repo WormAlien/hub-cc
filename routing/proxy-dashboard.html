@@ -26951,17 +26951,33 @@ function xcCheckinWindowStart(hhmm) {
   return boundary <= now.getTime() ? boundary : boundary - 86_400_000;
 }
 
+// Сегодняшняя дата площадки (Asia/Shanghai), строго 'ГГГГ-ММ-ДД'. Нужна, чтобы
+// отличить свежий ответ Claim от вчерашнего снимка: `claimed_today` относится к
+// СВОИМ суткам площадки, а не к нашим (живой случай 16.12: на диске лежали статусы
+// с `today: 2026-12-15`, и все подарки выглядели забранными в новых сутках).
+function xcShanghaiToday(now = new Date()) {
+  const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: XC_TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
+  const p = Object.fromEntries(fmt.formatToParts(now).map(x => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}`;
+}
+
 // Состояние одного аккаунта. Как у AgentRouter: мёртвый или без ключа вне зачёта,
 // иначе смотрим, забирали ли внутри текущего окна. Ответ площадки `claimed_today`
-// главнее локальной отметки: он про её собственные сутки, а не про наши.
+// главнее локальной отметки - но только когда он про те же сутки, что идут сейчас:
+// вчерашний `claimed_today: true` не доказывает ничего про сегодняшний подарок.
 function xcAccountCheckinState(s) {
   if (!s || s.status === 'dead' || s.status === 'no_key' || !isRealKey(s.api_key)) return { skip: true };
   const cfg = xcCheckinCfg();
   const start = xcCheckinWindowStart(cfg.resetHhmmMsk);
   const at = s.checkinAt ? Date.parse(s.checkinAt) : 0;
-  const claimedApi = !!(s.checkinStatus && s.checkinStatus.claimed_today);
+  const status = s.checkinStatus || null;
+  const today = xcShanghaiToday();
+  // Без поля `today` (старые записи и фикстуры) считаем ответ пригодным: тогда
+  // решение опирается на локальную отметку внутри окна.
+  const statusFresh = !!status && (!status.today || status.today === today);
+  const claimedApi = !!(statusFresh && status.claimed_today);
   const collected = claimedApi || (!!at && at >= start);
-  return { skip: false, collected, ready: !collected, at, deadline: start + 86_400_000, claimedApi };
+  return { skip: false, collected, ready: !collected, at, deadline: start + 86_400_000, claimedApi, statusStale: !!(status && !statusFresh) };
 }
 
 function xcCheckinReadyCount(sessions) {

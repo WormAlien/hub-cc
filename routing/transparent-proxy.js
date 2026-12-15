@@ -22360,6 +22360,13 @@ function xcCheckinWindowStartMs(hhmm, nowMs) {
     if (b > now) b -= 86400_000;    // граница ещё не наступила → работает вчерашняя
     return b;
 }
+// Сегодняшняя дата площадки (Asia/Shanghai) как 'ГГГГ-ММ-ДД'. Сверка нужна, чтобы
+// отличить свежий ответ Claim от вчерашнего снимка: `claimed_today` относится к
+// суткам площадки, и без этой проверки вчерашний `true` считался сегодняшним.
+function xcShanghaiDate(nowMs) {
+    const local = new Date((nowMs || Date.now()) + XC_CHECKIN_TZ_OFFSET_MS);
+    return local.toISOString().slice(0, 10);
+}
 // Конфиг границы суток живёт в раннере (xingchi-checkin-runner.json). Читаем через
 // снапшот, а не файлом: у раннера уже есть атомарная запись и валидация.
 function xcReadCheckinCfg() {
@@ -22444,9 +22451,15 @@ async function handleXcCheckinAll(req, res) {
         // устроен handleArCheckinAll.
         const sessions = xcLoad();
         const now = Date.now();
+        const today = xcShanghaiDate();
         const readyList = sessions.filter(s => {
             if (!s || s.status === 'dead' || s.status === 'no_key' || !s.api_key) return false;
-            if (s.checkinStatus && s.checkinStatus.claimed_today) return false;
+            // `claimed_today` относится к суткам ПЛОЩАДКИ. Вчерашний ответ про
+            // сегодняшний подарок не говорит ничего: без сверки даты все аккаунты
+            // выглядели забранными в первые часы новых суток (найдено 16.12.2026).
+            const status = s.checkinStatus;
+            const statusFresh = !!status && (!status.today || status.today === today);
+            if (statusFresh && status.claimed_today) return false;
             const at = s.checkinAt ? Date.parse(s.checkinAt) : 0;
             const windowStart = xcCheckinWindowStartMs(xcReadCheckinCfg().resetHhmmMsk);
             return !(at && at >= windowStart);

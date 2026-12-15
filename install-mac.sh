@@ -252,7 +252,11 @@ if have python3; then
   fi
   if [ -x "$CAMO_PY" ] && "$CAMO_PY" -c "import camoufox" >/dev/null 2>&1; then
     # Браузер CamouFox (сборка Firefox) качается отдельно, около 300 МБ, один раз.
-    if "$CAMO_PY" -m camoufox fetch >/dev/null 2>&1; then
+    # 🔴 Вывод НЕ подавляем. 15.12.2026 второй пользователь смотрел на этот шаг и решил,
+    # что установка зависла: загрузка идёт минутами и не печатает ни строки, а Enter
+    # ничего не меняет. Пусть человек видит прогресс и понимает, чего ждёт.
+    warn "качаю браузер CamouFox (~300 МБ, один раз) — это может занять несколько минут, жди"
+    if "$CAMO_PY" -m camoufox fetch; then
       ok "браузер camoufox готов"
     else
       warn "`camoufox fetch` не прошёл - повтори: $CAMO_PY -m camoufox fetch"

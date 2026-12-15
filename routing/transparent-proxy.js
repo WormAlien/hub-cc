@@ -42304,11 +42304,16 @@ const CONVERTER_PAIRS = [
     { keepalive: () => XC_KEEPALIVE_PORT, converter: () => XC_CONVERTER_PORT, label: 'Xingchi' },
     { keepalive: () => FG_KEEPALIVE_PORT, converter: () => FG_CONVERTER_PORT, label: 'FreeGG' },
 ];
-// Если порт активного бэкенда — половина пары, вернуть порт второй половины.
-function converterPairOf(port) {
+// Конвертер, который надо снять вместе с данным keepalive-портом.
+//
+// 🔴 Только в эту сторону. Обратная (снять keepalive по порту конвертера) опасна:
+// `keepaliveBring(порт конвертера)` поднимет ОДИН конвертер и не вернёт keepalive,
+// и шлюз останется без точки входа, через которую в него ходит Claude Code.
+// На практике активный бэкенд — всегда keepalive; если всё же пришёл порт конвертера,
+// честнее ничего не трогать, чем снять половину пары.
+function converterOfKeepalive(port) {
     for (const p of CONVERTER_PAIRS) {
         if (p.keepalive() === port) return { ...p, port: p.converter() };
-        if (p.converter() === port) return { ...p, port: p.keepalive() };
     }
     return null;
 }
@@ -42322,7 +42327,7 @@ async function bootSpawnActiveBackend() {
     // 🔴 Снимаем ВТОРУЮ ПОЛОВИНУ пары до пересоздания своей. Иначе конвертер доживает
     // на старом коде: он отдельный процесс, `respawn: false`, и `spawn()` при занятом
     // порте молча отвечает `already`.
-    const twin = converterPairOf(port);
+    const twin = converterOfKeepalive(port);
     if (twin) {
         const killed = await stopPortSoftly(twin.port).catch(() => 0);
         if (killed) logLine(`boot: снял ${twin.label} :${twin.port} вместе с парой — иначе дожил бы на старом коде`);

@@ -44,19 +44,23 @@ t('в парах все три шлюза, у которых конвертер 
   }
 });
 
-t('пара связывает keepalive и конвертер в обе стороны', () => {
-  const start = SRC.indexOf('function converterPairOf(');
-  assert.ok(start >= 0, 'нет converterPairOf');
+t('снимается только конвертер, но не keepalive', () => {
+  const start = SRC.indexOf('function converterOfKeepalive(');
+  assert.ok(start >= 0, 'нет converterOfKeepalive');
   const body = SRC.slice(start, SRC.indexOf('\n}', start));
   assert.ok(/p\.keepalive\(\) === port/.test(body), 'не ищет по keepalive-порту');
-  assert.ok(/p\.converter\(\) === port/.test(body), 'не ищет по порту конвертера');
+  // 🔴 Обратного поиска быть не должно: снять keepalive по порту конвертера и не
+  // поднять его обратно — значит оставить шлюз без точки входа, через которую в
+  // него ходит Claude Code.
+  assert.ok(!/p\.converter\(\) === port/.test(body),
+    'снова снимает keepalive по порту конвертера — шлюз останется без точки входа');
 });
 
 t('boot снимает вторую половину пары до пересоздания своей', () => {
   const start = SRC.indexOf('async function bootSpawnActiveBackend()');
   assert.ok(start >= 0, 'нет bootSpawnActiveBackend');
   const body = SRC.slice(start, SRC.indexOf('\nasync function bootSweepStaleChildren', start));
-  assert.ok(/converterPairOf\(port\)/.test(body), 'boot не смотрит пару');
+  assert.ok(/converterOfKeepalive\(port\)/.test(body), 'boot не смотрит пару');
   assert.ok(/stopPortSoftly\(twin\.port\)/.test(body), 'boot не снимает вторую половину');
   // Порядок важен: снять обязан ДО keepaliveBring, иначе новый процесс увидит занятый порт.
   const killAt = body.indexOf('stopPortSoftly(twin.port)');

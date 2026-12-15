@@ -72,5 +72,54 @@ const accounts = [{ id: 'xc_fixture_1', api_key: 'fixture-api-key', status: 'liv
   });
 
 
+  // 🔴 Подарок забран - баланс перечитывается СРАЗУ. Замер 15.12: у пачки аккаунтов
+  // `checkinTotalCount: 2` и «Claim принят (+300)» в журнале, а `balance` остался 300 -
+  // владелец видел «сбор был, балансы не обновились». Хук обязан сработать после
+  // успешного POST и его данные - лечь в запись до сохранения.
+  await test('Claim refreshes balance and saves it with the gift mark', async () => {
+    const rows = [{ id: 'xc_bal', api_key: 'k', status: 'live', balance: 300 }];
+    const claimed = { status: { enabled: true, claimed_today: true, amount: 300, total_count: 2 }, amount: 300 };
+    const calls = [];
+    const service = createXingchiCheckin({
+      accounts: () => rows,
+      getToken: async () => jwt,
+      request: async request => {
+        calls.push(request);
+        return calls.length === 1
+          ? { status: 200, data: { data: { enabled: true, claimed_today: false, amount: 300 } } }
+          : { status: 200, data: { data: claimed } };
+      },
+      refreshBalance: async () => ({ balance: 600, balanceSource: 'key' }),
+      saveAccounts: next => { rows.splice(0, rows.length, ...next); },
+      stateFile: path.join(SCRATCH, 'xc-balance.json'),
+    });
+    await service.claim('xc_bal');
+    assert.equal(rows[0].balance, 600, 'баланс обязан обновиться сразу после Claim');
+    assert.equal(rows[0].checkinTotalCount, 2, 'отметка о подарке сохраняется вместе с балансом');
+  });
+
+  // Падение чека баланса не должно ронять уже принятый Claim: подарок важнее цифры.
+  await test('failed balance refresh keeps the gift mark', async () => {
+    const rows = [{ id: 'xc_bal2', api_key: 'k', status: 'live', balance: 300 }];
+    const claimed = { status: { enabled: true, claimed_today: true, amount: 300, total_count: 2 }, amount: 300 };
+    const calls = [];
+    const service = createXingchiCheckin({
+      accounts: () => rows,
+      getToken: async () => jwt,
+      request: async () => {
+        calls.push(1);
+        return calls.length === 1
+          ? { status: 200, data: { data: { enabled: true, claimed_today: false, amount: 300 } } }
+          : { status: 200, data: { data: claimed } };
+      },
+      refreshBalance: async () => { throw new Error('сеть легла'); },
+      saveAccounts: next => { rows.splice(0, rows.length, ...next); },
+      stateFile: path.join(SCRATCH, 'xc-balance2.json'),
+    });
+    await service.claim('xc_bal2');
+    assert.equal(rows[0].checkinTotalCount, 2, 'отметка о подарке не теряется из-за чека');
+    assert.equal(rows[0].balance, 300, 'старый баланс остаётся как есть');
+  });
+
   if (!process.exitCode) console.log(`PASS Xingchi check-in backend: ${passed} cases`);
 })();

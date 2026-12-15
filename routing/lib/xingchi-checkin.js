@@ -147,6 +147,17 @@ function createXingchiCheckin(options = {}) {
       target.checkinFrom = 'api';
       if (Number.isFinite(amount)) target.checkinAmount = amount;
       if (Number.isFinite(Number(claimedStatus.total_count))) target.checkinTotalCount = Number(claimedStatus.total_count);
+      // 🔴 ПОСЛЕ CLAIM БАЛАНС ПЕРЕЧИТЫВАЕТСЯ. Иначе подарок забран, а в таблице висит
+      // старая цифра: замер 15.12 - у пачки аккаунтов `checkinTotalCount: 2` и +$300 в
+      // журнале, а `balance` так и остался 300. Владелец видит «сбор был, балансы не
+      // обновились». Падение чека не должно ронять уже принятый Claim, поэтому try/catch
+      // и сохраняем В ЛЮБОМ СЛУЧАЕ.
+      if (options.refreshBalance) {
+        try {
+          const fresh = await options.refreshBalance(target);
+          if (fresh && typeof fresh === 'object') Object.assign(target, fresh);
+        } catch { /* чек баланса - не причина терять отметку о подарке */ }
+      }
       options.saveAccounts?.(accountsNow);
     }
     note('claimed', `${account.name || account.email || id}: Claim принят${Number.isFinite(amount) ? ` (+${amount})` : ''}`, id);

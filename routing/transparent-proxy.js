@@ -18940,6 +18940,16 @@ const xcCheckin = createXingchiCheckin({
     }),
     saveAccounts: xcSave,
     stateFile: path.join(__dirname, 'runtime', 'xingchi-checkin.json'),
+    // Подарок забирают - баланс перечитываем сразу, иначе таблица показывает старую
+    // цифру и выглядит как «сбор был, а балансы не обновились» (замер 15.12).
+    // Чек идёт живым ключом (`/v1/usage`), анкер пишется тем же xcApplyBalance, что у
+    // кнопки «Балансы всех», - второй механики не заводим.
+    refreshBalance: async account => {
+        const probe = await xcBalance(account, { force: true });
+        if (!probe || probe.status !== 'live') return null;
+        xcApplyBalance(account, probe);
+        return null;   // запись уже изменена на месте, копировать нечего
+    },
     log: event => logLine(`xingchi check-in ${event.kind}: ${event.text}`),
 });
 const xcCheckinRunner = createXingchiCheckinRunner({

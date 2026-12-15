@@ -44,7 +44,17 @@ function createPickerCatalogRegistry({ providers: passive = [], agentRouterPort,
     function observe(provider, body, options) {
         if (provider === 'agentrouter' || !providers.has(provider)) return;
         const listing = parseListing(body, options);
-        if (!listing) { entries.delete(provider); return; }
+        // A single tab/account read never proves provider-wide absence. Do not let it
+        // overwrite fresher complete evidence produced by the background union check:
+        // the next tab click must not turn a confirmed missing model back to unknown
+        // before the background reader runs again.
+        const hit = entries.get(provider);
+        const completeEvidence = hit?.complete && hit.expiresAt > now() && (!hit.isCurrent || hit.isCurrent());
+        if (!listing) {
+            if (!completeEvidence) entries.delete(provider);
+            return;
+        }
+        if (!options?.scopeComplete && completeEvidence) return;
         entries.set(provider, { ...listing, expiresAt: now() + ttlMs, isCurrent: options?.isCurrent });
         // The tab returns its original read-only response independently of the
         // serialized picker writer. Never retain credentials or raw bodies.
@@ -77,7 +87,10 @@ function createPickerCatalogRegistry({ providers: passive = [], agentRouterPort,
                 }
             } catch { /* failure is unknown, not an empty catalog */ }
             checkedScope = scope;
-            agentNextAt = now() + (listing?.complete ? ttlMs : Math.min(ttlMs, 45_000));
+            // Refresh a complete listing before its five-minute evidence expires,
+            // so the next 60-second tick does not land on an empty gap.
+            const early = ttlMs > 120_000 ? ttlMs - 60_000 : Math.ceil(ttlMs / 2);
+            agentNextAt = now() + (listing?.complete ? early : Math.min(ttlMs, 45_000));
             if (listing && isCurrent()) entries.set('agentrouter', { ...listing, expiresAt: now() + ttlMs, isCurrent });
             else entries.delete('agentrouter');
             await onChange('agentrouter');

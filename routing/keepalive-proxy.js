@@ -518,13 +518,16 @@ const SIG_ERR_RE = /Invalid\s+`?signature`?\s+in\s+`?thinking`?\s+block/i;
 // То есть шлюз склеивает tool_result в роль `tool`, а его апстрим в reasoning-режиме
 // требует, чтобы разговор заканчивался пользовательским текстом. Текст берём
 // минимальный: он платный по квоте сообщений, но не по токенам смысла.
-// 🎯 Только Premier (eide.pro): у остальных шлюзов хвост и так проходит, а лишний
+// 🎯 Только Premier (api.eide.pro): у остальных шлюзов хвост и так проходит, а лишний
 // текст в истории - это подмена запроса клиента, такую правку нельзя делать «на всякий».
 const PREMIER_TAIL_TEXT = 'Continue.';
 // Рубильник: PREMIER_TAIL=0 выключает дописку, гейт по хосту считается в PREMIER_TAIL ниже.
 // PREMIER_TAIL_HOST - только для тестов: регресс поднимает настоящий прокси против
-// локального макета, и подменить хост иначе нечем.
-const PREMIER_TAIL_HOST = process.env.PREMIER_TAIL_HOST || 'eide.pro';
+// локального макета, и подменить хост иначе нечем. Старый eide.pro оставлен рядом:
+// 15.12.2026 API переехал на api.eide.pro, а уже запущенные конфиги могли сохранить
+// прежний адрес.
+const PREMIER_TAIL_HOST = process.env.PREMIER_TAIL_HOST || '';
+const PREMIER_TAIL_HOSTS = new Set(PREMIER_TAIL_HOST ? [PREMIER_TAIL_HOST] : ['api.eide.pro', 'eide.pro']);
 const REASONING_REQ_RE = /requires previous reasoning_content|must be passed back to the API/i;
 function hasTextBlock(c) {
     if (typeof c === 'string') return c.trim().length > 0;
@@ -858,7 +861,7 @@ function hasExactAdapterTransport() {
     && isLocalExactAdapterTransport({ requester: gptRequester, hostname: gptProxy.hostname });
 }
 // Дописка хвоста включена только у Premier: см. ensureTrailingUserText.
-const PREMIER_TAIL = process.env.PREMIER_TAIL !== '0' && upstream.hostname === PREMIER_TAIL_HOST;
+const PREMIER_TAIL = process.env.PREMIER_TAIL !== '0' && PREMIER_TAIL_HOSTS.has(upstream.hostname);
 const upRequester = upstream.protocol === 'https:' ? https.request : http.request;
 const upBase = upstream.pathname.replace(/\/+$/, '');
 // Пул исходящих коннектов. В глобальном агенте Node 24 keepAlive уже включён, но
@@ -1384,7 +1387,7 @@ const DEFAULT_CFG = {
 // апстрим досчитывает до конца и выставляет нам полный счёт за ответ, который никто не
 // увидел. То есть цена дубля та же, что у плоского тарифа, — хедж запрещаем
 // (maxHedges: 0). Пре-коммит и пинги остаются, они бесплатны.
-const FLAT_RATE_HOSTS = new Set(['tabitoken.com', 'gorouter.app', 'xpeach.codes', 'api.justwoker.icu', 'seekai.cc', 'true-sota.com', 'kktoken.cc', 'api.deepseek.com', 'api.xingchiapi.com', 'eide.pro', 'emtf.aipm9527.site', 'www.aikeysapi.com', 'api.apinex.bond']);
+const FLAT_RATE_HOSTS = new Set(['tabitoken.com', 'gorouter.app', 'xpeach.codes', 'api.justwoker.icu', 'seekai.cc', 'true-sota.com', 'kktoken.cc', 'api.deepseek.com', 'api.xingchiapi.com', 'api.eide.pro', 'eide.pro', 'emtf.aipm9527.site', 'www.aikeysapi.com', 'api.apinex.bond']);
 if (FLAT_RATE_HOSTS.has(upstream.hostname)) DEFAULT_CFG.maxHedges = 0;
 // Мульти-запрос считается выключенным и при maxHedges=0, и при hedgeMs=0 — для логов и UI.
 const hedgeOff = c => !(c.hedgeMs > 0 && c.maxHedges > 0);
@@ -2230,6 +2233,7 @@ const GW_BY_HOST = {
   'api.apinex.bond': 'ax',
   'myapi.buzz': 'kv',
   'api.threerouter.com': 'tr',
+  'api.eide.pro': 'pm',
   'eide.pro': 'pm',
   'api.vani.ai': 'vn',
   'api-ru.dacall.ai': 'dc',

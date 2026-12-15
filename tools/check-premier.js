@@ -140,16 +140,18 @@ if (api) {
         assert.equal(api.ORIGINS[0], 'https://eide.pro');
     });
 }
-test('Premier production API path uses eide.pro everywhere', () => {
+test('Premier production API path uses api.eide.pro everywhere', () => {
     const transparent = source('routing/transparent-proxy.js');
-    assert.match(transparent, /const PM_BASE_URL = 'https:\/\/eide\.pro\/v1';/);
-    assert.match(transparent, /const PM_UPSTREAM = 'https:\/\/eide\.pro';/);
+    assert.match(transparent, /const PM_BASE_URL = 'https:\/\/api\.eide\.pro\/v1';/);
+    assert.match(transparent, /const PM_UPSTREAM = 'https:\/\/api\.eide\.pro';/);
     const restart = source('routing/keepalive-restart.ps1');
-    assert.match(restart, /20189 = @\{ UPSTREAM = 'https:\/\/eide\.pro'/);
+    assert.match(restart, /20189 = @\{ UPSTREAM = 'https:\/\/api\.eide\.pro'/);
     const keepalive = source('routing/keepalive-proxy.js');
-    assert.match(keepalive, /const PREMIER_TAIL_HOST = process\.env\.PREMIER_TAIL_HOST \|\| 'eide\.pro';/);
-    assert.ok(vm.runInNewContext(keepalive.match(/const FLAT_RATE_HOSTS = new Set\((\[[^;]+\])\);/)[1]).includes('eide.pro'));
-    assert.match(keepalive, /'eide\.pro': 'pm'/);
+    assert.match(keepalive, /const PREMIER_TAIL_HOST = process\.env\.PREMIER_TAIL_HOST \|\| '';/);
+    assert.match(keepalive, /PREMIER_TAIL_HOSTS = new Set\(PREMIER_TAIL_HOST \? \[PREMIER_TAIL_HOST\] : \['api\.eide\.pro', 'eide\.pro'\]\)/);
+    const flat = vm.runInNewContext(keepalive.match(/const FLAT_RATE_HOSTS = new Set\((\[[^;]+\])\);/)[1]);
+    assert.ok(flat.includes('api.eide.pro') && flat.includes('eide.pro'));
+    assert.match(keepalive, /'api\.eide\.pro': 'pm'/);
     const sessionSource = source('premier/open-session.js');
     assert.match(sessionSource, /for \(const origin of api\.ORIGINS\)/);
     for (const file of [

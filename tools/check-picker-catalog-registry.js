@@ -348,6 +348,66 @@ test('Fxqidian observes only already successful rows from its explicitly request
     assert.deepEqual(calls, ['GET /v1/models', 'GET /v1/models', 'POST /v1/messages', 'POST /v1/messages', 'GET /v1/models']);
 });
 
+test('a partial tab read cannot downgrade fresh complete provider-wide evidence', async t => {
+    let clock = 1000;
+    const feed = registry({ providers: ['freegg'], now: () => clock, ttlMs: 500 });
+    feed.observe('freegg', { data: [{ id: 'present' }] }, { scopeComplete: true });
+    assert.equal(feed.availability()('freegg/present'), 'listed');
+    assert.equal(feed.availability()('freegg/gone'), 'missing');
+    feed.observe('freegg', { data: [{ id: 'present' }] });
+    assert.equal(feed.availability()('freegg/gone'), 'missing', 'one account tab read is not provider-wide evidence');
+    feed.observe('freegg', { data: [], success: false });
+    assert.equal(feed.availability()('freegg/gone'), 'missing', 'a failed read is not disappearance or recovery');
+    clock += 501;
+    assert.equal(feed.availability()('freegg/gone'), 'unknown', 'expired evidence stops hiding');
+});
+
+test('the background provider catalog unions all keys, requires them all and publishes complete evidence', async t => {
+    const { createPremierModelCatalog } = require('../routing/lib/premier-model-catalog');
+    const observed = [], calls = [];
+    const catalogs = new Map();
+    const make = response => fn('genericPickerCatalog', {
+        genericPickerCatalogs: catalogs,
+        ROUTE_EP: { freegg: 'fg' },
+        GENERIC_PICKER_SKIP: new Set(['premier', 'talos', 'agentrouter', 'a6api', 'fxqidian']),
+        pickerProviderRow: () => ({ tag: 'freegg' }),
+        createPremierModelCatalog,
+        pickerCatalogKeys: () => ['active', 'pool'],
+        publishedCatalogIds: () => ['gone', 'present'],
+        pickerCatalogResponse: async (ep, key) => {
+            calls.push(ep + ':' + key);
+            return response(key);
+        },
+        pickerCatalogs: { observe: (provider, body, options) => observed.push({ provider, ids: body.data.map(row => row.id), complete: options.scopeComplete }) },
+        refreshHubPickerVisibility: async () => ({}),
+    });
+    const ok = ids => new Response(JSON.stringify({ data: ids.map(id => ({ id })) }), { status: 200 });
+    const failing = () => new Response('{}', { status: 502 });
+
+    const catalog = make(key => key === 'active' ? ok(['present']) : ok([]))('freegg');
+    t.after(() => catalog.close());
+    const snapshot = await catalog.refresh();
+    assert.equal(snapshot.complete, true);
+    assert.deepEqual(calls, ['fg:active', 'fg:pool']);
+    assert.deepEqual(observed.at(-1), { provider: 'freegg', ids: ['present'], complete: true });
+    assert.equal(catalog.availability()('gone'), 'missing');
+
+    calls.length = 0; observed.length = 0; catalogs.clear();
+    const stopped = make(key => ok(['present', 'gone']))('freegg');
+    t.after(() => stopped.close());
+    assert.equal((await stopped.refresh()).complete, false, 'one key does not prove provider-wide absence');
+    assert.deepEqual(calls, ['fg:active'], 'all published IDs found on the first key stop the scan');
+    assert.deepEqual(observed.at(-1), { provider: 'freegg', ids: ['present', 'gone'], complete: false });
+
+    calls.length = 0; observed.length = 0; catalogs.clear();
+    const partial = make(key => key === 'active' ? ok(['present']) : failing())('freegg');
+    t.after(() => partial.close());
+    const result = await partial.refresh();
+    assert.equal(result.complete, false);
+    assert.equal(partial.availability()('gone'), 'unknown', 'a failed key is not disappearance');
+    assert.equal(observed.at(-1).complete, false);
+});
+
 test('AgentRouter background tick hides/restores managed client entries, keeps manual OFF and never changes the selected model', async t => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'picker-ar-projection-'));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

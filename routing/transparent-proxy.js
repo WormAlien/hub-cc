@@ -17491,9 +17491,9 @@ const premierApi = require('./lib/premier-api');
 const PM_SESSIONS_FILE = premierApi.POOL_FILE;
 const PM_ACTIVE_KEY_FILE = path.join(os.homedir(), '.secrets', 'premier-active-key.txt');
 const PM_ACTIVE_MODEL_FILE = path.join(os.homedir(), '.claude', 'premier-active-model.txt');
-const PM_BASE_URL = 'https://eide.pro/v1';
+const PM_BASE_URL = 'https://api.eide.pro/v1';
 // Premier counts weighted messages shared with web chat. No USD grant fallback.
-const PM_UPSTREAM = 'https://eide.pro';
+const PM_UPSTREAM = 'https://api.eide.pro';
 const PM_KEEPALIVE_PORT = Number(process.env.PM_KEEPALIVE_PORT || 20189);
 const PM_KEEPALIVE_URL = `http://localhost:${PM_KEEPALIVE_PORT}`;
 const PM_MODELMAP_FILE = path.join(__dirname, 'premier-modelmap.json');
@@ -17599,14 +17599,149 @@ async function refreshPublishedCatalogs(onlyProvider) {
     const wanted = new Set(Object.keys(manifest.models).map(id => id.split('/', 1)[0]));
     for (const provider of apiGatewayProduction.autoAddPolicy.read().enabled) wanted.add(provider);
     await Promise.all([...scheduledPickerCatalogs].filter(([p]) => wanted.has(p) && (!onlyProvider || p === onlyProvider))
-        .map(([, catalog]) => catalog.refresh()));
+        .map(([, catalog]) => {
+            // Refresh shortly BEFORE the evidence expires: a 60-second tick can
+            // otherwise land just after expiry and show a false unknown gap.
+            const snapshot = typeof catalog.snapshot === 'function' ? catalog.snapshot() : null;
+            return snapshot && snapshot.freshForMs > 0 && snapshot.freshForMs <= 60_000
+                ? catalog.refresh(true) : catalog.refresh();
+        }));
 }
 
 function schedulePickerCatalogRefresh(provider) {
     // Gateway already replays still-fresh evidence. Only these sources own a
     // background reader; its onChange must never wait inside the settings write.
-    if (skipBootChildren || !scheduledPickerCatalogs.has(provider)) return;
+    if (skipBootChildren) return;
+    if (!scheduledPickerCatalogs.has(provider)) {
+        const catalog = provider === 'a6api' ? A6_PICKER_CATALOG : genericPickerCatalog(provider);
+        if (!catalog) return;
+        scheduledPickerCatalogs.set(provider, catalog);
+    }
     setImmediate(() => refreshPublishedCatalogs(provider).catch(() => logLine('Picker: не удалось проверить каталог')));
+}
+
+// 🎯 Проверка каталога для КАЖДОГО провайдера с публикациями, не только Premier/
+// Talos/AgentRouter. Иначе пропавшая у провайдера модель остаётся в /model вечно:
+// скрытие делается только по подтверждённому `missing`, а без фонового чтения у
+// остальных провайдеров статус навсегда `unknown` (владелец, 15.12.2026).
+//
+// Отсутствие модели доказывает только полный каталог: читаем все живые ключи пула
+// и объединяем их списки. Пока published ID не найден на первом ключе - идём дальше
+// (до 11 с). Нашёлся раньше - останавливаемся, лишние запросы не нужны. Один
+// неудачный ключ делает снимок неполным, и тогда ничего не скрывается.
+const GENERIC_PICKER_SKIP = new Set(['premier', 'talos', 'agentrouter', 'a6api', 'fxqidian']);
+const genericPickerCatalogs = new Map();
+
+function pickerProviderRow(provider) {
+    return Object.values(MONEY_GW).find(row => row && row.tag === provider) || null;
+}
+
+function pickerCatalogKeys(provider) {
+    const row = pickerProviderRow(provider);
+    let active = '';
+    const activeFile = row?.keyFile
+        || (CC_MODEL_PREFIX[provider] ? path.join(os.homedir(), '.claude', `${CC_MODEL_PREFIX[provider]}-active-key.txt`) : '');
+    try { if (activeFile) active = fs.readFileSync(activeFile, 'utf8').trim(); } catch { /* нет активного - бывает */ }
+    let pool = [];
+    try { if (row && typeof row.load === 'function') pool = row.load() || []; } catch { /* пул недоступен - не доказательство */ }
+    const keys = [active, ...pool.filter(s => s && s.status !== 'dead').map(s => s.api_key || s.key)];
+    return [...new Set(keys.filter(key => typeof key === 'string' && key && isRealKey(key)).map(key => key.trim()))];
+}
+
+// Локальная ручка провайдера уже знает его хост, заголовки и особенности каталога.
+// force обходит общий кэш вкладки (он один на провайдера, а не на ключ), иначе второй
+// ключ пула получил бы список первого. Единственное исключение - fxqidian: там force
+// запускает платные пробы каждой модели, поэтому провайдер исключён выше.
+async function pickerCatalogResponse(ep, key, signal) {
+    const url = `http://127.0.0.1:${LISTEN_PORT}/__switch/api/${ep}/models?api_key=${encodeURIComponent(key)}&force=1`;
+    let response;
+    try {
+        response = await fetch(url, { signal, redirect: 'error', headers: { 'x-hub-catalog-discovery': '1' } });
+    } catch {
+        return new Response('{}', { status: 503 });
+    }
+    if (!response.ok) return new Response('{}', { status: response.status });
+    let body = null;
+    try { body = await response.json(); } catch { return new Response('{}', { status: 502 }); }
+    if (!body || body.ok === false || body.note || !Array.isArray(body.models)) return new Response('{}', { status: 502 });
+    const data = body.models.map(row => {
+        const id = typeof row === 'string' ? row : row && row.id;
+        return typeof id === 'string' && id && !/[\s\x00-\x1f\x7f]/u.test(id) ? { id } : null;
+    }).filter(Boolean);
+    return new Response(JSON.stringify({ data }), { status: 200, headers: { 'content-type': 'application/json' } });
+}
+
+function genericPickerCatalog(provider) {
+    if (genericPickerCatalogs.has(provider)) return genericPickerCatalogs.get(provider);
+    const ep = ROUTE_EP[provider];
+    if (!ep || GENERIC_PICKER_SKIP.has(provider) || !pickerProviderRow(provider)) return null;
+    let catalog;
+    catalog = createPremierModelCatalog({
+        getKeys: () => pickerCatalogKeys(provider),
+        getPublishedModels: () => publishedCatalogIds(provider),
+        // Строго меньше TTL записи реестра (5 минут): иначе между истечением
+        // доказательства и следующим чтением статус успевает стать unknown.
+        ttlMs: 4 * 60_000,
+        fetchModels: (key, signal) => pickerCatalogResponse(ep, key, signal),
+        onChange: () => {
+            const snapshot = catalog.snapshot();
+            // An expired snapshot is not evidence: do not replace a still-fresh
+            // registry record with an empty one just because the timer fired.
+            if (!(snapshot.freshForMs > 0)) return;
+            // The registry's own onChange schedules the picker projection; calling it
+            // again here would only queue a duplicate settings transaction.
+            pickerCatalogs.observe(provider, { data: snapshot.models }, { scopeComplete: snapshot.complete });
+        },
+    });
+    genericPickerCatalogs.set(provider, catalog);
+    return catalog;
+}
+
+// a6api не читается общим keyed-каталогом: доступный список привязан к выбранному
+// подготовленному ключу. Ошибка/смена выбора оставляют статус unknown, а не скрывают.
+let a6PickerRequest = null;
+let a6PickerNextAt = 0;
+async function refreshA6PickerCatalog() {
+    if (a6PickerRequest) return a6PickerRequest;
+    if (a6PickerNextAt > Date.now()) return;
+    let selection;
+    try { selection = a6Gateway.readSelection(); } catch { return; }
+    if (!selection) { pickerCatalogs.forget('a6api'); return; }
+    a6PickerRequest = (async () => {
+        let models;
+        try { models = await a6Gateway.models(selection.tokenId); } catch { a6PickerNextAt = Date.now() + 60_000; return; }
+        a6PickerNextAt = Date.now() + 3 * 60_000; // раньше TTL записи реестра (5 минут)
+        const rows = models.map(row => typeof row === 'string' ? { id: row } : { id: row && row.id })
+            .filter(row => typeof row.id === 'string' && row.id && !/[\s\x00-\x1f\x7f]/u.test(row.id));
+        pickerCatalogs.observe('a6api', { data: rows }, {
+            scopeComplete: true,
+            isCurrent: () => {
+                try {
+                    const now = a6Gateway.readSelection();
+                    return !!now && now.tokenId === selection.tokenId && now.keyHash === selection.keyHash;
+                } catch { return false; }
+            },
+        });
+    })().finally(() => { a6PickerRequest = null; });
+    return a6PickerRequest;
+}
+
+const A6_PICKER_CATALOG = Object.freeze({ refresh: refreshA6PickerCatalog });
+scheduledPickerCatalogs.set('a6api', A6_PICKER_CATALOG);
+
+// Публикации меняются на лету: перед каждым тиком добавляем источники новым
+// провайдерам. Само чтение идёт существующим refreshPublishedCatalogs.
+function syncGenericPickerCatalogs() {
+    let manifest;
+    try { manifest = readPublishedApiGatewayManifest(apiGatewayProduction.paths); } catch { return; }
+    if (!manifest || !manifest.enabled) return;
+    const wanted = new Set(Object.keys(manifest.models).map(id => id.split('/', 1)[0]));
+    try { for (const provider of apiGatewayProduction.autoAddPolicy.read().enabled) wanted.add(provider); } catch { /* политика недоступна */ }
+    for (const provider of wanted) {
+        if (scheduledPickerCatalogs.has(provider)) continue;
+        const catalog = genericPickerCatalog(provider);
+        if (catalog) scheduledPickerCatalogs.set(provider, catalog);
+    }
 }
 
 async function refreshHubPickerVisibility(provider) {
@@ -47388,7 +47523,10 @@ server.listen(LISTEN_PORT, () => {
     console.log(`  current target: ${currentTarget()}`);
     console.log(`  API Gateway OpenCode recovery: ${apiGatewayOpenCodeRecovery.recovered || 'none'}`);
     // Keep previous visibility until fresh evidence, even with no dashboard tab open.
-    const checkPickerCatalogs = () => refreshPublishedCatalogs().catch(() => logLine('Picker: не удалось проверить каталог'));
+    const checkPickerCatalogs = () => {
+        try { syncGenericPickerCatalogs(); } catch (error) { logLine('Picker: не удалось добавить источник каталога (' + (error.message || 'error') + ')'); }
+        return refreshPublishedCatalogs().catch(() => logLine('Picker: не удалось проверить каталог'));
+    };
     checkPickerCatalogs();
     setInterval(checkPickerCatalogs, 60_000).unref();
     console.log(`  backends: ${Object.keys(BACKENDS).join(', ')}`);

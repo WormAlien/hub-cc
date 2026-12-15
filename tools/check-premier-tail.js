@@ -106,12 +106,14 @@ const parse = b => JSON.parse(b.toString('utf8'));
     const gate = code.match(/const PREMIER_TAIL = ([^\n]+);/);
     assert.ok(gate, 'гейт PREMIER_TAIL не найден');
     assert.ok(/PREMIER_TAIL !== '0'/.test(gate[1]), 'рубильник PREMIER_TAIL=0 выключает правку');
-    assert.ok(/upstream\.hostname === PREMIER_TAIL_HOST/.test(gate[1]), 'гейт по хосту обязателен');
-    assert.ok(/const PREMIER_TAIL_HOST = process\.env\.PREMIER_TAIL_HOST \|\| 'eide\.pro';/.test(code),
+    assert.ok(/upstream\.hostname === PREMIER_TAIL_HOST/.test(gate[1]) || /PREMIER_TAIL_HOSTS\.has\(upstream\.hostname\)/.test(gate[1]), 'гейт по хосту обязателен');
+    assert.ok(/const PREMIER_TAIL_HOST = process\.env\.PREMIER_TAIL_HOST \|\| '';/.test(code),
         'хост Premier указан явно, с подменой только для тестов');
+    assert.ok(/PREMIER_TAIL_HOSTS = new Set\(PREMIER_TAIL_HOST \? \[PREMIER_TAIL_HOST\] : \['api\.eide\.pro', 'eide\.pro'\]\)/.test(code),
+        'новый API-хост и прежний домен оба включают дописку хвоста');
     const sites = code.split('ensureTrailingUserText(reqBody').length - 1;
     assert.strictEqual(sites, 1, 'преобразование на пути запроса ровно одно');
-    assert.ok(/if \(PREMIER_TAIL && req\.method === 'POST' && \/\^\\\/v1\\\/messages/.test(code),
+    assert.ok(/if \((?:!exactMode && )?PREMIER_TAIL && req\.method === 'POST' && \/\^\\\/v1\\\/messages/.test(code),
         'правка не трогает count_tokens и прочие ручки');
 }
 

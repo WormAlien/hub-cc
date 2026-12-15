@@ -29,7 +29,8 @@ historical 401 `Нет ключа AgentRouter` is not a suffix rejection.
 
 ## Premier - дневная квота
 
-Вкладка `premier`, короткий префикс `pm`, keepalive `20189`, сайт и API `eide.pro`.
+Вкладка `premier`, короткий префикс `pm`, keepalive `20189`, сайт `eide.pro`, API `api.eide.pro`
+(переезд 15.12.2026: старый `eide.pro/v1` отвечает `410 api_moved`).
 Каркас добавляет `tools/add-gateway.js`; панель своя, не New API.
 
 - Ключи `prm_...`. Пул `~/.secrets/premier-sessions.json`, активный ключ

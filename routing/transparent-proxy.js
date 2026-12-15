@@ -42290,12 +42290,43 @@ function activeBackendPort() {
     return m ? Number(m[1]) : 0;
 }
 
+// Пара «keepalive + Responses-конвертер» у трёх шлюзов: активный бэкенд держит ОБА
+// процесса, и конвертер без keepalive (и наоборот) — мёртвая половина.
+//
+// 🔴 Зачем таблица. 15.12.2026 третий пользователь (macOS) после обновления получал
+// `403 client_not_allowed` от площадки Xingchi: конвертер стартовал 20:36, дашборд —
+// 08:11 следующего дня, то есть конвертер ПЕРЕЖИЛ рестарт и держал в памяти старый
+// User-Agent. `xcConverterSpawn` при занятом порте отвечает `already` и не пересоздаёт
+// процесс, а `bootSweepStaleChildren` его специально сохраняет. Без этой правки любая
+// смена констант в конвертере доезжает до человека только ручным убийством порта.
+const CONVERTER_PAIRS = [
+    { keepalive: () => A6_KEEPALIVE_PORT, converter: () => A6_CONVERTER_PORT, label: 'a6api' },
+    { keepalive: () => XC_KEEPALIVE_PORT, converter: () => XC_CONVERTER_PORT, label: 'Xingchi' },
+    { keepalive: () => FG_KEEPALIVE_PORT, converter: () => FG_CONVERTER_PORT, label: 'FreeGG' },
+];
+// Если порт активного бэкенда — половина пары, вернуть порт второй половины.
+function converterPairOf(port) {
+    for (const p of CONVERTER_PAIRS) {
+        if (p.keepalive() === port) return { ...p, port: p.converter() };
+        if (p.converter() === port) return { ...p, port: p.keepalive() };
+    }
+    return null;
+}
+
 async function bootSpawnActiveBackend() {
     const port = activeBackendPort();
     if (!port) return;                                // удалённый шлюз или официальный Claude
     if (port === frontdoorPort()) return;             // его спавнит frontdoorSpawn()
     const inst = keepaliveInstances()[port];
     if (!inst) return;                                // конвертеры/omniroute живут своей жизнью
+    // 🔴 Снимаем ВТОРУЮ ПОЛОВИНУ пары до пересоздания своей. Иначе конвертер доживает
+    // на старом коде: он отдельный процесс, `respawn: false`, и `spawn()` при занятом
+    // порте молча отвечает `already`.
+    const twin = converterPairOf(port);
+    if (twin) {
+        const killed = await stopPortSoftly(twin.port).catch(() => 0);
+        if (killed) logLine(`boot: снял ${twin.label} :${twin.port} вместе с парой — иначе дожил бы на старом коде`);
+    }
     // force: рестарт дашборда обязан означать рестарт стека. Без force живой процесс
     // прошлого запуска читался как «уже поднято», оставался на СТАРОМ коде, и человек
     // после обновления добивал его руками — «нажимаю перезагрузить, а перезагружается

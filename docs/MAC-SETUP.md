@@ -134,10 +134,16 @@ Claude Code. Нужен именно перезапуск — пункт «Пе�
 - `node-pty`/`better-sqlite3` собираются автоматически — нужен **Xcode Command Line
   Tools** (`xcode-select --install`), установщик ставит их сам.
 - **Автореги GAZAI (Camoufox)** с 14.12.2026 ставит сам установщик — шаг
-  «Python + CamouFox». Проверка: `python3 -c "from camoufox.sync_api import Camoufox; print('ok')"`.
-  Если шаг пропущен (нет сети), добрать руками:
-  `python3 -m pip install --user camoufox playwright && python3 -m camoufox fetch`.
+  «Python + CamouFox». Ставится в **отдельный venv** `tools/camoufox-venv`, а не в
+  системный python: свежий pip требует `--break-system-packages` (PEP 668), а старый
+  такого флага не знает вовсе — установка падала с `no such option`. Venv снимает
+  вопрос: свой site-packages, системный python не трогается.
+  Проверка: `tools/camoufox-venv/bin/python3 -c "from camoufox.sync_api import Camoufox; print('ok')"`.
+  Добрать руками:
+  `python3 -m venv tools/camoufox-venv && tools/camoufox-venv/bin/python3 -m pip install camoufox playwright && tools/camoufox-venv/bin/python3 -m camoufox fetch`.
   Браузер CamouFox — отдельная загрузка, около 300 МБ, один раз.
+  Путь к интерпретатору знает `tools/camoufox-python.js` — им же пользуется хаб;
+  переопределяется переменной `CAMOUFOX_PYTHON`.
 - Telegram-пульт — вне охвата обёртки.
 - Если код дашборда на Windows обновился — на Mac просто сделай
   `git pull` (или кнопка «Обновить» в самом дашборде) и перезапусти `DASHBOARD.command`.

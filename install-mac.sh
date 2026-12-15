@@ -226,22 +226,36 @@ fi
 #
 # Шаг не валит установку: без него дашборд, баланс и заселение работают как раньше.
 step "Python + CamouFox (автореги GAZAI)"
+# 🔴 Через VENV, а не `pip install --user`. Установщик уже пробовал ставить в
+# системный python и упёрся: свежий pip требует `--break-system-packages` (PEP 668),
+# а старый такого флага не знает — `no such option`. Venv снимает вопрос целиком:
+# свой site-packages, никаких флагов, системный python не трогается.
+# Путь знает tools/camoufox-python.js — им же пользуется сам хаб.
+CAMO_VENV="tools/camoufox-venv"
+CAMO_PY="$CAMO_VENV/bin/python3"
 if have python3; then
-  if python3 -c "import camoufox" >/dev/null 2>&1; then
-    ok "camoufox уже установлен"
+  if [ -x "$CAMO_PY" ] && "$CAMO_PY" -c "import camoufox" >/dev/null 2>&1; then
+    ok "camoufox уже установлен (venv)"
   else
-    warn "ставлю python-зависимости фермы GAZAI (camoufox, playwright)"
-    # PEP 668: Homebrew-python запрещает установку в системный site-packages и требует
-    # --break-system-packages либо venv. venv тут не годится - хаб зовёт `python` из PATH,
-    # поэтому идём флагом.
-    python3 -m pip install --user --upgrade camoufox playwright >/dev/null 2>&1       || python3 -m pip install --user --break-system-packages --upgrade camoufox playwright       || warn "pip не справился - поставь вручную: python3 -m pip install --user camoufox playwright"
+    warn "ставлю python-зависимости фермы GAZAI в отдельный venv (camoufox, playwright)"
+    # `python3 -m venv` может потребовать пакет python3-venv; Homebrew-python его имеет.
+    if [ ! -x "$CAMO_PY" ]; then
+      python3 -m venv "$CAMO_VENV" >/dev/null 2>&1         || warn "venv не создался (нужен пакет python3-venv) - camoufox не встанет"
+    fi
+    if [ -x "$CAMO_PY" ]; then
+      "$CAMO_PY" -m pip install --upgrade pip >/dev/null 2>&1 || true
+      # Версии НЕ пиним: на маке пины проверялись только под Windows (см. install-deps.sh),
+      # а жёсткий пин старой пары на свежем Python ломает сборку зависимостей.
+      "$CAMO_PY" -m pip install camoufox playwright 2>&1 | tail -3
+      "$CAMO_PY" -c "import camoufox" >/dev/null 2>&1         && ok "camoufox установлен в venv"         || warn "camoufox не встал - смотри вывод pip выше"
+    fi
   fi
-  if python3 -c "import camoufox" >/dev/null 2>&1; then
+  if [ -x "$CAMO_PY" ] && "$CAMO_PY" -c "import camoufox" >/dev/null 2>&1; then
     # Браузер CamouFox (сборка Firefox) качается отдельно, около 300 МБ, один раз.
-    if python3 -m camoufox fetch >/dev/null 2>&1; then
+    if "$CAMO_PY" -m camoufox fetch >/dev/null 2>&1; then
       ok "браузер camoufox готов"
     else
-      warn "`python3 -m camoufox fetch` не прошёл - повтори вручную (нужна сеть, ~300 МБ)"
+      warn "`camoufox fetch` не прошёл - повтори: $CAMO_PY -m camoufox fetch"
     fi
   fi
 else

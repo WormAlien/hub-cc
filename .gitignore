@@ -268,6 +268,9 @@ recordings/
 # Telegram session tooling — heavy binaries + LIVE tdata (secrets), never commit.
 # Keep only the code: tools/tg-open.py + tools/tg-venv-requirements.txt
 tools/tg-venv/
+
+# venv фермы GAZAI (ставит install-mac.sh): пересоздаётся командой, в репо не нужен.
+tools/camoufox-venv/
 tools/telegram-portable/
 tools/tg-profiles/
 

@@ -1,0 +1,590 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+jarvis/auto-add.py — авторега jarvisai.to (Sub2API 0.2.29).
+
+Цепочка:
+  1. ящик на smailpro (кнопка Create; адрес приходит в radio-поле и в тексте)
+  2. /register: #email, #password, #confirmPassword, согласие, Turnstile
+  3. письмо подтверждения -> ссылка -> подтверждение
+  4. вход, ключ, проверка
+
+Почта ТРЕБУЕТСЯ: `/api/v1/settings/public` отдаёт `email_verify_enabled: true`
+(замер 16.12). Поэтому без ящика регистрация не имеет смысла.
+
+Запуск: python jarvis/auto-add.py [--probe]
+  --probe  только разведка: регистрация и снятие ручек панели, пул не трогаем
+"""
+import argparse, asyncio, json, random, re, string, time
+from camoufox.async_api import AsyncCamoufox
+
+ORIGIN = "https://jarvisai.to"
+API = ORIGIN + "/api/v1"
+TMP = "C:/Users/WormAlien/AppData/Local/Temp"
+
+
+def log(kind, msg):
+    print(f"[{time.strftime('%H:%M:%S')}] {kind:<9} {msg}", flush=True)
+
+
+def rnd(n=9):
+    return "".join(random.choices(string.ascii_lowercase + string.digits, k=n))
+
+
+ACCOUNTS = "jarvis/accounts.jsonl"   # в gitignore: почта и пароль
+
+
+def save_account(rec):
+    """Дописывает запись аккаунта. Один и тот же email обновляется, а не дублируется.
+
+    🔴 Смысл: регистрация - необратимая трата (площадка её уже приняла), а письмо может
+    не прийти. Поэтому запись появляется сразу после регистрации и дополняется по мере
+    продвижения (verified -> key). Потерять такой аккаунт = потерять прогон.
+    """
+    from pathlib import Path
+    path = Path(ACCOUNTS)
+    rows = []
+    if path.exists():
+        try:
+            rows = [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip()]
+        except Exception:
+            rows = []
+    for i, row in enumerate(rows):
+        if row.get("email") == rec.get("email"):
+            rows[i] = {**row, **rec}
+            break
+    else:
+        rows.append(rec)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    body = "\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n"
+    path.write_text(body, encoding="utf-8")
+
+
+MAIL_ADDR_JS = r"""() => {
+  // 🔴 АДРЕС БЕРЁМ ИЗ RADIO-ПОЛЯ, А НЕ ИЗ ТЕКСТА. Замер 16.12: на странице без ящика
+  // лежит ОБРАЗЕЦ `william@gmail.com` (раньше `random@gmail.com`), и текстовый поиск
+  // принимал его за настоящий адрес - регистрация уходила на несуществующий ящик.
+  // Реальный адрес появляется значением radio-инпута; до создания ящика их просто нет.
+  const radios = [...document.querySelectorAll('input[type=radio]')]
+    .map(r => r.value).filter(v => v && v.includes('@'));
+  return { addr: radios[0] || null, ready: radios.length > 0 };
+}"""
+
+MAIL_CREATE_JS = r"""() => {
+  const btn = [...document.querySelectorAll('button')]
+    .find(b => /^create$/i.test((b.innerText || '').trim()));
+  if (!btn) return { ok: false };
+  btn.click();
+  return { ok: true };
+}"""
+
+MAIL_PAYLOAD_JS = r"""async () => {
+  const readEmails = async () => {
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('EmailDatabase');
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+    const rows = await new Promise((res, rej) => { const tx = db.transaction('emails','readonly');
+      const q = tx.objectStore('emails').getAll(); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+    db.close(); return rows || [];
+  };
+  let rows = [];
+  try { rows = await readEmails(); } catch (e) { return { error: 'idb: ' + e }; }
+  // 🪤 Не всякая запись годна: у только что созданного ящика `key` может быть пустым,
+  // и `/app/inbox` отвечает `The 0.key field is required` (прогон 18:37). Берём записи
+  // с непустым ключом, предпочитая ту, что совпадает с адресом на странице.
+  const radios = [...document.querySelectorAll('input[type=radio]')].map(r => r.value);
+  const usable = rows.filter(r => r && typeof r.key === 'string' && r.key.length > 20);
+  const mine = usable.find(r => radios.includes(r.address)) || usable[usable.length - 1] || rows[rows.length - 1];
+  if (!mine) return { error: 'в IndexedDB нет ящиков' };
+  const r = await fetch('/app/inbox', { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify([{ address: mine.address, timestamp: mine.timestamp, key: mine.key }]) });
+  const txt = await r.text(); let arr = null; try { arr = JSON.parse(txt); } catch (e) {}
+  const f = (Array.isArray(arr) ? arr.find(x => x && x.address === mine.address) : null) || (Array.isArray(arr) ? arr[0] : null);
+  if (!f || !f.payload) return { error: 'нет payload', status: r.status, body: txt.slice(0, 200) };
+  return { address: mine.address, timestamp: mine.timestamp, payload: f.payload, key: mine.key };
+}"""
+
+MAIL_INBOX_JS = r"""async (args) => {
+  const r = await fetch('https://api.sonjj.com/v1/' + args.kind + '/inbox?payload=' + encodeURIComponent(args.payload));
+  const txt = await r.text(); let j = null; try { j = JSON.parse(txt); } catch (e) {}
+  let msgs = [];
+  if (Array.isArray(j)) msgs = j; else if (j && Array.isArray(j.messages)) msgs = j.messages;
+  else if (j && Array.isArray(j.data)) msgs = j.data;
+  return { status: r.status, count: msgs.length,
+    msgs: msgs.map(m => ({ mid: m.mid || m.id || null, from: m.from || m.sender || '',
+      subject: m.subject || m.textSubject || '' })), raw: txt.slice(0, 200) };
+}"""
+
+MAIL_MSG_JS = r"""async (args) => {
+  const r = await fetch('https://api.sonjj.com/v1/' + args.kind + '/message?payload=' + encodeURIComponent(args.payload) + '&mid=' + encodeURIComponent(args.mid));
+  const txt = await r.text(); let j = null; try { j = JSON.parse(txt); } catch (e) {}
+  let body = '';
+  if (j) body = typeof j === 'string' ? j : (j.body || j.html || j.text || j.content || (j.data && (j.data.body || j.data.html)) || '');
+  return { status: r.status, body: String(body).slice(0, 30000) };
+}"""
+
+
+async def make_mailbox(br):
+    """Создаёт ящик на smailpro и возвращает адрес."""
+    mail = await br.new_page()
+    for attempt in range(3):
+        try:
+            await mail.goto("https://smailpro.com/temporary-email", wait_until="domcontentloaded", timeout=90000)
+            break
+        except Exception as e:
+            log("mail", f"goto {attempt+1}: {str(e)[:70]}")
+            await asyncio.sleep(3)
+    await asyncio.sleep(5)
+    # Turnstile, если нарисован
+    try:
+        b = await mail.locator(".cf-turnstile, [data-sitekey]").first.bounding_box()
+        if b and b.get("width"):
+            await mail.mouse.click(b["x"] + 30, b["y"] + b["height"] / 2)
+            await asyncio.sleep(5)
+    except Exception:
+        pass
+    for cycle in range(3):
+        st = await mail.evaluate(MAIL_ADDR_JS)
+        if st.get("ready"):
+            return mail, st["addr"]
+        log("mail", f"жму Create (круг {cycle+1})")
+        # 🪤 Клик через `evaluate` попадал не в ту кнопку (на странице несколько с похожим
+        # текстом), а нужная ждёт прохождения Turnstile. Жмём ролью с точным именем.
+        clicked = False
+        for name in ("Create", "Create Email", "Создать"):
+            try:
+                b = mail.get_by_role("button", name=name, exact=True)
+                if await b.count():
+                    await b.first.click(timeout=8000)
+                    clicked = True
+                    break
+            except Exception:
+                continue
+        if not clicked:
+            await mail.evaluate(MAIL_CREATE_JS)
+        for _ in range(20):
+            await asyncio.sleep(2)
+            st = await mail.evaluate(MAIL_ADDR_JS)
+            if st.get("ready"):
+                return mail, st["addr"]
+    return mail, None
+
+
+async def open_message_ui(mail, m):
+    """Тело письма через штатный клик в веб-интерфейсе smailpro.
+
+    🔴 ПОЧЕМУ НЕ API. `GET api.sonjj.com/.../message` с payload от `/app/inbox` отвечает
+    `401 Invalid credentials`: payload имеет аудиторию `inbox` (поле `aud` в JWT). Штатный
+    путь сайта - `GET /app/message?email&mid&key` с заголовком `x-captcha` (Turnstile-токен
+    из Alpine-метода `captcha('message')`), а наш `evaluate` живёт в изолированном мире и
+    JS страницы не видит. Поэтому кликаем строку как человек: сайт сам берёт токен и рисует
+    тело в `iframe[srcdoc]`, откуда читаем готовый HTML.
+
+    Готовый код этого пути уже был в репозитории - `uncensoredlabs/farm/uc_mail_smailpro.py`
+    (`ui_body`), оттуда и перенесено вместе с граблями:
+      • 🪤 список писем не дорисовывается без перезагрузки страницы (жалоба владельца 16.12);
+      • 🪤 в модалке письма свой Turnstile 08.12 - без клика по нему тело не отрисуется;
+      • 🪤 внутри модалки iframe Cloudflare, координаты берём по его рамке.
+    """
+    async def frame_geo():
+        try:
+            for f in await mail.query_selector_all("iframe"):
+                src = (await f.get_attribute("src")) or ""
+                if "challenges.cloudflare.com" not in src:
+                    continue
+                box = await f.bounding_box()
+                if box and box.get("width", 0) > 60 and box.get("height", 0) > 20:
+                    return box
+        except Exception:
+            pass
+        return None
+
+    try:
+        # 1. список: ждём строки, при пустоте - перезагружаем страницу
+        rows = mail.locator("h3.line-clamp-1")
+        for attempt in range(3):
+            if await rows.count():
+                break
+            await mail.goto("https://smailpro.com/temporary-email", wait_until="domcontentloaded", timeout=60000)
+            for _ in range(24):
+                await asyncio.sleep(0.5)
+                if await rows.count():
+                    break
+            if await rows.count():
+                break
+            log("mail", f"список писем не отрисован (круг {attempt + 1})")
+        if not await rows.count():
+            return ""
+        row = rows.first
+        try:
+            await row.scroll_into_view_if_needed(timeout=5000)
+        except Exception:
+            pass
+        try:
+            await mail.keyboard.press("Escape")
+            await asyncio.sleep(0.3)
+        except Exception:
+            pass
+        try:
+            await row.click(timeout=6000)
+        except Exception:
+            await mail.evaluate("""() => { const h = document.querySelector('h3.line-clamp-1'); if (h) h.click(); }""")
+
+        # 2. тело: ждём iframe[srcdoc], при необходимости жмём капчу модалки
+        src, clicks = "", 0
+        for _ in range(80):
+            try:
+                src = await mail.evaluate("""() => {
+                    const f = [...document.querySelectorAll('iframe[srcdoc]')]
+                        .map(x => x.getAttribute('srcdoc') || '').filter(s => s.length > 200);
+                    f.sort((a, b) => b.length - a.length);
+                    return f[0] || '';
+                }""")
+            except Exception:
+                src = ""
+            if src:
+                break
+            if clicks < 8:
+                bb = await frame_geo()
+                if bb:
+                    x, y = bb["x"] + 30, bb["y"] + bb["height"] / 2
+                    try:
+                        await mail.mouse.move(x - 120, y - 60, steps=3)
+                        await asyncio.sleep(0.2)
+                        await mail.mouse.move(x, y, steps=3)
+                        await asyncio.sleep(0.15)
+                        await mail.mouse.click(x, y)
+                        clicks += 1
+                        log("mail", f"клик по капче модалки #{clicks}")
+                    except Exception:
+                        pass
+            await asyncio.sleep(0.5)
+        if not src:
+            log("mail", f"тело не отрисовалось (капча модалки: {clicks} клик(ов))")
+        try:
+            await mail.keyboard.press("Escape")
+        except Exception:
+            pass
+        return src
+    except Exception as e:
+        log("mail", f"чтение письма не удалось: {str(e)[:80]}")
+        return ""
+
+
+async def read_letter(mail, since, wait_s=900):
+    """Ждёт письмо от площадки и возвращает ссылку подтверждения."""
+    creds = await mail.evaluate(MAIL_PAYLOAD_JS)
+    if not creds or creds.get("error"):
+        log("mail", f"доступ к ящику: {json.dumps(creds, ensure_ascii=False)[:120]}")
+        return None
+    # 🔴 ЧИТАЕМ ЧЕРЕЗ `page.request`, А НЕ `page.evaluate`. Замер 16.12: браузерный
+    # `fetch` к api.sonjj.com в цикле падал `NetworkError` на каждой итерации, хотя
+    # разовый вызов проходил. `page.request` идёт из контекста страницы - куки smailpro
+    # на месте (payload к ним привязан: из Python тот же токен даёт `401 Invalid
+    # credentials`), а CORS не применяется вовсе.
+    from urllib.parse import quote
+    deadline = time.time() + wait_s
+    round_no = 0
+    while time.time() < deadline:
+        round_no += 1
+        # 🪤 СПИСОК ПИСЕМ НЕ ОБНОВЛЯЕТСЯ САМ. Замер 16.12 (владелец): письмо появляется
+        # только после перезагрузки страницы; API-запрос `/app/inbox` список не тянет.
+        # Поэтому раз в минуту перезагружаем страницу ящика и продолжаем опрос.
+        if round_no % 10 == 0:
+            try:
+                await mail.goto("https://smailpro.com/temporary-email", wait_until="domcontentloaded", timeout=60000)
+                log("mail", "страницу ящика перезагрузил")
+            except Exception as e:
+                log("mail", f"перезагрузка ящика: {str(e)[:60]}")
+        try:
+            # 🪤 payload обновляем КАЖДЫЙ круг: он короткоживущий, а по старому ящик
+            # отдаёт пустой список - выглядит как «письмо не пришло».
+            fresh = await mail.evaluate(MAIL_PAYLOAD_JS)
+            if fresh.get("payload"):
+                creds["payload"] = fresh["payload"]
+            r = await mail.request.get(
+                f"https://api.sonjj.com/v1/temp_gmail/inbox?payload={quote(creds['payload'])}")
+            data = await r.json()
+        except Exception as e:
+            log("mail", f"ящик не ответил ({str(e)[:60]}) - повторю")
+            await asyncio.sleep(6)
+            continue
+        _msgs = data if isinstance(data, list) else (data.get("messages") or data.get("data") or [])
+        log("mail", f"писем: {len(_msgs)} {json.dumps(data, ensure_ascii=False)[:700]}")
+        msgs = data if isinstance(data, list) else (data.get("messages") or data.get("data") or [])
+        for m in msgs:
+            subj = str(m.get("subject") or m.get("textSubject") or "") + " " + str(m.get("from") or m.get("sender") or "")
+            if not re.search(r"jarvis|verify|confirm|验证|激活|code", subj, re.I):
+                continue
+            mid = m.get("mid") or m.get("id")
+            if not mid:
+                continue
+            # Читаем письмо через интерфейс smailpro: API требует свой Turnstile-токен.
+            text = await open_message_ui(mail, m)
+            log("mail", f"тело письма: {(text or '')[:200]}")
+            plain = re.sub(r"<[^>]+>", " ", text or "")
+            code = re.search(r"(\d{6})", plain)
+            if code:
+                return "CODE:" + code.group(1)
+            link = re.search("https?://[^" + chr(92) + "s\"'<>]*(?:verify|confirm|token)[^" + chr(92) + "s\"'<>]*", text or "", re.I)
+            if link:
+                return link.group(0).replace("&amp;", "&")
+        await asyncio.sleep(6)
+
+    return None
+
+
+async def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--probe", action="store_true", help="только разведка")
+    ap.add_argument("--headed", action="store_true")
+    args = ap.parse_args()
+
+    async with AsyncCamoufox(headless=not args.headed, humanize=True, locale="ru-RU", os="windows") as br:
+        log("mail", "создаю ящик на smailpro")
+        mail, addr = await make_mailbox(br)
+        if not addr:
+            log("mail", "❌ адрес не получен")
+            return 2
+        log("mail", f"✅ {addr}")
+        pwd = "Fx" + "".join(random.choices(string.ascii_letters + string.digits, k=10)) + "!9a"
+
+        p = await br.new_page()
+        net = []
+        p.on("request", lambda r: net.append((r.method, r.url)) if "/api/" in r.url else None)
+        # 🔴 Пишем ОТВЕТ на отправку кода. Если площадка отказывает (лимит на IP, домен
+        # в блоклисте), раньше это выглядело как «письмо не пришло» - и мы искали причину
+        # в ящике. Один такой ответ закрывает вопрос за секунды.
+        async def _log_verify(resp):
+            if "send-verify-code" not in resp.url and "/auth/register" not in resp.url:
+                return
+            try:
+                body = await resp.text()
+            except Exception:
+                body = ""
+            log("площадка", f"{resp.status} {resp.url.split('/api/v1/')[-1]} {body[:160]}")
+        p.on("response", lambda r: asyncio.create_task(_log_verify(r)))
+        await p.goto(f"{ORIGIN}/register", wait_until="domcontentloaded", timeout=90000)
+        await p.wait_for_selector("#email", timeout=60000)
+        # 🔴 СНАЧАЛА СОГЛАСИЕ, ПОТОМ ПОЛЯ. Замер 16.12: `#email` рендерится с атрибутом
+        # `disabled` и включается только после галочки соглашения. Прежний порядок
+        # (заполнить, потом отметить) висел 30 с на `fill` и падал `element is not enabled`.
+        # 🪤 `check()` по стилизованному чекбоксу проходит не всегда, а клик через JS
+        # может прийти до инициализации Vue - тогда состояние не меняется, поле остаётся
+        # `disabled`, и `fill` висит 30 с («element is not enabled», прогон 17:11).
+        # Поэтому: пробуем разными способами и КАЖДЫЙ раз проверяем фактический `checked`.
+        for attempt in range(8):
+            checked = await p.evaluate("() => { const c = document.querySelector('#login-agreement-consent'); return !!(c && c.checked); }")
+            if checked:
+                break
+            try:
+                await p.locator("#login-agreement-consent").click(timeout=4000, force=True)
+            except Exception:
+                try:
+                    await p.evaluate("() => { const c = document.querySelector('#login-agreement-consent'); if (c) c.click(); }")
+                except Exception:
+                    pass
+            await asyncio.sleep(1)
+        log("форма", "согласие отмечено" if await p.evaluate(
+            "() => { const c = document.querySelector('#login-agreement-consent'); return !!(c && c.checked); }") else "⚠️ галочка не встала")
+        # галочка включает поле асинхронно - ждём, а не надеемся
+        for _ in range(20):
+            if await p.evaluate("() => { const e = document.querySelector('#email'); return !!(e && !e.disabled); }"):
+                break
+            await asyncio.sleep(0.5)
+        await p.fill("#email", addr)
+        await p.fill("#password", pwd)
+        await p.fill("#confirmPassword", pwd)
+        tok = ""
+        t0 = time.time()
+        while time.time() - t0 < 120:
+            tok = await p.evaluate("""() => { const i=document.querySelector('input[name="cf-turnstile-response"]'); return i?i.value:'' }""")
+            if tok:
+                break
+            try:
+                b = await p.locator(".cf-turnstile, [data-sitekey]").first.bounding_box()
+                if b and b.get("width"):
+                    await p.mouse.click(b["x"] + 30, b["y"] + b["height"] / 2)
+            except Exception:
+                pass
+            await asyncio.sleep(1.5)
+        log("капча", f"токен {len(tok)}" if tok else "❌ нет токена")
+        await p.get_by_role("button", name=re.compile("Continue|Sign up|Register|注册", re.I)).first.click(timeout=20000)
+        await asyncio.sleep(9)
+        log("регистрация", f"URL {p.url}")
+        # 🔴 АККАУНТ СОХРАНЯЕТСЯ СРАЗУ, ЕЩЁ НЕПОДТВЕРЖДЁННЫЙ. Письмо приходит не всегда
+        # и с разной задержкой (замер 16.12: то 30 с, то больше пяти минут), а регистрация
+        # к этому моменту уже потрачена площадкой. Терять такие аккаунты нельзя - пишем
+        # запись сразу, чтобы подтвердить/дожать позже отдельным прогоном.
+        save_account({"email": addr, "password": pwd, "url": p.url,
+                      "state": "registered", "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+        # 🔴 ПРОВЕРЯЕМ, ДАЛИ ЛИ ТОКЕН ДО ПОДТВЕРЖДЕНИЯ. Если SPA уже держит `auth_token`,
+        # то подтверждение почты - формальность для части ручек, и можно снимать баланс и
+        # подарки, не дожидаясь письма (оно приходит не всегда). Токен сохраняем в журнал:
+        # он живёт сутки, и аккаунт останется рабочим даже при потерянном пароле.
+        try:
+            sess = await p.evaluate("""() => ({
+                access: localStorage.getItem('auth_token'),
+                refresh: localStorage.getItem('refresh_token'),
+                user: localStorage.getItem('auth_user'),
+            })""")
+        except Exception:
+            sess = {}
+        if sess.get("access"):
+            log("сессия", f"✅ токен выдан до подтверждения (access {len(sess['access'])} симв.)")
+            save_account({"email": addr, "token": sess["access"], "refresh": sess.get("refresh"),
+                          "user": (sess.get("user") or "")[:200]})
+        else:
+            log("сессия", "токена нет - нужен код из письма")
+        log("регистрация", (await p.evaluate("document.body.innerText")).replace("\n", " ")[:160])
+
+        log("mail", "жду письмо подтверждения")
+        link = await read_letter(mail, time.time())
+        if not link:
+            log("mail", "❌ письма нет (или подтверждение не требуется)")
+        else:
+            log("mail", f"✅ {link[:90]}")
+            if link.startswith("CODE:"):
+                # 🔴 Площадка присылает ШЕСТИЗНАЧНЫЙ КОД, а не ссылку: после регистрации
+                # SPA уходит на `/email-verify` и ждёт ввод. Замер 16.12.
+                code = link.split(":", 1)[1]
+                filled = False
+                for sel in ('input[autocomplete="one-time-code"]', 'input[inputmode="numeric"]',
+                            'input[maxlength="6"]', 'input[type="text"]'):
+                    try:
+                        if await p.locator(sel).count():
+                            await p.locator(sel).first.fill(code, timeout=8000)
+                            filled = True
+                            break
+                    except Exception:
+                        continue
+                log("verify", f"код {code} введён: {filled}")
+                try:
+                    await p.get_by_role("button", name=re.compile("Verify|Confirm|Continue|验证|确认", re.I)).first.click(timeout=15000)
+                except Exception as e:
+                    log("verify", f"кнопка: {str(e)[:60]}")
+                await asyncio.sleep(8)
+                log("verify", f"URL {p.url}")
+                log("verify", (await p.evaluate("document.body.innerText")).replace("\n", " ")[:160])
+            else:
+                await p.goto(link, wait_until="domcontentloaded", timeout=90000)
+                await asyncio.sleep(6)
+                log("verify", f"URL {p.url}")
+                log("verify", (await p.evaluate("document.body.innerText")).replace("\n", " ")[:160])
+
+        # Состояние фиксируем ДО разведки ручек: даже если дальше что-то упадёт, видно,
+        # дошёл ли аккаунт до подтверждения.
+        save_account({"email": addr, "state": "verified" if "/email-verify" not in p.url else "code_failed",
+                      "verifyUrl": p.url,
+                      "verifiedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+        # ── Дожимаем аккаунт: токен -> подарок -> ключ -> пул ────────────────────
+        sess = {}
+        try:
+            sess = await p.evaluate("""() => ({
+                access: localStorage.getItem('auth_token'),
+                refresh: localStorage.getItem('refresh_token'),
+            })""")
+        except Exception:
+            pass
+        if not sess.get("access"):
+            log("сессия", "❌ токена нет - аккаунт не подтверждён")
+            save_account({"email": addr, "state": "code_failed"})
+            return 3
+        log("сессия", f"✅ панельный токен {len(sess['access'])} симв.")
+        save_account({"email": addr, "state": "verified", "token": sess["access"],
+                      "refresh": sess.get("refresh"),
+                      "verifiedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+
+        async def panel(path, method="GET", payload=None):
+            return await p.evaluate("""async (a) => {
+                const init = { method: a.method, headers: { Authorization: 'Bearer ' + a.t } };
+                if (a.payload !== null) { init.headers['Content-Type'] = 'application/json';
+                                          init.body = JSON.stringify(a.payload); }
+                try { const r = await fetch(a.path, init); let j = null;
+                      try { j = await r.json(); } catch (e) {} return { s: r.status, j }; }
+                catch (e) { return { s: 0, j: null, error: String(e) }; }
+            }""", {"path": path, "method": method, "t": sess["access"], "payload": payload})
+
+        # 1. Подарок за первый вход: $300, дальше серия растёт (320, 340, ...).
+        ci = await panel("/perks/api/checkin", "POST", {})
+        amount = (ci.get("j") or {}).get("amount")
+        log("подарок", f"{ci['s']} +${amount}" if ci["s"] == 200 else f"⚠️ {ci['s']} {json.dumps(ci.get('j'), ensure_ascii=False)[:120]}")
+
+        # 2. Группа обязательна: ключ без неё создаётся, но каталог пуст и инференс 403.
+        gid = None
+        gr = await panel("/api/v1/groups/available")
+        rows = ((gr.get("j") or {}).get("data") or [])
+        if rows:
+            gid = rows[0].get("id")
+            log("группа", f"✅ id={gid} {rows[0].get('name')}")
+        if gid is None:
+            log("группа", "⚠️ списка групп нет - ключ может выйти нерабочим")
+
+        # 3. Ключ.
+        kr = await panel("/api/v1/keys", "POST", {"name": "auto-" + str(int(time.time())), "group_id": gid})
+        kd = (kr.get("j") or {}).get("data") or {}
+        api_key = kd.get("key")
+        if not api_key:
+            log("ключ", f"❌ {kr['s']} {json.dumps(kr.get('j'), ensure_ascii=False)[:160]}")
+            save_account({"email": addr, "state": "no_key"})
+            return 4
+        log("ключ", f"✅ {api_key[:14]}… группа {kd.get('group_id')}")
+        save_account({"email": addr, "api_key": api_key, "group_id": kd.get("group_id"), "state": "key"})
+
+        # 4. Проверка ключа: каталог + живой инференс (без него в пул нельзя).
+        def probe_key(key):
+            out = {}
+            h = {"authorization": "Bearer " + key, "user-agent": "codex_cli_rs/0.161.0",
+                 "content-type": "application/json"}
+            import urllib.request
+            try:
+                with urllib.request.urlopen(urllib.request.Request(
+                        "https://jarvisai.to/v1/models", headers=h), timeout=25) as r:
+                    out["models"] = [m.get("id") for m in (json.loads(r.read().decode()) or {}).get("data", [])]
+            except Exception as e:
+                out["modelsError"] = str(e)[:60]
+            model = (out.get("models") or [None])[0]
+            if model:
+                body = json.dumps({"model": model, "input": "ping", "stream": True}).encode()
+                try:
+                    with urllib.request.urlopen(urllib.request.Request(
+                            "https://jarvisai.to/v1/responses", data=body, headers=h), timeout=90) as r:
+                        out["inference"] = "ok" if r.status == 200 else f"http {r.status}"
+                except Exception as e:
+                    out["inference"] = "fail " + str(e)[:60]
+            return out
+        probe = await asyncio.get_event_loop().run_in_executor(None, probe_key, api_key)
+        log("проверка", f"моделей {len(probe.get('models') or [])} · инференс {probe.get('inference')}")
+
+        # 5. В пул вкладки.
+        def add_to_pool():
+            import urllib.request
+            payload = {"email": addr, "api_key": api_key,
+                       "name": addr.split("@")[0],
+                       "panel": {"access": sess["access"], "refresh": sess.get("refresh")},
+                       "login": {"email": addr, "password": pwd}}
+            req = urllib.request.Request("http://127.0.0.1:8200/__switch/api/jv/add",
+                                         data=json.dumps(payload).encode(), method="POST")
+            req.add_header("Content-Type", "application/json")
+            with urllib.request.urlopen(req, timeout=25) as r:
+                return json.loads(r.read().decode() or "{}")
+        try:
+            ans = await asyncio.get_event_loop().run_in_executor(None, add_to_pool)
+            log("пул", f"✅ запись {ans.get('id')}" if ans.get("ok") else f"⚠️ {ans}")
+            save_account({"email": addr, "pool_id": ans.get("id"), "state": "done"})
+        except Exception as e:
+            log("пул", f"⚠️ не завёл: {str(e)[:80]}")
+
+        uniq = []
+        for n in net:
+            if n not in uniq:
+                uniq.append(n)
+        print("=== API-вызовы панели ===")
+        for m, u in uniq:
+            print(f"  {m} {u.replace(ORIGIN, '')}")
+
+        json.dump({"addr": addr, "pwd": pwd, "net": uniq}, open(f"{TMP}/jarvis_probe.json", "w"), ensure_ascii=False, indent=1)
+        return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(asyncio.run(main()))

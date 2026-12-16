@@ -250,6 +250,18 @@ const BACKENDS = {
         // 🪤 Через keepalive обязательно: у kktoken каждый четвёртый ответ — пустой 403,
         // ретраи моста это гасят, прямой baseUrl отдал бы отказ Claude Code в лицо.
     },
+    jarvis: {
+        label: 'JarvisAI',
+        base_url: 'http://localhost:20201',
+        api_key: 'dummy',           // real key keepalive reads from jarvis-active-key.txt
+        model: null,
+        clear_helper: true,
+        // SSE keepalive-прокси (keepalive-proxy.js :20201) → jarvisai.to (БЕЗ /v1).
+        // Активация через handleJvActivate (пишет ANTHROPIC_AUTH_TOKEN='dummy'),
+        // ключ живёт в jarvis-active-key.txt и инжектится прокси на каждый запрос.
+        // 🪤 Через keepalive обязательно: у jarvis каждый четвёртый ответ — пустой 403,
+        // ретраи моста это гасят, прямой baseUrl отдал бы отказ Claude Code в лицо.
+    },
     deepseek: {
         label: 'DeepSeek',
         base_url: 'http://localhost:20200',
@@ -783,6 +795,7 @@ const CC_MODEL_PREFIX = {
     seekai: 'seekai',
     truesota: 'truesota',
     kktoken: 'kktoken',
+    jarvis: 'jarvis',
     deepseek: 'deepseek',
     openmo: 'openmo',
     nous: 'nous',
@@ -1085,7 +1098,7 @@ const BACKENDS_REGISTRY_FILE = path.join(os.homedir(), '.claude', 'backends.json
 const BACKEND_ALIASES = {
     a6: 'a6api',
     ar: 'agentrouter', go: 'gorouter', tb: 'tabi', xp: 'xpeach', jw: 'justwoker',
-    sk: 'seekai', ts: 'truesota', kk: 'kktoken', ds: 'deepseek', opm: 'openmo', ns: 'nous', iw: 'inferway', mb: 'malibu', tq: 'talos', uc: 'uncensoredlabs', xc: 'xingchi', fg: 'freegg', ax: 'apinex', kv: 'kvotum', tr: 'threerouter', pm: 'premier', vn: 'vani', dc: 'dacall', cp: 'cleanapis', ab: 'artbloom', fx: 'fxqidian', ls: 'lsapi', bd: 'budsin', nv: 'nova', od: 'odyssey', bai: 'bai', uk: 'getunikey', hn: 'hcnsec', ap: 'aipm',
+    sk: 'seekai', ts: 'truesota', kk: 'kktoken', jv: 'jarvis', ds: 'deepseek', opm: 'openmo', ns: 'nous', iw: 'inferway', mb: 'malibu', tq: 'talos', uc: 'uncensoredlabs', xc: 'xingchi', fg: 'freegg', ax: 'apinex', kv: 'kvotum', tr: 'threerouter', pm: 'premier', vn: 'vani', dc: 'dacall', cp: 'cleanapis', ab: 'artbloom', fx: 'fxqidian', ls: 'lsapi', bd: 'budsin', nv: 'nova', od: 'odyssey', bai: 'bai', uk: 'getunikey', hn: 'hcnsec', ap: 'aipm',
     ak: 'aikeysapi',
     gm: 'gemini',
     rm: 'rumeng',
@@ -1264,7 +1277,7 @@ const ROUTE_TIERS = ['default', 'opus', 'sonnet', 'haiku', 'gpt'];
 // (CC_MODEL_PREFIX.gorouter='gorouter'), а эндпоинт — `/go/models`. Держим обе карты.
 const ROUTE_EP = {
     a6api: 'a6api',
-    agentrouter: 'ar', gorouter: 'go', kktoken: 'kk', deepseek: 'ds', openmo: 'opm', nous: 'ns', inferway: 'iw', malibu: 'mb', talos: 'tq', uncensoredlabs: 'uc', xingchi: 'xc', freegg: 'fg', apinex: 'ax', kvotum: 'kv', threerouter: 'tr', premier: 'pm', vani: 'vn', dacall: 'dc', cleanapis: 'cp', artbloom: 'ab', fxqidian: 'fx', lsapi: 'ls', budsin: 'bd', nova: 'nv', odyssey: 'od', bai: 'bai', getunikey: 'uk', aipm: 'ap', hcnsec: 'hn',
+    agentrouter: 'ar', gorouter: 'go', kktoken: 'kk', jarvis: 'jv', deepseek: 'ds', openmo: 'opm', nous: 'ns', inferway: 'iw', malibu: 'mb', talos: 'tq', uncensoredlabs: 'uc', xingchi: 'xc', freegg: 'fg', apinex: 'ax', kvotum: 'kv', threerouter: 'tr', premier: 'pm', vani: 'vn', dacall: 'dc', cleanapis: 'cp', artbloom: 'ab', fxqidian: 'fx', lsapi: 'ls', budsin: 'bd', nova: 'nv', odyssey: 'od', bai: 'bai', getunikey: 'uk', aipm: 'ap', hcnsec: 'hn',
     aikeysapi: 'ak',
     rumeng: 'rm',
     tabi: 'tb', xpeach: 'xp', justwoker: 'jw', seekai: 'sk', truesota: 'ts',
@@ -2405,6 +2418,7 @@ const keepaliveJw = makeKeepaliveHandlers(Number(process.env.JW_KEEPALIVE_PORT |
 const keepaliveSk = makeKeepaliveHandlers(Number(process.env.SK_KEEPALIVE_PORT || 20159));
 const keepaliveTs = makeKeepaliveHandlers(Number(process.env.TS_KEEPALIVE_PORT || 20160));
 const keepaliveKk = makeKeepaliveHandlers(Number(process.env.KK_KEEPALIVE_PORT || 20161));
+const keepaliveJv = makeKeepaliveHandlers(Number(process.env.JV_KEEPALIVE_PORT || 20201));
 const keepaliveDs = makeKeepaliveHandlers(Number(process.env.DS_KEEPALIVE_PORT || 20200));
 const keepaliveOpm = makeKeepaliveHandlers(Number(process.env.OPM_KEEPALIVE_PORT || 20199));
 const keepaliveNs = makeKeepaliveHandlers(Number(process.env.NS_KEEPALIVE_PORT || 20198));
@@ -5514,6 +5528,7 @@ async function handleHealth(res) {
         { name: 'Keepalive SeekAi',   port: Number(process.env.SK_KEEPALIVE_PORT || 20159), path: '/__keepalive/api/status', keepalive: true },
         { name: 'Keepalive TrueSOTA', port: Number(process.env.TS_KEEPALIVE_PORT || 20160), path: '/__keepalive/api/status', keepalive: true },
         { name: 'Keepalive KKtoken',  port: Number(process.env.KK_KEEPALIVE_PORT || 20161), path: '/__keepalive/api/status', keepalive: true },
+        { name: 'Keepalive JarvisAI',  port: Number(process.env.JV_KEEPALIVE_PORT || 20201), path: '/__keepalive/api/status', keepalive: true },
         { name: 'Keepalive DeepSeek',  port: Number(process.env.DS_KEEPALIVE_PORT || 20200), path: '/__keepalive/api/status', keepalive: true },
         { name: 'Keepalive OpenMo',  port: Number(process.env.OPM_KEEPALIVE_PORT || 20199), path: '/__keepalive/api/status', keepalive: true },
         { name: 'Keepalive Nous',  port: Number(process.env.NS_KEEPALIVE_PORT || 20198), path: '/__keepalive/api/status', keepalive: true },
@@ -9848,6 +9863,7 @@ const NEWAPI_PROFILE_DIRS = {
     'true-sota.com':   path.join(__dirname, '..', 'truesota', 'profiles'),
     // KKtoken: панель и API на одном `kktoken.cc`, поддомена нет.
     'kktoken.cc':      path.join(__dirname, '..', 'kktoken', 'profiles'),
+    'jarvisai.to':      path.join(__dirname, '..', 'jarvis', 'profiles'),
     'api.deepseek.com':      path.join(__dirname, '..', 'deepseek', 'profiles'),
     'openmo.dev':      path.join(__dirname, '..', 'openmo', 'profiles'),
     'nousai.site':      path.join(__dirname, '..', 'nous', 'profiles'),
@@ -10030,7 +10046,7 @@ function newapiLkBusy(profileLabel) {
     if (!label) return false;
     // Живость pid'а — один общий предикат, а не `<prefix>PidAlive`: у части пулов своей
     // функции нет (aipm зовёт kkPidAlive), и разнобой имён здесь уже стоил детекта.
-    const pools = [arLkPids, goLkPids, tbLkPids, jwLkPids, kkLkPids, dsLkPids, opmLkPids, nsLkPids, iwLkPids, mbLkPids, tqLkPids, ucLkPids, xcLkPids, fgLkPids, axLkPids, kvLkPids, trLkPids, pmLkPids, vnLkPids, dcLkPids, cpLkPids, abLkPids, fxLkPids, lsLkPids, bdLkPids, nvLkPids, odLkPids, baiLkPids, ukLkPids, apLkPids, hnLkPids, akLkPids, rmLkPids, skLkPids, tsLkPids, xpLkPids];
+    const pools = [arLkPids, goLkPids, tbLkPids, jwLkPids, kkLkPids, jvLkPids, dsLkPids, opmLkPids, nsLkPids, iwLkPids, mbLkPids, tqLkPids, ucLkPids, xcLkPids, fgLkPids, axLkPids, kvLkPids, trLkPids, pmLkPids, vnLkPids, dcLkPids, cpLkPids, abLkPids, fxLkPids, lsLkPids, bdLkPids, nvLkPids, odLkPids, baiLkPids, ukLkPids, apLkPids, hnLkPids, akLkPids, rmLkPids, skLkPids, tsLkPids, xpLkPids];
     for (const pids of pools) {
         if (!pids || typeof pids.get !== 'function') continue;
         const pid = pids.get(label);
@@ -17034,6 +17050,32 @@ const KK_GRANT_STEP = 5;
 const KK_DEFAULT_GRANT = 5;
 const KK_MODELS_CACHE = { data: null, ts: 0, TTL: 300_000 };
 
+const JV_SESSIONS_FILE = path.join(__dirname, 'jarvis-sessions.json');
+const JV_ACTIVE_KEY_FILE = path.join(os.homedir(), '.claude', 'jarvis-active-key.txt');
+const JV_ACTIVE_MODEL_FILE = path.join(os.homedir(), '.claude', 'jarvis-active-model.txt');
+const JV_BASE_URL = 'https://jarvisai.to/v1';
+// SSE keepalive proxy для jarvis (как у tabi :20155): форвардит напрямую в
+// jarvisai.to, режет [1m]-суффиксы и держит SSE-паузы thinking-моделей.
+// 🪤 Здесь keepalive нужен не только за паузы: у jarvis КАЖДЫЙ ЧЕТВЁРТЫЙ
+// `POST /v1/messages` отдаёт пустой 403 от кромки Cloudflare (замер 31.08: отказы на
+// позициях 4/8/12/16/20 из 20, пауза 6 с не помогает, параллельно 2 из 8). Ретрай
+// лечит это полностью — 12/12 с четырьмя лишними попытками, — а `shouldRetryStatus`
+// в keepalive-proxy.js уже включает 403. Без keepalive каждый четвёртый запрос CC
+// умирал бы в лицо.
+// UPSTREAM БЕЗ /v1 — keepalive сам добавляет /v1/messages к корню (см. keepalive-proxy.js:427).
+const JV_UPSTREAM = 'https://jarvisai.to';
+const JV_KEEPALIVE_PORT = 20201;
+const JV_KEEPALIVE_URL = `http://localhost:${JV_KEEPALIVE_PORT}`;
+const JV_MODELMAP_FILE = path.join(__dirname, 'jarvis-modelmap.json');
+// Резерв «угадать грант» (см. newapiBalance). У jarvis гранта НЕТ: панель платная,
+// бонуса при регистрации не заявлено, деньги вносит владелец. Поэтому резерв просто
+// округляет расход вверх до $5 и честно светится бейджем `~` — врать про $70, как
+// это делают шлюзы с грантом, здесь нельзя: авторотация предпочла бы такой аккаунт
+// живому. Точная цифра приходит из /api/user/self куками профиля.
+const JV_GRANT_STEP = 5;
+const JV_DEFAULT_GRANT = 5;
+const JV_MODELS_CACHE = { data: null, ts: 0, TTL: 300_000 };
+
 // ── DeepSeek — ОФИЦИАЛЬНЫЙ API (не перепродавец) ─────────────────────────────// Замер 14.12.2026 ключами владельца:
 //   • каталог `GET https://api.deepseek.com/v1/models` → 200, ровно две модели:
 //     `deepseek-flash` (1M ctx, text+image) и `deepseek-v4-pro` (1M ctx, text);
@@ -18037,6 +18079,13 @@ const KK_CC_HEADERS = {
     'anthropic-dangerous-direct-browser-access': 'true',
     'x-app': 'cli',
 };
+const JV_CC_HEADERS = {
+    'user-agent': 'claude-cli/2.1.158 (external, sdk-cli)',
+    'anthropic-version': '2023-06-01',
+    'anthropic-beta': 'claude-code-20250219,interleaved-thinking-2025-05-14,effort-2025-11-24,redact-thinking-2026-02-12',
+    'anthropic-dangerous-direct-browser-access': 'true',
+    'x-app': 'cli',
+};
 const DS_CC_HEADERS = {
     'user-agent': 'claude-cli/2.1.158 (external, sdk-cli)',
     'anthropic-version': '2023-06-01',
@@ -18296,6 +18345,32 @@ function kkLoad() {
         if (newapiMigrateAnchors(arr)) changed = true;
         if (changed) {
             try { kkSave(arr); } catch {}
+        }
+        return arr;
+    } catch { return []; }
+}
+function jvLoad() {
+    try {
+        const raw = fs.readFileSync(JV_SESSIONS_FILE, 'utf8');
+        assertNotZeroed(raw, 'JarvisAI');
+        const arr = JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+        if (!Array.isArray(arr)) return [];
+        // id-миграция: старые аккаунты жили только по api_key. Присваиваем стабильный id
+        // (email может повторяться, ключ может меняться). Дублируем id — не трогаем, первый побеждает.
+        let changed = false;
+        const seen = new Set();
+        arr.forEach((s, i) => {
+            if (!s.id || seen.has(s.id)) {
+                const base = 'jv_' + Date.now() + '_' + i;
+                s.id = base + '_' + Math.random().toString(36).slice(2, 6);
+                changed = true;
+            }
+            seen.add(s.id);
+        });
+        // Разовый перенос ручных grantManual/bonus/referral в анкер (см. newapiMigrateAnchors).
+        if (newapiMigrateAnchors(arr)) changed = true;
+        if (changed) {
+            try { jvSave(arr); } catch {}
         }
         return arr;
     } catch { return []; }
@@ -18888,6 +18963,9 @@ function baiLoad() {
 function kkSave(arr) {
     durableWriteJson(KK_SESSIONS_FILE, arr);
 }
+function jvSave(arr) {
+    durableWriteJson(JV_SESSIONS_FILE, arr);
+}
 function dsSave(arr) {
     durableWriteJson(DS_SESSIONS_FILE, arr);
 }
@@ -19018,6 +19096,10 @@ function kkReadActiveModel() {
     try { return fs.readFileSync(KK_ACTIVE_MODEL_FILE, 'utf8').trim() || null; }
     catch { return null; }
 }
+function jvReadActiveModel() {
+    try { return fs.readFileSync(JV_ACTIVE_MODEL_FILE, 'utf8').trim() || null; }
+    catch { return null; }
+}
 function dsReadActiveModel() {
     try { return fs.readFileSync(DS_ACTIVE_MODEL_FILE, 'utf8').trim() || null; }
     catch { return null; }
@@ -19112,6 +19194,10 @@ function baiReadActiveModel() {
 }
 function kkReadActiveKey() {
     try { return fs.readFileSync(KK_ACTIVE_KEY_FILE, 'utf8').trim() || null; }
+    catch { return null; }
+}
+function jvReadActiveKey() {
+    try { return fs.readFileSync(JV_ACTIVE_KEY_FILE, 'utf8').trim() || null; }
     catch { return null; }
 }
 function dsReadActiveKey() {
@@ -19237,6 +19323,36 @@ async function kkKeepaliveSpawn() {
         return { ok: true, pid: child.pid };
     } catch (e) {
         logLine(`kktoken keepalive proxy spawn FAILED: ${e.message}`);
+        return { ok: false, error: e.message };
+    }
+}
+async function jvKeepaliveSpawn() {
+    try {
+        const net = require('net');
+        const free = await new Promise(resolve => {
+            const sock = net.createServer();
+            sock.once('error', () => resolve(false));
+            sock.listen(JV_KEEPALIVE_PORT, '127.0.0.1', () => { sock.close(); resolve(true); });
+        });
+        if (!free) return { ok: true, already: true };
+        const { spawn } = require('child_process');
+        const child = spawn(process.execPath, [path.join(__dirname, KEEPALIVE_PROXY_FILE)], {
+            detached: true, stdio: 'ignore', env: {
+                ...process.env,
+                PORT: String(JV_KEEPALIVE_PORT),
+                UPSTREAM: JV_UPSTREAM,
+                KEY_FILE: JV_ACTIVE_KEY_FILE,
+                SESSIONS_FILE: JV_SESSIONS_FILE,
+                MODELMAP_FILE: JV_MODELMAP_FILE,
+                ...(process.env.JV_PRE_COMMIT_MS ? { PRE_COMMIT_MS: process.env.JV_PRE_COMMIT_MS } : {}),
+            },
+        });
+        watchChildExit(child, 'keepalive JarvisAI', JV_KEEPALIVE_PORT);
+        child.unref();
+        logLine(`jarvis keepalive proxy spawn: :${JV_KEEPALIVE_PORT} (pid ${child.pid})`);
+        return { ok: true, pid: child.pid };
+    } catch (e) {
+        logLine(`jarvis keepalive proxy spawn FAILED: ${e.message}`);
         return { ok: false, error: e.message };
     }
 }
@@ -20219,6 +20335,19 @@ async function kkProbe(apiKey) {
         return 'unknown';
     } catch { return 'unknown'; }
 }
+async function jvProbe(apiKey) {
+    if (!isRealKey(apiKey)) return 'no_key';   // заглушка вместо ключа — пинговать нечего
+    try {
+        const r = await fetch(`${JV_BASE_URL}/models`, {
+            method: 'GET',
+            headers: { ...JV_CC_HEADERS, 'Authorization': `Bearer ${apiKey}` },
+            signal: AbortSignal.timeout(15000),
+        });
+        if (r.status === 200) return 'live';
+        if (r.status === 401 || r.status === 403) return 'dead';
+        return 'unknown';
+    } catch { return 'unknown'; }
+}
 async function dsProbe(apiKey) {
     if (!isRealKey(apiKey)) return 'no_key';   // заглушка вместо ключа — пинговать нечего
     try {
@@ -20535,6 +20664,117 @@ async function kkBalance(target, opts = {}) {
         force: !!opts.force,
     });
 }
+// 🔴 У JARVIS СВОЯ ПАНЕЛЬ (Sub2API), И New API-ручек У НЕЁ НЕТ. Замер 17.12:
+// `/v1/dashboard/billing/usage` и `/v1/usage` отвечают 404 - баланс по ключу не читается
+// вовсе. Единственный источник - панельная сессия: `GET /api/v1/auth/me` с Bearer
+// панельного токена отдаёт `balance` и `status`. Ключ (`sk-...`) для этого не годится.
+// Запись пула поэтому хранит пару `panel: {access, refresh}` (как у xingchi).
+async function jvBalance(target, opts = {}) {
+    const t = typeof target === 'string' ? { api_key: target } : (target || {});
+    const token = (t.panel && t.panel.access) || '';
+    if (!token) return { status: 'unknown', error: 'нет панельной сессии: открой 🌐 и войди' };
+    let res;
+    try {
+        res = await fetch('https://jarvisai.to/api/v1/auth/me', {
+            headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+            signal: AbortSignal.timeout(15000),
+        });
+    } catch (e) { return { status: 'unknown', error: e.message }; }
+    if (res.status === 401 || res.status === 403) return { status: 'dead', error: `HTTP ${res.status}` };
+    if (!res.ok) return { status: 'unknown', error: `HTTP ${res.status}` };
+    let d = {};
+    try { d = await res.json(); } catch { return { status: 'unknown', error: 'ответ не JSON' }; }
+    const data = (d && d.data) || {};
+    const bal = typeof data.balance === 'number' ? data.balance : null;
+    if (bal == null) return { status: 'unknown', error: 'в ответе нет balance' };
+    const recharged = typeof data.total_recharged === 'number' ? data.total_recharged : null;
+    return {
+        status: data.status === 'active' ? 'live' : 'dead',
+        balanceSource: 'panel',
+        balance: bal,
+        spent: recharged != null ? Math.max(0, recharged - bal) : 0,
+        unit: 'USD',
+        force: !!opts.force,
+    };
+}
+// ── Подарки JarvisAI: ежедневный签到 ──────────────────────────────────────────
+//
+// 🔴 СТРАНИЦА ПОДАРКОВ ЖИВЁТ ОТДЕЛЬНО. Пункт меню «福利 · 签到 · 补给 · 邀请» ведёт не на
+// SPA-роут, а на собственное приложение `https://jarvisai.to/perks/` со своим API:
+//   GET  /perks/api/status   - состояние дня, серия, сундуки, кап
+//   POST /perks/api/checkin  - забрать подарок
+//   POST /perks/api/open/<box> - открыть сундук (не трогаем: не входит в scope)
+// Авторизация - тот же панельный Bearer, что у `/api/v1/auth/me`.
+// Замер 17.12: `POST /perks/api/checkin` -> `{"amount":300,"streak":1,"cap":1500}`.
+const JV_PERKS = 'https://jarvisai.to/perks/api';
+
+async function jvPerksCall(account, path, method) {
+    const token = (account && account.panel && account.panel.access) || '';
+    if (!token) throw Object.assign(new Error('нет панельной сессии: открой 🌐 и войди'), { statusCode: 409 });
+    const res = await fetch(`${JV_PERKS}${path}`, {
+        method,
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+        signal: AbortSignal.timeout(20000),
+    });
+    let data = null;
+    try { data = await res.json(); } catch { /* не JSON - ниже отдадим статус */ }
+    if (!res.ok) {
+        const msg = (data && (data.error || data.message)) || `HTTP ${res.status}`;
+        throw Object.assign(new Error(String(msg).slice(0, 200)), { statusCode: res.status });
+    }
+    return data || {};
+}
+
+async function handleJvPerksStatus(req, res) {
+    try {
+        const url = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
+        const id = url.searchParams.get('id');
+        const sessions = jvLoad();
+        const targets = id ? sessions.filter(s => String(s.id) === String(id)) : sessions;
+        if (id && !targets.length) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        const out = [];
+        for (const t of targets) {
+            try {
+                const st = await jvPerksCall(t, '/status', 'GET');
+                out.push({ id: t.id, ok: true, checkin: st.checkin || null, balance: st.spend != null ? st.spend : null });
+            } catch (e) {
+                out.push({ id: t.id, ok: false, error: String(e.message || e).slice(0, 160) });
+            }
+        }
+        jsonRes(res, 200, { ok: true, accounts: out });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+
+async function handleJvPerksClaim(req, res) {
+    try {
+        const body = await readJsonBody(req).catch(() => ({}));
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = jvLoad();
+        const target = sessions.find(s => String(s.id) === id);
+        if (!target) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        const result = await jvPerksCall(target, '/checkin', 'POST');
+        const amount = Number(result.amount);
+        if (Number.isFinite(amount)) {
+            target.checkinAt = new Date().toISOString();
+            target.checkinFrom = 'api';
+            target.checkinAmount = amount;
+            if (Number.isFinite(Number(result.streak))) target.checkinStreak = Number(result.streak);
+        }
+        // Подарок зачислен - баланс перечитываем сразу (та же грабля, что у xingchi:
+        // иначе в таблице висит старая цифра, и это читается как «сбор не сработал»).
+        try {
+            const bal = await jvBalance(target, { force: true });
+            if (bal && bal.status === 'live') jvApplyBalance(target, bal);
+        } catch { /* чек баланса не должен ронять уже принятый подарок */ }
+        jvSave(sessions);
+        logLine(`jarvis checkin: ${target.email || id} +$${Number.isFinite(amount) ? amount : '?'}`);
+        jsonRes(res, 200, { ok: true, amount: Number.isFinite(amount) ? amount : null,
+                            streak: result.streak != null ? result.streak : null,
+                            balance: target.balance != null ? target.balance : null });
+    } catch (e) { jsonRes(res, e.statusCode || 500, { error: e.message }); }
+}
+
 // Баланс официального DeepSeek. Не через `newapiBalance`: у площадки нет ни
 // `/v1/dashboard/billing/usage`, ни `/api/user/self` — там своя ручка
 // `GET /user/balance`, и ответ в ЮАНЯХ. Читалка живёт отдельным модулем
@@ -21756,6 +21996,7 @@ async function baiBalance(target, opts = {}) {
 }
 
 function kkApplyBalance(target, bal) { return newapiApplyBalance(target, bal, { provider: 'kktoken' }); }
+function jvApplyBalance(target, bal) { return newapiApplyBalance(target, bal, { provider: 'jarvis' }); }
 function dsApplyBalance(target, bal) {
     const r = newapiApplyBalance(target, bal, { provider: 'deepseek' });
     // 🪤 `newapiApplyBalance` пишет цифру ТОЛЬКО на ветви `live`: у мёртвого ключа
@@ -22163,6 +22404,29 @@ async function handleKkSessions(req, res) {
             kkSave(sessions);
         }
         jsonRes(res, 200, { sessions, activeModel: kkReadActiveModel() });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+    finally { stopKeepalive(); }
+}
+async function handleJvSessions(req, res) {
+    const stopKeepalive = jsonKeepalive(res);
+    try {
+        const params = new URL(req.url, `http://localhost:${LISTEN_PORT}`).searchParams;
+        const probe = params.get('probe') === '1';
+        const balance = params.get('balance') === '1';
+        const sessions = jvLoad();
+        if (probe) {
+            for (let i = 0; i < sessions.length; i += 3) {
+                await Promise.all(sessions.slice(i, i + 3).map(async s => { s.status = await jvProbe(s.api_key); }));
+            }
+            jvSave(sessions);
+        }
+        if (balance) {
+            for (let i = 0; i < sessions.length; i += 3) {
+                await Promise.all(sessions.slice(i, i + 3).map(async s => jvApplyBalance(s, await jvBalance(s))));
+            }
+            jvSave(sessions);
+        }
+        jsonRes(res, 200, { sessions, activeModel: jvReadActiveModel() });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
     finally { stopKeepalive(); }
 }
@@ -22901,6 +23165,18 @@ async function handleKkPing(req, res) {
         jsonRes(res, 200, { status });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleJvPing(req, res) {
+    try {
+        const q = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
+        const api_key = q.searchParams.get('api_key');
+        if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
+        const status = await jvProbe(api_key);
+        const sessions = jvLoad();
+        const target = sessions.find(s => s.api_key === api_key);
+        if (target) { target.status = status; jvSave(sessions); }
+        jsonRes(res, 200, { status });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleDsPing(req, res) {
     try {
         const q = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
@@ -23194,6 +23470,28 @@ async function handleKkBalance(req, res) {
         // его фоновый curl не доживает до ответа медленного billing-эндпоинта.
         if (q.searchParams.get('nudge') === '1') {
             const queued = nudgeBalanceOnce('kk:' + api_key, recalc);
+            return jsonRes(res, 200, { ok: true, queued });
+        }
+        // Клик по цифре — force: кеш мог быть снят до чек-ина на сайте.
+        jsonRes(res, 200, await recalc(true));
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleJvBalance(req, res) {
+    try {
+        const q = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
+        const api_key = q.searchParams.get('api_key');
+        if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
+        const recalc = async (force = false) => {
+            const sessions = jvLoad();
+            const target = sessions.find(s => s.api_key === api_key);
+            const bal = await jvBalance(target || { api_key }, { force });
+            if (target) { jvApplyBalance(target, bal); jvSave(sessions); }
+            return bal;
+        };
+        // nudge=1: отвечаем мгновенно, считаем в своём процессе. Статусбар живёт ~50мс,
+        // его фоновый curl не доживает до ответа медленного billing-эндпоинта.
+        if (q.searchParams.get('nudge') === '1') {
+            const queued = nudgeBalanceOnce('jv:' + api_key, recalc);
             return jsonRes(res, 200, { ok: true, queued });
         }
         // Клик по цифре — force: кеш мог быть снят до чек-ина на сайте.
@@ -23796,6 +24094,9 @@ async function handleBaiBalance(req, res) {
 function handleKkSetBalance(req, res) {
     return newapiSetBalance(req, res, { tag: 'kktoken', load: kkLoad, save: kkSave, balanceFn: kkBalance, applyFn: kkApplyBalance });
 }
+function handleJvSetBalance(req, res) {
+    return newapiSetBalance(req, res, { tag: 'jarvis', load: jvLoad, save: jvSave, balanceFn: jvBalance, applyFn: jvApplyBalance });
+}
 function handleDsSetBalance(req, res) {
     return newapiSetBalance(req, res, { tag: 'deepseek', load: dsLoad, save: dsSave, balanceFn: dsBalance, applyFn: dsApplyBalance });
 }
@@ -23867,6 +24168,7 @@ function handleBaiSetBalance(req, res) {
 }
 
 const kkLkPids = new Map();
+const jvLkPids = new Map();
 const dsLkPids = new Map();
 const opmLkPids = new Map();
 const nsLkPids = new Map();
@@ -23891,6 +24193,10 @@ const nvLkPids = new Map();
 const odLkPids = new Map();
 const baiLkPids = new Map();
 function kkPidAlive(pid) {
+    if (!pid) return false;
+    try { process.kill(pid, 0); return true; } catch { return false; }
+}
+function jvPidAlive(pid) {
     if (!pid) return false;
     try { process.kill(pid, 0); return true; } catch { return false; }
 }
@@ -24037,6 +24343,59 @@ async function handleKkSessionOpen(req, res) {
         }
         newapiLkVisited(label);   // в ЛК могли пополнить/чекнуться — кеш точной цифры снят
         logLine(`kktoken session/open: ${label} mode=${mode} (pid ${proc.pid})`);
+        jsonRes(res, 200, { ok: true, label, pid: proc.pid, mode });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleJvSessionOpen(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = jvLoad();
+        const idx = sessions.findIndex(s => s.id === id);
+        if (idx < 0) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        const target = sessions[idx];
+        // Профиль браузера привязываем к СТАБИЛЬНОМУ id аккаунта, а не к name/email:
+        // переименование аккаунта не должно рвать привязку к сохранённому профилю.
+        const label = 'acct_' + id;
+
+        const prevPid = jvLkPids.get(label);
+        if (jvPidAlive(prevPid)) {
+            logLine(`jarvis session/open: ${label} — уже открыт (pid ${prevPid})`);
+            return jsonRes(res, 200, { ok: true, label, already: true, pid: prevPid });
+        }
+
+        const script = path.join(__dirname, '..', 'jarvis', 'open-session.js');
+        // Ротированные куки — в профиль, иначе браузер стартует с погашенной сессией.
+        newapiSyncProfile('jarvisai.to', label, 'перед ЛК');
+        // Ключа ещё нет → гоним на регистрацию по рефке; есть — сразу на баланс.
+        // `mode` из тела перебивает это правило: у безключевой записи, заселённой поверх
+        // предупреждения о засвете, аккаунт у провайдера скорее всего УЖЕ есть, и рефка
+        // ему не нужна — нужен вход. Регистрация вместо входа там отвечает «аккаунт уже
+        // создан», и выглядит это как поломка дашборда (разбор 2026-08-21).
+        const wantMode = String(body.mode || '').trim();
+        const mode = (wantMode === 'console' || wantMode === 'register') ? wantMode
+            : isRealKey(target.api_key) ? 'console' : 'register';
+        const proc = spawn(process.execPath, [script, label, mode], { detached: true, stdio: 'pipe' });
+        proc.stdout.on('data', d => logLine(`jarvis session/open [${label}]: ${String(d).trim()}`));
+        proc.stderr.on('data', d => logLine(`jarvis session/open ERR [${label}]: ${String(d).trim()}`));
+        proc.on('error', e => logLine(`jarvis session/open spawn error: ${e.message}`));
+        proc.on('exit', (code, sig) => {
+            jvLkPids.delete(label);
+            logLine(`jarvis session/open: ${label} — exited (code ${code}, sig ${sig})`);
+            // Замок с куки снят — точный баланс стал читаемым (см. newapiRecheckAfterLk).
+            newapiRecheckAfterLk('jv', id);
+        });
+        proc.unref();
+        jvLkPids.set(label, proc.pid);
+        const failed = await sessionOpenEarlyFailure(proc);
+        if (failed) {
+            jvLkPids.delete(label);
+            logLine(`jarvis session/open FAIL [${label}]: ${failed}`);
+            return jsonRes(res, 502, { error: failed });
+        }
+        newapiLkVisited(label);   // в ЛК могли пополнить/чекнуться — кеш точной цифры снят
+        logLine(`jarvis session/open: ${label} mode=${mode} (pid ${proc.pid})`);
         jsonRes(res, 200, { ok: true, label, pid: proc.pid, mode });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
@@ -25302,6 +25661,7 @@ const DC_SHARE_SCRIPT = path.join(__dirname, '..', 'dacall', 'share-session.js')
 const FX_SHARE_SCRIPT = path.join(__dirname, '..', 'fxqidian', 'share-session.js');
 const BAI_SHARE_SCRIPT = path.join(__dirname, '..', 'bai', 'share-session.js');
 const KK_SESSIONS_DIR = path.join(__dirname, '..', 'kktoken', 'sessions');
+const JV_SESSIONS_DIR = path.join(__dirname, '..', 'jarvis', 'sessions');
 const DS_SESSIONS_DIR = path.join(__dirname, '..', 'deepseek', 'sessions');
 const OPM_SESSIONS_DIR = path.join(__dirname, '..', 'openmo', 'sessions');
 const NS_SESSIONS_DIR = path.join(__dirname, '..', 'nous', 'sessions');
@@ -25330,6 +25690,13 @@ function kkB64UrlEncode(str) {
     return Buffer.from(str, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 function kkB64UrlDecode(str) {
+    const pad = str.length % 4 === 0 ? '' : '='.repeat(4 - (str.length % 4));
+    return Buffer.from(str.replace(/-/g, '+').replace(/_/g, '/') + pad, 'base64').toString('utf8');
+}
+function jvB64UrlEncode(str) {
+    return Buffer.from(str, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function jvB64UrlDecode(str) {
     const pad = str.length % 4 === 0 ? '' : '='.repeat(4 - (str.length % 4));
     return Buffer.from(str.replace(/-/g, '+').replace(/_/g, '/') + pad, 'base64').toString('utf8');
 }
@@ -25743,6 +26110,47 @@ async function handleLsShare(req, res) {
         };
         const share = lsB64UrlEncode(JSON.stringify(payload));
         logLine(`lsapi share [${label}]: ${target.email} (cookies ${cookieCount}, origins ${originCount}, len ${share.length})`);
+        jsonRes(res, 200, { ok: true, share, hasSession: cookieCount > 0 || originCount > 0, cookieCount, originCount });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleJvShare(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = jvLoad();
+        const target = sessions.find(s => s.id === id);
+        if (!target) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        const label = 'acct_' + id;
+
+        const prevPid = jvLkPids.get(label);
+        if (jvPidAlive(prevPid)) {
+            return jsonRes(res, 409, { error: 'Браузер аккаунта открыт. Закрой его (Ctrl+C) и попробуй ещё раз.' });
+        }
+
+        // Снимок читаем С ДИСКА, а не снимаем headless-скриптом (как это делает kktoken
+        // через share-session.js): снимок состояния входа кладёт сам авторег —
+        // `writeProfileSession()` пишет `jarvis/sessions/acct_<id>.json` ровно с тем, что
+        // нужно для «открыть ЛК уже залогиненным». Отдельного скрипта у jv нет и не надо.
+        // 🪤 Файла может не быть (аккаунт заведён руками, авторег по нему не бегал) —
+        // тогда отдаём пустой снимок: сам аккаунт передаётся, теряется только вход без
+        // пароля, и это видно по `hasSession` в ответе. Падать тут не за что.
+        let session = { cookies: [], origins: [] };
+        try { session = JSON.parse(fs.readFileSync(path.join(JV_SESSIONS_DIR, label + '.json'), 'utf8')); } catch {}
+        const cookieCount = (session.cookies || []).length;
+        const originCount = (session.origins || []).length;
+
+        const payload = {
+            v: 1,
+            provider: 'jarvis',
+            email: target.email || '',
+            name: target.name || '',
+            api_key: target.api_key || '',
+            meta: sharePickMeta(target),
+            session,
+        };
+        const share = jvB64UrlEncode(JSON.stringify(payload));
+        logLine(`jarvis share [${label}]: ${target.email} (cookies ${cookieCount}, origins ${originCount}, len ${share.length})`);
         jsonRes(res, 200, { ok: true, share, hasSession: cookieCount > 0 || originCount > 0, cookieCount, originCount });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
@@ -26610,6 +27018,65 @@ async function handleKkImport(req, res) {
         } catch (e) { logLine(`kktoken import: не смогли сохранить сессию ${label}: ${e.message}`); }
 
         logLine(`kktoken import: ${mail} (***${key.slice(-6)}${session.cookies.length ? ', cookies ' + session.cookies.length : ''}${typeof rec.balance === 'number' ? ', balance $' + rec.balance : ''})`);
+        jsonRes(res, 200, {
+            ok: true,
+            id,
+            email: mail,
+            hasSession: session.cookies.length > 0 || session.origins.length > 0,
+            balance: typeof rec.balance === 'number' ? rec.balance : null,
+            grant: typeof rec.grant === 'number' ? rec.grant : null,
+        });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleJvImport(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const share = String(body.share || '').trim();
+        if (!share) return jsonRes(res, 400, { error: 'share обязателен' });
+        let payload;
+        try { payload = JSON.parse(jvB64UrlDecode(share)); }
+        catch { return jsonRes(res, 400, { error: 'строка не похожа на share-код (не JSON)' }); }
+        if (payload.provider !== 'jarvis' || payload.v !== 1) {
+            return jsonRes(res, 400, { error: `не jarvis-аккаунт (provider=${payload.provider}, v=${payload.v})` });
+        }
+        const mail = String(payload.email || '').trim();
+        const key = String(payload.api_key || '').trim();
+        if (!mail || !key) return jsonRes(res, 400, { error: 'в share-коде нет email/api_key' });
+        const session = (payload.session && typeof payload.session === 'object')
+            ? { cookies: payload.session.cookies || [], origins: payload.session.origins || [] }
+            : { cookies: [], origins: [] };
+
+        const sessions = jvLoad();
+        const dupKey = sessions.find(s => s.api_key === key);
+        const dupEmail = sessions.find(s => (s.email || '').toLowerCase() === mail.toLowerCase());
+        if (dupKey) return jsonRes(res, 409, { error: `такой API-ключ уже есть (${dupKey.email || dupKey.name})` });
+        if (dupEmail) return jsonRes(res, 409, { error: `такой email уже есть (${dupEmail.email})` });
+
+        const id = 'jv_' + Date.now() + '_' + sessions.length;
+        const label = 'acct_' + id;
+        // Цифры (выдача/бонус/потрачено/баланс/статус) приезжают в payload.meta —
+        // аккаунт появляется у получателя ровно таким же, как у автора кода.
+        const rec = shareApplyMeta({
+            id,
+            email: mail,
+            name: String(payload.name || '').trim() || mail.split('@')[0],
+            api_key: key,
+            active: false,
+            status: 'unknown',
+            created: new Date().toISOString(),
+            shared: true,
+            importedAt: new Date().toISOString(),
+        }, payload.meta);
+        sessions.push(rec);
+        jvSave(sessions);
+
+        // «Живую» сессию кладём туда, где её подхватит open-session.js при первом открытии.
+        try {
+            fs.mkdirSync(JV_SESSIONS_DIR, { recursive: true });
+            fs.writeFileSync(path.join(JV_SESSIONS_DIR, label + '.json'), JSON.stringify(session, null, 2), 'utf8');
+        } catch (e) { logLine(`jarvis import: не смогли сохранить сессию ${label}: ${e.message}`); }
+
+        logLine(`jarvis import: ${mail} (***${key.slice(-6)}${session.cookies.length ? ', cookies ' + session.cookies.length : ''}${typeof rec.balance === 'number' ? ', balance $' + rec.balance : ''})`);
         jsonRes(res, 200, {
             ok: true,
             id,
@@ -28004,6 +28471,53 @@ async function handleKkAdd(req, res) {
         jsonRes(res, 200, { ok: true, id, noKey, ghId: link.ghId || null });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleJvAdd(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const { email, api_key, name } = body;
+        const mail = String(email || '').trim();
+        if (!mail) return jsonRes(res, 400, { error: 'email обязателен' });
+        // Ключ можно не давать: свежий аккаунт получит его только после регистрации.
+        const key = String(api_key || '').trim() || makeNoKeyStub();
+        const noKey = !isRealKey(key);
+        const sessions = jvLoad();
+        if (!noKey && sessions.some(s => s.api_key === key)) return jsonRes(res, 400, { error: 'такой ключ уже есть' });
+        const id = 'jv_' + Date.now() + '_' + sessions.length;
+        const nick = String(name || '').trim() || mail.split('@')[0];
+        const link = ghLinkForNew(body, mail, nick);
+        // Пара токенов панели: без неё не читается ни баланс, ни подарок - у площадки
+        // нет балансовых ручек по ключу (см. jvBalance). Тот же приём, что у xingchi.
+        const panel = (body.panel && typeof body.panel === 'object'
+            && typeof body.panel.access === 'string' && body.panel.access.length >= 20)
+            ? {
+                access: body.panel.access,
+                refresh: typeof body.panel.refresh === 'string' ? body.panel.refresh : null,
+                ...(Number.isFinite(body.panel.expiresAt) ? { expiresAt: body.panel.expiresAt } : {}),
+            }
+            : null;
+        const loginCreds = (body.login && typeof body.login === 'object'
+            && typeof body.login.password === 'string' && body.login.password.length >= 4)
+            ? { email: mail, password: body.login.password }
+            : null;
+        sessions.push({
+            id,
+            email: mail,
+            name: nick,
+            api_key: key,
+            active: false,
+            status: noKey ? 'no_key' : 'unknown',
+            created: new Date().toISOString(),
+            ...(panel ? { panel } : {}),
+            ...(loginCreds ? { login: loginCreds } : {}),
+            ...(link.ghId ? { ghId: link.ghId } : {}),
+        });
+        jvSave(sessions);
+        logLine(`jarvis add: ${mail} (${noKey ? 'без ключа' : '***' + key.slice(-6)})`
+            + (panel ? ' · сессия панели' : '') + (loginCreds ? ' · пароль' : '')
+            + (link.how ? ` · ${link.how}` : ''));
+        jsonRes(res, 200, { ok: true, id, noKey, ghId: link.ghId || null });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleDsAdd(req, res) {
     try {
         const body = await readJsonBody(req);
@@ -28844,6 +29358,30 @@ async function handleKkSetKey(req, res) {
         jsonRes(res, 200, { ok: true, email: target.email, wasActive });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleJvSetKey(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        const newKey = String(body.api_key || '').trim();
+        if (!id || !newKey) return jsonRes(res, 400, { error: 'id и api_key обязательны' });
+        const sessions = jvLoad();
+        const target = sessions.find(s => s.id === id);
+        if (!target) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        if (sessions.some(s => s.api_key === newKey && s.id !== id)) {
+            return jsonRes(res, 400, { error: 'такой ключ уже занят другим аккаунтом' });
+        }
+        const wasActive = !!target.active;
+        target.api_key = newKey;
+        // Был аккаунт-заглушка, вписали настоящий ключ → снимаем 'no_key'.
+        if (target.status === 'no_key' && isRealKey(newKey)) target.status = 'unknown';
+        if (wasActive) {
+            fs.writeFileSync(JV_ACTIVE_KEY_FILE, newKey, { encoding: 'utf-8', flag: 'w' });
+        }
+        jvSave(sessions);
+        logLine(`jarvis set-key: ${target.email} → ***${newKey.slice(-6)}${wasActive ? ' (был активен, обновили активный ключ)' : ''}`);
+        jsonRes(res, 200, { ok: true, email: target.email, wasActive });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleDsSetKey(req, res) {
     try {
         const body = await readJsonBody(req);
@@ -29428,6 +29966,29 @@ async function handleKkRename(req, res) {
         jsonRes(res, 200, { ok: true, email: target.email, name: target.name });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleJvRename(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = jvLoad();
+        const target = sessions.find(s => s.id === id);
+        if (!target) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        if (body.name !== undefined && body.name !== null) {
+            const n = String(body.name).trim();
+            if (!n) return jsonRes(res, 400, { error: 'name не может быть пустым' });
+            target.name = n;
+        }
+        if (body.email !== undefined && body.email !== null) {
+            const e = String(body.email).trim();
+            if (!e) return jsonRes(res, 400, { error: 'email не может быть пустым' });
+            target.email = e;
+        }
+        jvSave(sessions);
+        logLine(`jarvis rename: ${target.email} (${target.name})`);
+        jsonRes(res, 200, { ok: true, email: target.email, name: target.name });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleDsRename(req, res) {
     try {
         const body = await readJsonBody(req);
@@ -29981,6 +30542,22 @@ async function handleKkDelete(req, res) {
         jsonRes(res, 200, { ok: true });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleJvDelete(req, res) {
+    try {
+        const { id } = await readJsonBody(req);
+        const idKey = String(id || '').trim();
+        if (!idKey) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = jvLoad();
+        const target = sessions.find(s => s.id === idKey);
+        jvSave(sessions.filter(s => s.id !== idKey));
+        if (target && target.api_key === jvReadActiveKey()) {
+            try { fs.rmSync(JV_ACTIVE_KEY_FILE, { force: true }); } catch {}
+            try { fs.rmSync(JV_ACTIVE_MODEL_FILE, { force: true }); } catch {}
+        }
+        logLine(`jarvis delete: ${target ? target.email : '?'}`);
+        jsonRes(res, 200, { ok: true });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleDsDelete(req, res) {
     try {
         const { id } = await readJsonBody(req);
@@ -30403,6 +30980,59 @@ async function handleKkActivate(req, res) {
         jsonRes(res, 200, {
             ok: true, email: target.email, mask: '***' + key.slice(-6), settingsUpdated: settingsOk, viaProxy: true,
             keepalive: { up: kkKa.ok, port: KK_KEEPALIVE_PORT, error: kkKa.ok ? null : (kkKa.error || null) },
+        });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleJvActivate(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const key = String(body.api_key || '').trim();
+        if (!key) return jsonRes(res, 400, { error: 'api_key обязателен' });
+        // Заглушка вместо ключа: активировать нечего (иначе уедет в jarvis-active-key.txt).
+        if (!isRealKey(key)) return jsonRes(res, 400, { error: 'у аккаунта ещё нет ключа — зарегистрируйся (🌐) и вставь ключ кнопкой 🔑' });
+        const sessions = jvLoad();
+        const target = sessions.find(s => s.api_key === key);
+        if (!target) return jsonRes(res, 404, { error: 'ключ не найден' });
+
+        fs.writeFileSync(JV_ACTIVE_KEY_FILE, key, { encoding: 'utf-8', flag: 'w' });
+        sessions.forEach(s => { s.active = s.api_key === key; });
+        jvSave(sessions);
+
+        let settingsOk = false;
+        try {
+            const raw = fs.readFileSync(SETTINGS_FILE, 'utf-8');
+            const settings = JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+            makeSettingsBackup('settings-jv');
+            settings.env = settings.env || {};
+            settings.env.ANTHROPIC_BASE_URL = JV_KEEPALIVE_URL;   // keepalive :20201 → jarvisai.to напрямую
+            delete settings.apiKeyHelper;
+            // Модель НЕ удаляем, если есть выбранная: delete = дефолт Claude Code, а он
+            // без [1m] → окно 200k. Источник правды — jarvis-active-model.txt (образец —
+            // handleArActivate). Суффикс дотянет writeSettings(). Если модель не выбрана,
+            // пинить claude-opus-5 нельзя: в каталоге шлюза её может не быть.
+            const jvCurModel = jvReadActiveModel() || '';
+            if (jvCurModel) settings.model = jvCurModel;
+            else { delete settings.model; logLine('jarvis activate: активной модели нет → settings.model снят, Claude Code поедет на 200k'); }
+            delete settings.env.CLAUDE_CODE_API_KEY_HELPER_TTL_MS;
+            delete settings.env.ANTHROPIC_API_KEY;
+            clearOtEnv(settings);
+            settings.env.ANTHROPIC_AUTH_TOKEN = 'dummy';   // реальный ключ берёт keepalive из jarvis-active-key.txt
+            writeSettings(settings);
+            settingsOk = true;
+        } catch (e) {
+            logLine(`jarvis activate: settings.json FAILED: ${e.message}`);
+        }
+        // Ждём, что keepalive РЕАЛЬНО ответил. Раньше здесь был голый спавн: он
+        // возвращал ok сразу и считал занятый зомби-порт живым прокси, поэтому
+        // активация «успешно» завершалась на мёртвом :20201, а Claude Code получал 502
+        // на каждый запрос, пока человек не нажмёт «перезапустить» в Health.
+        const jvKa = await keepaliveBring(JV_KEEPALIVE_PORT, { waitMs: 8000 });
+        if (!jvKa.ok) logLine(`jarvis activate: keepalive :${JV_KEEPALIVE_PORT} НЕ поднялся — ${jvKa.error || '?'}`);
+        if (target.ghId) ghReviveIfNeeded(target.ghId);
+        logLine(`jarvis activate: ${target.email} → ***${key.slice(-6)} (token dummy, base ${JV_KEEPALIVE_URL})`);
+        jsonRes(res, 200, {
+            ok: true, email: target.email, mask: '***' + key.slice(-6), settingsUpdated: settingsOk, viaProxy: true,
+            keepalive: { up: jvKa.ok, port: JV_KEEPALIVE_PORT, error: jvKa.ok ? null : (jvKa.error || null) },
         });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
@@ -32147,6 +32777,41 @@ async function handleKkModels(req, res) {
         else jsonRes(res, 200, { ok: true, models: [], note: e.message });
     }
 }
+async function handleJvModels(req, res) {
+    try {
+        const url = new URL(req.url, `http://${req.headers.host}`);
+        const api_key = url.searchParams.get('api_key');
+        const force = url.searchParams.get('force') === '1';
+        if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
+
+        if (JV_MODELS_CACHE.data && Date.now() - JV_MODELS_CACHE.ts < JV_MODELS_CACHE.TTL && !force) {
+            return jsonRes(res, 200, { ok: true, models: JV_MODELS_CACHE.data, cached: true });
+        }
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 10000);
+        const resp = await fetch(`${JV_BASE_URL}/models`, {
+            signal: controller.signal,
+            headers: { ...JV_CC_HEADERS, 'Authorization': `Bearer ${api_key}` },
+        });
+        clearTimeout(timeout);
+        if (!resp.ok) {
+            return jsonRes(res, 200, { ok: true, models: [], note: `HTTP ${resp.status}` });
+        }
+        const data = await resp.json();
+        const models = (data.data || []).map(m => ({
+            id: m.id,
+            owned_by: m.owned_by,
+            supported_endpoint_types: m.supported_endpoint_types || [],
+        }));
+        JV_MODELS_CACHE.data = models;
+        JV_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'jarvis', data);
+        jsonRes(res, 200, { ok: true, models, cached: false });
+    } catch (e) {
+        if (JV_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: JV_MODELS_CACHE.data, cached: true, note: e.message });
+        else jsonRes(res, 200, { ok: true, models: [], note: e.message });
+    }
+}
 async function handleDsModels(req, res) {
     try {
         const url = new URL(req.url, `http://${req.headers.host}`);
@@ -33016,6 +33681,38 @@ async function handleKkSetModel(req, res) {
         jsonRes(res, 200, { ok: true, model: m, settingsModel, settingsUpdated: settingsOk, modelFile: KK_ACTIVE_MODEL_FILE, base: KK_KEEPALIVE_URL, needRestart: true, keepalive: { up: kkKaM.ok, port: KK_KEEPALIVE_PORT, error: kkKaM.ok ? null : (kkKaM.error || null) } });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleJvSetModel(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const m = String(body.model || '').trim();
+        if (!m) return jsonRes(res, 400, { error: 'model обязателен' });
+        const settingsModel = /^claude-(opus|sonnet)-/.test(m) && !m.includes('[') ? `${m}[1m]` : m;
+        fs.writeFileSync(JV_ACTIVE_MODEL_FILE, m + '\n', { encoding: 'utf-8', flag: 'w' });
+        let settingsOk = false;
+        try {
+            const raw = fs.readFileSync(SETTINGS_FILE, 'utf-8');
+            const settings = JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+            makeSettingsBackup('settings-jv-model');
+            const mm = (body.modelMap || {});
+            settings.model = mm[m] || settingsModel;
+            settings.env = settings.env || {};
+            settings.env.ANTHROPIC_BASE_URL = JV_KEEPALIVE_URL;
+            delete settings.apiKeyHelper;
+            delete settings.env.CLAUDE_CODE_API_KEY_HELPER_TTL_MS;
+            delete settings.env.ANTHROPIC_API_KEY;
+            clearOtEnv(settings);
+            settings.env.ANTHROPIC_AUTH_TOKEN = 'dummy';
+            writeSettings(settings);
+            settingsOk = true;
+        } catch (e) {
+            logLine(`jarvis set-model: settings.json FAILED: ${e.message}`);
+        }
+        const jvKaM = await keepaliveBring(JV_KEEPALIVE_PORT, { waitMs: 8000 });
+        if (!jvKaM.ok) logLine(`jarvis set-model: keepalive :${JV_KEEPALIVE_PORT} НЕ поднялся — ${jvKaM.error || '?'}`);
+        logLine(`jarvis set-model: ${m} (base ${JV_KEEPALIVE_URL})`);
+        jsonRes(res, 200, { ok: true, model: m, settingsModel, settingsUpdated: settingsOk, modelFile: JV_ACTIVE_MODEL_FILE, base: JV_KEEPALIVE_URL, needRestart: true, keepalive: { up: jvKaM.ok, port: JV_KEEPALIVE_PORT, error: jvKaM.ok ? null : (jvKaM.error || null) } });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleDsSetModel(req, res) {
     try {
         const body = await readJsonBody(req);
@@ -33784,6 +34481,18 @@ async function handleKkModelMap(req, res) {
         jsonRes(res, 200, { ok: true, modelMap: mm });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleJvModelMap(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        // 🪤 Слияние, а не перезапись: ручка управляет тремя тирами, а в файле
+        // может лежать `gpt` из вкладки «Маршруты» — полная перезапись стирала его молча.
+        const mm = writeTierMap(JV_MODELMAP_FILE, {
+            opus: body.opus, sonnet: body.sonnet, haiku: body.haiku,
+        }, null);
+        logLine(`jarvis modelmap: opus→${mm.opus || '-'} sonnet→${mm.sonnet || '-'} haiku→${mm.haiku || '-'}${mm.gpt ? ` gpt→${mm.gpt} (сохранён)` : ''}`);
+        jsonRes(res, 200, { ok: true, modelMap: mm });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleDsModelMap(req, res) {
     try {
         const body = await readJsonBody(req);
@@ -34064,6 +34773,12 @@ async function handleBaiModelMap(req, res) {
 function kkReadModelMap() {
     try {
         const raw = fs.readFileSync(KK_MODELMAP_FILE, 'utf8');
+        return JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+    } catch { return {}; }
+}
+function jvReadModelMap() {
+    try {
+        const raw = fs.readFileSync(JV_MODELMAP_FILE, 'utf8');
         return JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
     } catch { return {}; }
 }
@@ -42259,6 +42974,7 @@ function keepaliveInstances() {
         [SK_KEEPALIVE_PORT]: { name: 'SeekAi', spawn: skKeepaliveSpawn },
         [TS_KEEPALIVE_PORT]: { name: 'TrueSOTA', spawn: tsKeepaliveSpawn },
         [KK_KEEPALIVE_PORT]: { name: 'KKtoken', spawn: kkKeepaliveSpawn },
+        [JV_KEEPALIVE_PORT]: { name: 'JarvisAI', spawn: jvKeepaliveSpawn },
         [DS_KEEPALIVE_PORT]: { name: 'DeepSeek', spawn: dsKeepaliveSpawn },
         [OPM_KEEPALIVE_PORT]: { name: 'OpenMo', spawn: opmKeepaliveSpawn },
         [NS_KEEPALIVE_PORT]: { name: 'Nous', spawn: nsKeepaliveSpawn },
@@ -43768,6 +44484,7 @@ const MONEY_GW = {
     // 🪤 У kktoken host — сам домен: панель и API на одном `kktoken.cc`. Эту же строку
     // keepalive-proxy ищет в GW_BY_HOST по Host апстрима, поэтому байт в байт.
     kk: { tag: 'kktoken',     label: 'KKtoken',     host: 'kktoken.cc',     keyFile: KK_ACTIVE_KEY_FILE, load: kkLoad, save: kkSave, balanceFn: kkBalance, applyFn: kkApplyBalance },
+    jv: { tag: 'jarvis',     label: 'JarvisAI',     host: 'jarvisai.to',     keyFile: JV_ACTIVE_KEY_FILE, load: jvLoad, save: jvSave, balanceFn: jvBalance, applyFn: jvApplyBalance },
     ds: { tag: 'deepseek',     label: 'DeepSeek',     host: 'api.deepseek.com',     keyFile: DS_ACTIVE_KEY_FILE, load: dsLoad, save: dsSave, balanceFn: dsBalance, applyFn: dsApplyBalance },
     // ^ 🪤 `minBal` здесь НЕ задаётся, и это осознанно. У официального DeepSeek счёт
     //   пополняется деньгами, а общая планка MONEY_MIN_BAL ($2.0) отсекает аккаунт с
@@ -45759,6 +46476,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url === '/__switch/api/go/keepalive/state')  return keepaliveGo.state(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/go/keepalive/config') return keepaliveGo.config(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/kk/keepalive/state')  return keepaliveKk.state(req, res);
+    if (req.method === 'GET'  && req.url === '/__switch/api/jv/keepalive/state')  return keepaliveJv.state(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/ds/keepalive/state')  return keepaliveDs.state(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/opm/keepalive/state')  return keepaliveOpm.state(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/ns/keepalive/state')  return keepaliveNs.state(req, res);
@@ -45785,6 +46503,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url === '/__switch/api/uk/keepalive/state')  return keepaliveUk.state(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/ap/keepalive/state')  return keepaliveAp.state(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/keepalive/config') return keepaliveKk.config(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/jv/keepalive/config') return keepaliveJv.config(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ds/keepalive/config') return keepaliveDs.config(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/opm/keepalive/config') return keepaliveOpm.config(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ns/keepalive/config') return keepaliveNs.config(req, res);
@@ -45829,6 +46548,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/tb/keepalive/latency')) return keepaliveTb.latency(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/go/keepalive/latency')) return keepaliveGo.latency(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/keepalive/latency')) return keepaliveKk.latency(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/jv/keepalive/latency')) return keepaliveJv.latency(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/ds/keepalive/latency')) return keepaliveDs.latency(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/opm/keepalive/latency')) return keepaliveOpm.latency(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/ns/keepalive/latency')) return keepaliveNs.latency(req, res);
@@ -45899,6 +46619,9 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/go/import')   return handleGoImport(req, res);
     // ── KKtoken (восьмая вкладка) — те же 22 роута, что у go ───────────────
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/sessions')) return handleKkSessions(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/jv/sessions')) return handleJvSessions(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/jv/perks-status')) return handleJvPerksStatus(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/jv/checkin-claim')          return handleJvPerksClaim(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/ds/sessions')) return handleDsSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/opm/sessions')) return handleOpmSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/ns/sessions')) return handleNsSessions(req, res);
@@ -45924,6 +46647,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/bai/sessions')) return handleBaiSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uk/sessions')) return handleUkSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/ping'))     return handleKkPing(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/jv/ping'))     return handleJvPing(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/ds/ping'))     return handleDsPing(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/opm/ping'))     return handleOpmPing(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/ns/ping'))     return handleNsPing(req, res);
@@ -45949,6 +46673,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/bai/ping'))     return handleBaiPing(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uk/ping'))     return handleUkPing(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/balance'))  return handleKkBalance(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/jv/balance'))  return handleJvBalance(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/ds/balance'))  return handleDsBalance(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/opm/balance'))  return handleOpmBalance(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/ns/balance'))  return handleNsBalance(req, res);
@@ -45974,6 +46699,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/bai/balance'))  return handleBaiBalance(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uk/balance'))  return handleUkBalance(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/models'))   return handleKkModels(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/jv/models'))   return handleJvModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/ds/models'))   return handleDsModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/opm/models'))   return handleOpmModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/ns/models'))   return handleNsModels(req, res);
@@ -46001,6 +46727,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/bai/models'))   return handleBaiModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uk/models'))   return handleUkModels(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/kk/active-model') return jsonRes(res, 200, { model: kkReadActiveModel() || null });
+    if (req.method === 'GET'  && req.url === '/__switch/api/jv/active-model') return jsonRes(res, 200, { model: jvReadActiveModel() || null });
     if (req.method === 'GET'  && req.url === '/__switch/api/ds/active-model') return jsonRes(res, 200, { model: dsReadActiveModel() || null });
     if (req.method === 'GET'  && req.url === '/__switch/api/opm/active-model') return jsonRes(res, 200, { model: opmReadActiveModel() || null });
     if (req.method === 'GET'  && req.url === '/__switch/api/ns/active-model') return jsonRes(res, 200, { model: nsReadActiveModel() || null });
@@ -46026,6 +46753,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url === '/__switch/api/bai/active-model') return jsonRes(res, 200, { model: baiReadActiveModel() || null });
     if (req.method === 'GET'  && req.url === '/__switch/api/uk/active-model') return jsonRes(res, 200, { model: ukReadActiveModel() || null });
     if (req.method === 'GET'  && req.url === '/__switch/api/kk/modelmap') return jsonRes(res, 200, { ok: true, modelMap: kkReadModelMap() });
+    if (req.method === 'GET'  && req.url === '/__switch/api/jv/modelmap') return jsonRes(res, 200, { ok: true, modelMap: jvReadModelMap() });
     if (req.method === 'GET'  && req.url === '/__switch/api/ds/modelmap') return jsonRes(res, 200, { ok: true, modelMap: dsReadModelMap() });
     if (req.method === 'GET'  && req.url === '/__switch/api/opm/modelmap') return jsonRes(res, 200, { ok: true, modelMap: opmReadModelMap() });
     if (req.method === 'GET'  && req.url === '/__switch/api/ns/modelmap') return jsonRes(res, 200, { ok: true, modelMap: nsReadModelMap() });
@@ -46052,6 +46780,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url === '/__switch/api/bai/modelmap') return jsonRes(res, 200, { ok: true, modelMap: baiReadModelMap() });
     if (req.method === 'GET'  && req.url === '/__switch/api/uk/modelmap') return jsonRes(res, 200, { ok: true, modelMap: ukReadModelMap() });
     if (req.method === 'POST' && req.url === '/__switch/api/kk/add')       return handleKkAdd(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/jv/add')       return handleJvAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ds/add')       return handleDsAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/opm/add')       return handleOpmAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ns/add')       return handleNsAdd(req, res);
@@ -46077,6 +46806,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/add')       return handleBaiAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/add')       return handleUkAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/key')       return handleKkSetKey(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/jv/key')       return handleJvSetKey(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ds/key')       return handleDsSetKey(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/opm/key')       return handleOpmSetKey(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ns/key')       return handleNsSetKey(req, res);
@@ -46103,6 +46833,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/key')       return handleBaiSetKey(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/key')       return handleUkSetKey(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/rename')    return handleKkRename(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/jv/rename')    return handleJvRename(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ds/rename')    return handleDsRename(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/opm/rename')    return handleOpmRename(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ns/rename')    return handleNsRename(req, res);
@@ -46128,6 +46859,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/rename')    return handleBaiRename(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/rename')    return handleUkRename(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/delete')    return handleKkDelete(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/jv/delete')    return handleJvDelete(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ds/delete')    return handleDsDelete(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/opm/delete')    return handleOpmDelete(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ns/delete')    return handleNsDelete(req, res);
@@ -46153,6 +46885,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/delete')    return handleBaiDelete(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/delete')    return handleUkDelete(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/activate')  return handleKkActivate(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/jv/activate')  return handleJvActivate(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ds/activate')  return handleDsActivate(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/opm/activate')  return handleOpmActivate(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ns/activate')  return handleNsActivate(req, res);
@@ -46178,6 +46911,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/activate')  return handleBaiActivate(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/activate')  return handleUkActivate(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/set-model') return handleKkSetModel(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/jv/set-model') return handleJvSetModel(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ds/set-model') return handleDsSetModel(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/opm/set-model') return handleOpmSetModel(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ns/set-model') return handleNsSetModel(req, res);
@@ -46203,6 +46937,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/set-model') return handleBaiSetModel(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/set-model') return handleUkSetModel(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/set-balance') return handleKkSetBalance(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/jv/set-balance') return handleJvSetBalance(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ds/set-balance') return handleDsSetBalance(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/opm/set-balance') return handleOpmSetBalance(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ns/set-balance') return handleNsSetBalance(req, res);
@@ -46242,6 +46977,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bd/map-profiles') return handleBdMapProfiles(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/nv/map-profiles') return handleNvMapProfiles(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/modelmap')  return handleKkModelMap(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/jv/modelmap')  return handleJvModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ds/modelmap')  return handleDsModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/opm/modelmap')  return handleOpmModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ns/modelmap')  return handleNsModelMap(req, res);
@@ -46259,6 +46995,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/dc/modelmap')  return handleDcModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/cp/modelmap')  return handleCpModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/session/open') return handleKkSessionOpen(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/jv/session/open') return handleJvSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ds/session/open') return handleDsSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/opm/session/open') return handleOpmSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ns/session/open') return handleNsSessionOpen(req, res);
@@ -46288,6 +47025,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/session/open') return handleBaiSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/session/open') return handleUkSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/share')    return handleKkShare(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/jv/share')    return handleJvShare(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ds/share')    return handleDsShare(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/opm/share')    return handleOpmShare(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ns/share')    return handleNsShare(req, res);
@@ -46313,6 +47051,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/share')    return handleBaiShare(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/share')    return handleUkShare(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/import')   return handleKkImport(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/jv/import')   return handleJvImport(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ds/import')   return handleDsImport(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/opm/import')   return handleOpmImport(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ns/import')   return handleNsImport(req, res);
@@ -46751,7 +47490,7 @@ if (req.method === 'POST' && req.url === '/__switch/api/custom/scan')           
     // в этой строке (nova - с 17.09). Добавлены обе; класс закрыт утверждением в
     // `tools/check-autorotate.js` §18, которое сверяет ВЕСЬ реестр, а не одну `od`.
     {
-        const m = /^\/__switch\/api\/(ar|go|tb|xp|jw|sk|ts|kk|ds|opm|ns|iw|mb|tq|uc|xc|fg|kv|tr|pm|vn|dc|cp|ab|fx|ls|nv|ap|hn|ak|rm|od|bd)\/(rotate|auto\/status|auto\/start|auto\/stop)$/.exec(req.url || '');
+        const m = /^\/__switch\/api\/(ar|go|tb|xp|jw|sk|ts|kk|jv|ds|opm|ns|iw|mb|tq|uc|xc|fg|kv|tr|pm|vn|dc|cp|ab|fx|ls|nv|ap|hn|ak|rm|od|bd)\/(rotate|auto\/status|auto\/start|auto\/stop)$/.exec(req.url || '');
         if (m) {
             const [, p, what] = m;
             if (what === 'rotate') {

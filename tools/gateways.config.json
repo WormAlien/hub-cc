@@ -697,5 +697,28 @@
     "paidHedge": true,
     "hedgesTuned": false,
     "nonSkKey": false
+  },
+  "jarvis": {
+    "p": "jv",
+    "P": "JV",
+    "full": "jarvis",
+    "NAME": "JarvisAI",
+    "HOST": "jarvisai.to",
+    "PORT": 20201,
+    "FOLDER": "jarvis",
+    "ICON": "🦾",
+    "COLOR": "amber",
+    "github": false,
+    "ref": false,
+    "flatRate": false,
+    "anthropic": false,
+    "pool": true,
+    "shareScript": false,
+    "autoreg": true,
+    "customPanel": true,
+    "paidHedge": false,
+    "hedgesTuned": false,
+    "nonSkKey": false,
+    "_REF_NOTE": "реф-кода нет намеренно: та же причина, что у xingchi - цепочка приглашений от одного корня приводит к блокировке аккаунта."
   }
 }

@@ -26,6 +26,7 @@ const POOLS = [
     { id: 'tb', file: 'tabi-sessions.json', name: 'Tabi Token' },
     // KKtoken (31.08) — восьмой шлюз, деньги живые, значит идёт в сумму шапки.
     { id: 'kk', file: 'kktoken-sessions.json', name: 'KKtoken' },
+    { id: 'jv', file: 'jarvis-sessions.json', name: 'JarvisAI' },
     { id: 'ds', file: 'deepseek-sessions.json', name: 'DeepSeek' },
     { id: 'opm', file: 'openmo-sessions.json', name: 'OpenMo' },
     { id: 'ns', file: 'nous-sessions.json', name: 'Nous' },

@@ -461,6 +461,7 @@ kktoken/profiles/
 kktoken/sessions/
 kktoken/gh-sessions/
 routing/kktoken-sessions.json
+routing/jarvis-sessions.json
 routing/deepseek-sessions.json
 routing/openmo-sessions.json
 routing/nous-sessions.json
@@ -532,6 +533,10 @@ threerouter/recordings/
 # тоже в gitignore) и в маркер XC_AUTOADD_RESULT, а этот файл только для разбора прогона.
 xingchi/accounts.jsonl
 xingchi/profiles/
+# Авторега JarvisAI: тот же журнал прогонов (почта + пароль). Регистрация необратима,
+# поэтому запись пишется сразу - письмо может не прийти, а аккаунт уже создан.
+jarvis/accounts.jsonl
+jarvis/profiles/
 routing/premier-sessions.json
 premier/profiles/
 premier/sessions/

@@ -40050,7 +40050,7 @@ function jvAutoregPublic() {
     };
 }
 
-async function handleXcAutoregStart(req, res) {
+async function handleJvAutoregStart(req, res) {
     try {
         const body = await readJsonBody(req).catch(() => ({}));
         if (jvAutoreg.running && jvAutoreg.proc) {
@@ -40082,15 +40082,15 @@ async function handleXcAutoregStart(req, res) {
             for (const line of String(chunk).split(/\r?\n/).filter(Boolean)) {
                 // Этап - ТОЛЬКО из машинного маркера: человекочитаемые строки меняются при
                 // любой правке формулировки, и регулярка по ним однажды молча соврёт.
-                if (line.startsWith('XC_STAGE ')) {
+                if (line.startsWith('JV_STAGE ')) {
                     try {
-                        const s = JSON.parse(line.slice('XC_STAGE '.length));
+                        const s = JSON.parse(line.slice('JV_STAGE '.length));
                         if (s && typeof s.stage === 'string') jvAutoreg.stage = { ...s, at: new Date().toISOString() };
                     } catch { /* битый маркер не должен ломать чтение лога */ }
                     continue;
                 }
-                if (line.startsWith('XC_AUTOADD_RESULT ')) {
-                    try { jvAutoreg.result = JSON.parse(line.slice('XC_AUTOADD_RESULT '.length)); } catch {}
+                if (line.startsWith('JV_AUTOADD_RESULT ')) {
+                    try { jvAutoreg.result = JSON.parse(line.slice('JV_AUTOADD_RESULT '.length)); } catch {}
                     continue;
                 }
                 jvAutoreg[which].push(line);
@@ -40111,9 +40111,9 @@ async function handleXcAutoregStart(req, res) {
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
 
-function handleXcAutoregStatus(_req, res) { jsonRes(res, 200, { ok: true, ...jvAutoregPublic() }); }
+function handleJvAutoregStatus(_req, res) { jsonRes(res, 200, { ok: true, ...jvAutoregPublic() }); }
 
-async function handleXcAutoregStop(_req, res) {
+async function handleJvAutoregStop(_req, res) {
     const proc = jvAutoreg.proc;
     if (!jvAutoreg.running || !proc) {
         return jsonRes(res, 200, { ok: true, stopped: false, ...jvAutoregPublic() });

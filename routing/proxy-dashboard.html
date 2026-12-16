@@ -8171,6 +8171,8 @@ window.finNavCount = async () => {
           </label>
           <button id="jv-autoreg-stop" onclick="jvAutoregStop()" class="hidden text-xs px-3 py-2 bg-crimson/10 border border-crimson/50 text-crimson rounded-lg hover:bg-crimson/20 font-medium">■ Стоп</button>
           <span id="jv-autoreg-status" class="text-[10px] font-mono text-faint"></span>
+          <!-- Обратный ход к «скрыть»: без него скрытый лог не вернуть до конца прогона. -->
+          <button id="jv-autoreg-log-show" onclick="jvAutoregLogShow()" class="hidden text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line" title="Показать лог последнего прогона автореги">📜 Лог</button>
           <!-- Фильтр и порядок — см. пояснение на вкладке AgentRouter. Пункта «🎁 подарок»
                здесь нет: колонка чек-ина есть только у AgentRouter. -->
           <input id="jv-filter" oninput="newapiFilterChange('jv')" placeholder="фильтр…" title="Матч по email, подписи и API-ключу" class="text-xs bg-surface border border-line-soft rounded-lg px-3 py-2 w-32 focus:outline-none focus:border-amber/60">
@@ -14392,7 +14394,8 @@ function showTab(name) {
     jvLoadKeepalive();
     // Статус автореги подтягиваем при открытии: иначе после F5 кнопка показывала бы
     // «Авторег» при уже идущем прогоне и второй запуск упирался бы в 409.
-    jvAutoregStatus({ quiet: true });
+    // Опрос тоже перезапускаем: таймер живёт в памяти страницы и после F5 пропадал.
+    jvAutoregStatus({ quiet: true }).then(running => { if (running) jvAutoregWatch(); });
   }
   if (name === 'deepseek') { if (!state.loaded.deepseek) { state.loaded.deepseek = true; loadDsSessions(false); } dsLoadKeepalive(); }
   if (name === 'openmo') { if (!state.loaded.openmo) { state.loaded.openmo = true; loadOpmSessions(false); } opmLoadKeepalive(); }
@@ -28780,7 +28783,7 @@ function jvRenderLog(d) {
   const out = Array.isArray(d.stdout) ? d.stdout : [];
   const bad = Array.isArray(d.stderr) ? d.stderr : [];
   if (!out.length && !bad.length) return;
-  if (state.jvLogHidden) return;
+  if (state.jvLogHidden) { jvSyncLogToggle(); return; }
   wrap.classList.remove('hidden');
   const text = out.join('\n');
   if (pre.textContent !== text) {
@@ -28791,11 +28794,32 @@ function jvRenderLog(d) {
   const badText = bad.join('\n');
   err.classList.toggle('hidden', !badText);
   if (badText && err.textContent !== badText) { err.textContent = badText; err.scrollTop = err.scrollHeight; }
+  jvSyncLogToggle();
 }
 
 function jvAutoregLogHide() {
   state.jvLogHidden = true;
   $('jv-autoreg-log-wrap').classList.add('hidden');
+  jvSyncLogToggle();
+}
+
+function jvAutoregLogShow() {
+  state.jvLogHidden = false;
+  $('jv-autoreg-log-wrap').classList.remove('hidden');
+  jvSyncLogToggle();
+  jvAutoregStatus({ quiet: true });
+}
+
+// «📜 Лог» живёт только при скрытом логе, в котором есть что показать: иначе он
+// висел бы всегда и путал рядом с «🤖 Авторег».
+function jvSyncLogToggle() {
+  const btn = $('jv-autoreg-log-show');
+  const wrap = $('jv-autoreg-log-wrap');
+  if (!btn || !wrap) return;
+  const pre = $('jv-autoreg-log');
+  const err = $('jv-autoreg-log-err');
+  const hasText = !!((pre && pre.textContent.trim()) || (err && !err.classList.contains('hidden')));
+  btn.classList.toggle('hidden', !(wrap.classList.contains('hidden') && hasText));
 }
 
 async function jvAutoregStatus({ quiet = false } = {}) {
@@ -28811,8 +28835,12 @@ async function jvAutoregStatus({ quiet = false } = {}) {
     jvRenderLog(d);
     const st = $('jv-autoreg-status');
     if (st) {
+      // Идущий прогон называет этап словами: «идёт · …» не говорило, живой ли он.
+      const stg = d.stage && d.stage.stage
+        ? (JV_STAGE_LABELS[d.stage.stage] || ['•', d.stage.stage])[1]
+        : 'запуск';
       st.textContent = running
-        ? `идёт · ${d.stdout && d.stdout.length ? '…' : ''}`
+        ? `⏳ идёт · ${stg}`
         : result.ok
           ? `✅ готово${result.balance != null ? ' · $' + result.balance : ''}${result.models ? ' · ' + result.models + ' модел.' : ''}`
           : d.failText ? d.failText
@@ -28843,18 +28871,24 @@ async function jvAutoregStart() {
     $('jv-autoreg-log').textContent = '';
     $('jv-autoreg-log-err').textContent = '';
     $('jv-autoreg-log-err').classList.add('hidden');
-    toast(`🤖 Xingchi: авторега запущена (${want} шт., Camoufox)`, 'success');
+    toast(`🤖 JarvisAI: авторега запущена (${want} шт., Camoufox)`, 'success');
     await jvAutoregStatus({ quiet: true });
-    if (state.jvAutoregTimer) clearInterval(state.jvAutoregTimer);
-    state.jvAutoregTimer = setInterval(async () => {
-      const running = await jvAutoregStatus({ quiet: true });
-      if (!running) { clearInterval(state.jvAutoregTimer); state.jvAutoregTimer = null; }
-    }, 2500);
+    jvAutoregWatch();
   } catch (e) { toast('Авторег JarvisAI: ' + e.message, 'error'); }
 }
 
+// Опрос идущего прогона. Заводится и после F5 - иначе «Стоп» и лог замирали на
+// состоянии момента открытия, хотя прогон шёл (17.12).
+function jvAutoregWatch() {
+  if (state.jvAutoregTimer) return;
+  state.jvAutoregTimer = setInterval(async () => {
+    const running = await jvAutoregStatus({ quiet: true });
+    if (!running) { clearInterval(state.jvAutoregTimer); state.jvAutoregTimer = null; }
+  }, 2500);
+}
+
 async function jvAutoregStop() {
-  if (!confirm('Остановить авторегу Xingchi? Незавершённый аккаунт может не попасть в пул.')) return;
+  if (!confirm('Остановить авторегу JarvisAI? Незавершённый аккаунт может не попасть в пул.')) return;
   try {
     const r = await fetch('/__switch/api/jv/autoreg/stop', { method: 'POST' });
     const d = await r.json();

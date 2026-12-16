@@ -48,8 +48,9 @@ const PANEL_ORIGIN = 'https://jarvisai.to';
 // в routing/ref-codes.default.json, пользователь вписывает свой через 💩 в «Настройках»
 // дашборда. Одна точка на весь репозиторий.
 const REGISTER_URL = require('../routing/lib/ref-codes.js').url('jarvis');
-// Ключ уже вписан → сразу страница ключей, а не логин.
-const CONSOLE_URL = `${PANEL_ORIGIN}/api-keys`;
+// Ключ уже вписан → сразу страница подарков (владелец 17.12: «по клику сюда должна
+// открываться эта страница»). Это та же SPA-сессия, поэтому и вход, и релогин тут работают.
+const CONSOLE_URL = `${PANEL_ORIGIN}/custom/perks`;
 const PROFILES_DIR = path.join(__dirname, 'profiles');
 
 const labelArg = process.argv[2];

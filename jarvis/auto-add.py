@@ -368,8 +368,14 @@ def parse_args():
     return ap.parse_args()
 
 
-async def run_once(args):
-    """Один аккаунт целиком: ящик -> регистрация -> код -> токен -> подарок -> ключ -> пул."""
+async def run_once(args, res=None):
+    """Один аккаунт целиком: ящик -> регистрация -> код -> токен -> подарок -> ключ -> пул.
+
+    `res` - словарь итога: заполняется по ходу, чтобы вызывающий напечатал машинный
+    маркер `JV_AUTOADD_RESULT` (по нему дашборд понимает, что пора перечитать пул).
+    """
+    res = res if res is not None else {}
+    res.update({"aff": args.aff or None, "ok": False})
     async with AsyncCamoufox(headless=not args.headed, humanize=True, locale="ru-RU", os="windows") as br:
         stage("mail", "создаю ящик smailpro")
         mail, addr = await make_mailbox(br)
@@ -377,6 +383,7 @@ async def run_once(args):
             log("mail", "❌ адрес не получен")
             return 2
         log("mail", f"✅ {addr}")
+        res["email"] = addr
         pwd = "Fx" + "".join(random.choices(string.ascii_letters + string.digits, k=10)) + "!9a"
 
         p = await br.new_page()
@@ -387,7 +394,7 @@ async def run_once(args):
         # в ящике. Один такой ответ закрывает вопрос за секунды.
         # Отдельно держим признак 429: это не «письмо задержалось», а отказ площадки
         # отправлять коды с этой сети до конца часа - ждать в цикле писем бессмысленно.
-        plat = {"status": None, "limited": False}
+        plat = {"status": None, "limited": False, "exists": False}
 
         async def _log_verify(resp):
             if "/api/" not in resp.url:
@@ -402,6 +409,25 @@ async def run_once(args):
             except Exception:
                 body = ""
             plat["status"] = resp.status
+            if resp.status == 409 and re.search(r"exists|已存在", body, re.I):
+                # 🪤 smailpro иногда выдаёт адрес, который уже регистрировали: площадка
+                # отвечает `409 EMAIL_EXISTS`, письма не будет НИКОГДА, а прежний прогон
+                # висел на этом 15 минут как «письмо не пришло» (замер 17.12 22:41).
+                plat["exists"] = True
+                stage("emailtaken", "адрес уже занят")
+                log("площадка", "⛔ 409 адрес уже зарегистрирован - нужен другой ящик")
+                return
+            # 🔴 Реферал проверяем ПО ФАКТУ ЗАПРОСА, а не по URL: SPA читает `?aff=`
+            # и кладёт его в тело как `aff_code`. Если параметр потерялся (редирект,
+            # сохранённый профиль), регистрация пройдёт БЕЗ пригласителя - и это
+            # единственное место, где это видно.
+            if "/auth/register" in resp.url:
+                try:
+                    pd = resp.request.post_data or ""
+                except Exception:
+                    pd = ""
+                log("рефка", "✅ aff_code ушёл в запрос регистрации" if '"aff_code"' in pd
+                    else "⛔ aff_code в запросе регистрации НЕТ - аккаунт без пригласителя")
             if resp.status == 429:
                 plat["limited"] = True
                 stage("ratelimit", "площадка: лимит кодов на сеть")
@@ -501,6 +527,12 @@ async def run_once(args):
             save_account({"email": addr, "state": "ratelimit", "platStatus": plat["status"]})
             return 8
 
+        # ⛔ Такой ящик площадка уже знает: кода не будет никогда, брать новый адрес.
+        if plat["exists"] and not sess.get("access"):
+            log("площадка", "⛔ адрес ящика уже зарегистрирован - беру другой ящик следующим кругом")
+            save_account({"email": addr, "state": "email_taken", "platStatus": plat["status"]})
+            return 9
+
         stage("verify", "жду код из письма")
         log("mail", "жду письмо подтверждения")
         link = await read_letter(mail, time.time())
@@ -573,6 +605,7 @@ async def run_once(args):
         stage("gift", "забираю подарок")
         ci = await panel("/perks/api/checkin", "POST", {})
         amount = (ci.get("j") or {}).get("amount")
+        res["checkin"] = ci.get("j") if isinstance(ci.get("j"), dict) else None
         log("подарок", f"{ci['s']} +${amount}" if ci["s"] == 200 else f"⚠️ {ci['s']} {json.dumps(ci.get('j'), ensure_ascii=False)[:120]}")
 
         # 2. Группа обязательна: ключ без неё создаётся, но каталог пуст и инференс 403.
@@ -596,7 +629,19 @@ async def run_once(args):
             save_account({"email": addr, "state": "no_key"})
             return 4
         log("ключ", f"✅ {api_key[:14]}… группа {kd.get('group_id')}")
+        res["api_key"] = api_key
         save_account({"email": addr, "api_key": api_key, "group_id": kd.get("group_id"), "state": "key"})
+
+        # Читаем баланс панельной сессией: именно он должен появиться в строке пула сразу,
+        # а не после ручного «💳 Балансы всех».
+        try:
+            me = await panel("/api/v1/auth/me")
+            me_bal = (((me.get("j") or {}).get("data") or {}) or {}).get("balance")
+            if isinstance(me_bal, (int, float)):
+                res["balance"] = me_bal
+                log("баланс", f"${me_bal}")
+        except Exception as e:
+            log("баланс", f"⚠️ не прочитал: {str(e)[:60]}")
 
         # 4. Проверка ключа: каталог + живой инференс (без него в пул нельзя).
         def probe_key(key):
@@ -623,6 +668,8 @@ async def run_once(args):
         stage("probe", "проверяю ключ")
         probe = await asyncio.get_event_loop().run_in_executor(None, probe_key, api_key)
         log("проверка", f"моделей {len(probe.get('models') or [])} · инференс {probe.get('inference')}")
+        res["models"] = len(probe.get("models") or [])
+        res["inference"] = probe.get("inference")
 
         # 5. В пул вкладки.
         stage("pool", "завожу в пул")
@@ -630,6 +677,11 @@ async def run_once(args):
             import urllib.request
             payload = {"email": addr, "api_key": api_key,
                        "name": addr.split("@")[0],
+                       # Баланс и отметка подарка идут СРАЗУ с записью: иначе свежий аккаунт
+                       # висит в списке пустым до ручного «💳 Балансы всех».
+                       **({"balance": res["balance"]} if isinstance(res.get("balance"), (int, float)) else {}),
+                       **({"checkinStatus": res["checkin"]} if isinstance(res.get("checkin"), dict) else {}),
+                       "aff": args.aff or None,
                        "panel": {"access": sess["access"], "refresh": sess.get("refresh")},
                        "login": {"email": addr, "password": pwd}}
             req = urllib.request.Request("http://127.0.0.1:8200/__switch/api/jv/add",
@@ -640,6 +692,8 @@ async def run_once(args):
         try:
             ans = await asyncio.get_event_loop().run_in_executor(None, add_to_pool)
             log("пул", f"✅ запись {ans.get('id')}" if ans.get("ok") else f"⚠️ {ans}")
+            res["pool_id"] = ans.get("id")
+            res["ok"] = bool(ans.get("ok"))
             save_account({"email": addr, "pool_id": ans.get("id"), "state": "done"})
         except Exception as e:
             log("пул", f"⚠️ не завёл: {str(e)[:80]}")
@@ -659,15 +713,32 @@ async def run_once(args):
 async def main():
     args = parse_args()
     want = max(1, args.count)
+    # Реферал виден первой строкой: если он потерялся, это должно бросаться в глаза,
+    # а не искаться в конце лога (владелец 17.12: «авторега должна быть по моей рефке»).
+    log("СТАРТ", f"count={want} aff={args.aff or '— БЕЗ ПРИГЛАСИТЕЛЯ'}")
     done = 0
     last = 0
-    for i in range(want):
-        log("ПРОГОН", f"аккаунт {i + 1}/{want}")
+    # 🪤 ЗАПАС ПОПЫТОК, как у xingchi: smailpro иногда отдаёт уже занятый адрес (код 9),
+    # форма/капча отказывают (4). Без запаса «зарегать 1» = ровно одна попытка и пустой итог.
+    attempts = want + max(3, want)
+    n = 0
+    while done < want and n < attempts:
+        n += 1
+        log("ПРОГОН", f"аккаунт {n}/{attempts} · заведено {done}/{want}")
+        res = {}
         try:
-            code = await run_once(args)
+            code = await run_once(args, res)
         except Exception as e:
-            log("СБОЙ", f"аккаунт {i + 1}: {str(e)[:160]}")
+            log("СБОЙ", f"аккаунт {n}: {str(e)[:160]}")
             code = 1
+        # 🪤 Маркер печатается ВСЕГДА, в том числе на отказе: по `pool_id` дашборд
+        # перечитывает пул и показывает свежий аккаунт с балансом сразу после прогона.
+        print("JV_AUTOADD_RESULT " + json.dumps({
+            "ok": code == 0 and bool(res.get("pool_id")), "code": code,
+            "email": res.get("email"), "api_key": res.get("api_key"),
+            "balance": res.get("balance"), "models": res.get("models"),
+            "pool_id": res.get("pool_id"), "aff": res.get("aff"),
+        }, ensure_ascii=False), flush=True)
         if code == 0:
             done += 1
         else:
@@ -677,10 +748,10 @@ async def main():
             if code == 8:
                 log("ИТОГ", "остановлено: лимит отправки кодов на сеть (ждём час или меняем IP)")
                 break
-            # 🪤 Транзиентный отказ (код 3) и отказ формы (код 4) лечатся паузой, а не
-            # повтором в ту же секунду: площадка держит лимит на сеть в час.
-            if code in (3, 4):
-                pause = random.uniform(20, 40)
+            # 🪤 Транзиентный отказ (код 3), отказ формы (4) и занятый адрес (9) лечатся
+            # новым кругом с новым ящиком, а не повтором в ту же секунду.
+            if code in (3, 4, 9):
+                pause = random.uniform(10, 25) if code == 9 else random.uniform(20, 40)
                 log("ПАУЗА", f"код {code} - жду {int(pause)} с перед следующим")
                 await asyncio.sleep(pause)
     log("ИТОГ", f"заведено {done}/{want}")

@@ -20870,7 +20870,9 @@ async function handleJvPerksStatus(req, res) {
                     if (Number.isFinite(Number(ci.streak))) t.checkinStreak = Number(ci.streak);
                 }
                 out.push({ id: t.id, ok: true, checkin: ci,
-                           balance: typeof st.spend === 'number' ? st.spend : null,
+                           // 🪤 `spend` - это ПОТРАЧЕНО, а не баланс: раньше он отдавался
+                           // как `balance` и в ответе стояли нули при живых $300 в записи.
+                           balance: typeof t.balance === 'number' ? t.balance : null,
                            ready: !!(ci && ci.done === false) });
             } catch (e) {
                 out.push({ id: t.id, ok: false, error: String(e.message || e).slice(0, 160) });
@@ -20890,7 +20892,30 @@ async function handleJvPerksClaim(req, res) {
         const sessions = jvLoad();
         const target = sessions.find(s => String(s.id) === id);
         if (!target) return jsonRes(res, 404, { error: 'аккаунт не найден' });
-        const result = await jvPerksCall(target, '/checkin', 'POST');
+        let result;
+        try {
+            result = await jvPerksCall(target, '/checkin', 'POST');
+        } catch (e) {
+            // «今日份已领» - это НЕ сбой: подарок уже забран, кнопку нажали второй раз.
+            // Раньше такой ответ летел красной ошибкой, и сбор подарков читался как сломанный.
+            if (/已领|已经|already/i.test(String(e.message || ''))) {
+                let ci = null;
+                try { ci = (await jvPerksCall(target, '/status', 'GET')).checkin || null; } catch { /* статус не обязателен */ }
+                if (ci) {
+                    target.checkinStatus = ci;
+                    if (Number.isFinite(Number(ci.amount))) target.checkinAmount = Number(ci.amount);
+                    if (Number.isFinite(Number(ci.streak))) target.checkinStreak = Number(ci.streak);
+                    target.checkinAt = target.checkinAt || new Date().toISOString();
+                }
+                jvSave(sessions);
+                return jsonRes(res, 200, { ok: true, already: true,
+                    amount: ci && Number.isFinite(Number(ci.amount)) ? Number(ci.amount) : null,
+                    streak: ci && ci.streak != null ? ci.streak : null,
+                    balance: target.balance != null ? target.balance : null,
+                    message: String(e.message || '').slice(0, 160) });
+            }
+            throw e;
+        }
         const amount = Number(result.amount);
         if (Number.isFinite(amount)) {
             target.checkinAt = new Date().toISOString();
@@ -28644,6 +28669,11 @@ async function handleJvAdd(req, res) {
             active: false,
             status: noKey ? 'no_key' : 'unknown',
             created: new Date().toISOString(),
+            // Баланс и подарок приходят от драйвера автореги: без них свежая строка
+            // висела пустой до ручного «💳 Балансы всех».
+            ...(Number.isFinite(body.balance) ? { balance: body.balance, balanceSource: 'panel' } : {}),
+            ...(body.checkinStatus && typeof body.checkinStatus === 'object' ? { checkinStatus: body.checkinStatus } : {}),
+            ...(typeof body.aff === 'string' && body.aff ? { aff: body.aff } : {}),
             ...(panel ? { panel } : {}),
             ...(loginCreds ? { login: loginCreds } : {}),
             ...(link.ghId ? { ghId: link.ghId } : {}),
@@ -40038,13 +40068,14 @@ const JV_AUTOADD_FAIL = {
     6: 'ключ живой, но в пул вкладки не вписался: дашборд не ответил на /jv/add',
     7: 'площадка не ответила (таймаут или 5xx): это их сторона, прогон повторит попытку сам',
     8: 'лимит отправки кодов на сеть (429): этот адрес уже отправлял в этот час - смени IP или подожди',
+    9: 'smailpro выдал уже занятый ящик (409 email exists): прогон берёт другой адрес следующим кругом',
 };
 
 function jvAutoregPublic() {
     return {
         running: jvAutoreg.running, pid: jvAutoreg.pid, startedAt: jvAutoreg.startedAt,
         count: jvAutoreg.count, want: jvAutoreg.want, group: jvAutoreg.group, proxy: jvAutoreg.proxy,
-        stdout: jvAutoreg.stdout.slice(-40), stderr: jvAutoreg.stderr.slice(-20),
+        stdout: jvAutoreg.stdout.slice(-120), stderr: jvAutoreg.stderr.slice(-20),
         stage: jvAutoreg.stage, result: jvAutoreg.result,
         exitCode: jvAutoreg.exitCode, signal: jvAutoreg.signal,
         failText: jvAutoreg.exitCode != null ? (JV_AUTOADD_FAIL[jvAutoreg.exitCode] || null) : null,

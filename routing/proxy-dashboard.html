@@ -22923,18 +22923,21 @@ async function jvClaimAll() {
         : 'Подарки уже забраны сегодня', broken.length ? 'warn' : 'info');
       return;
     }
-    let ok = 0, sum = 0, fail = 0, lastErr = '';
+    let ok = 0, sum = 0, fail = 0, already = 0, lastErr = '';
     for (const a of ready) {
       const r = await fetch('/__switch/api/jv/checkin-claim', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: a.id }),
       });
       const d = await r.json();
-      if (r.ok && d.ok) { ok++; sum += Number(d.amount) || 0; }
+      if (r.ok && d.ok) {
+        if (d.already) already++;
+        else { ok++; sum += Number(d.amount) || 0; }
+      }
       else { fail++; lastErr = d.error || ''; if (!r.ok) break; }
     }
-    toast(`🎁 забрано ${ok}${sum ? ` · +$${sum}` : ''}${fail ? ` · ошибок ${fail}${lastErr ? ': ' + lastErr : ''}` : ''}`,
-      ok ? 'success' : 'error', 8000);
+    toast(`🎁 забрано ${ok}${sum ? ` · +$${sum}` : ''}${already ? ` · уже было ${already}` : ''}${fail ? ` · ошибок ${fail}${lastErr ? ': ' + lastErr : ''}` : ''}`,
+      (ok || already) ? 'success' : 'error', 8000);
     await loadJvSessionsLight();
   } catch (e) {
     toast('Подарки JarvisAI: ' + e.message, 'error');
@@ -23080,7 +23083,7 @@ function renderJv() {
         ${noKey ? '' : actBtn(`jvActivate(${kJ})`, 'Сделать активным', '🤝', 'amber')}
         ${noKey ? '' : actBtn(`jvPing(${kJ})`,     'Проверить ключ',   '🩺', 'sky')}
         ${ghCredBtn(s, 'jv', idJ)}
-        ${actBtn(`jvOpenLk(${idJ})`,    noKey ? 'Зарегистрироваться по рефке (браузер аккаунта)' : 'Открыть браузер аккаунта (баланс jarvis)', '🌐', 'violet')}
+        ${actBtn(`jvOpenLk(${idJ})`,    noKey ? 'Зарегистрироваться по рефке (браузер аккаунта)' : 'Открыть браузер аккаунта на странице подарков /custom/perks', '🌐', 'violet')}
         ${s.login && s.login.password ? actBtn(`jvRelogin(${idJ})`, 'Поднять сессию панели входом по паролю (нужна для баланса и подарков). ~20 с', '🔓', 'emerald') : ''}
         ${jvCredBtn(s)}
         ${actBtn(`jvDelete(${idJ})`,    'Удалить аккаунт',        '🗑', 'crimson')}
@@ -23133,7 +23136,9 @@ async function jvClaimOne(id) {
     });
     const d = await r.json();
     if (!r.ok || d.error) throw new Error(d.error || 'ошибка');
-    toast(`🎁 забрано +$${d.amount != null ? d.amount : '?'}`, 'success');
+    toast(d.already
+      ? `🎁 уже забрано сегодня${d.amount != null ? ` (+$${d.amount})` : ''} · следующий после полуночи по Пекину`
+      : `🎁 забрано +$${d.amount != null ? d.amount : '?'}`, d.already ? 'info' : 'success');
     try { await fetch('/__switch/api/jv/perks-status'); } catch (e) { /* статус обновим молча */ }
     await loadJvSessionsLight();
   } catch (e) {
@@ -23395,7 +23400,7 @@ async function jvOpenLk(id) {
       ? '🌐 браузер этого аккаунта уже открыт'
       : data.mode === 'register'
       ? '🌐 открылась регистрация по рефке — зарегайся через GitHub, потом вставь ключ кнопкой 🔑'
-      : '🌐 браузер аккаунта открыт на балансе', 'success', 7000);
+      : '🌐 браузер аккаунта открыт на странице подарков (/custom/perks)', 'success', 7000);
   } catch (e) { toast('ЛК: ' + e.message, 'error'); }
 }
 
@@ -28754,6 +28759,7 @@ const JV_STAGE_LABELS = {
   turnstile: ['🛡', 'Turnstile'],
   register:  ['📝', 'регистрация'],
   ratelimit: ['⛔', 'лимит кодов на сеть'],
+  emailtaken: ['🚫', 'адрес уже занят'],
   verify:    ['✉️', 'код из письма'],
   gift:      ['🎁', 'подарок +$300'],
   group:     ['🗂', 'группа ключа'],

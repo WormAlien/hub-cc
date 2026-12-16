@@ -302,6 +302,8 @@ async def read_letter(mail, since, wait_s=900):
     # credentials`), а CORS не применяется вовсе.
     from urllib.parse import quote
     deadline = time.time() + wait_s
+    started = time.time()
+    hinted = False
     round_no = 0
     while time.time() < deadline:
         round_no += 1
@@ -330,6 +332,10 @@ async def read_letter(mail, since, wait_s=900):
         _msgs = data if isinstance(data, list) else (data.get("messages") or data.get("data") or [])
         log("mail", f"писем: {len(_msgs)} {json.dumps(data, ensure_ascii=False)[:700]}")
         msgs = data if isinstance(data, list) else (data.get("messages") or data.get("data") or [])
+        # Минута тишины: подсказываем, где искать причину. «Писем нет» - не диагноз.
+        if not hinted and not msgs and time.time() - started > 60:
+            hinted = True
+            log("mail", "⏳ минута без письма: смотри строку «площадка» выше - 429 это лимит отправки на сеть, а не ящик")
         for m in msgs:
             subj = str(m.get("subject") or m.get("textSubject") or "") + " " + str(m.get("from") or m.get("sender") or "")
             if not re.search(r"jarvis|verify|confirm|验证|激活|code", subj, re.I):
@@ -379,13 +385,32 @@ async def run_once(args):
         # 🔴 Пишем ОТВЕТ на отправку кода. Если площадка отказывает (лимит на IP, домен
         # в блоклисте), раньше это выглядело как «письмо не пришло» - и мы искали причину
         # в ящике. Один такой ответ закрывает вопрос за секунды.
+        # Отдельно держим признак 429: это не «письмо задержалось», а отказ площадки
+        # отправлять коды с этой сети до конца часа - ждать в цикле писем бессмысленно.
+        plat = {"status": None, "limited": False}
+
         async def _log_verify(resp):
-            if "send-verify-code" not in resp.url and "/auth/register" not in resp.url:
+            if "/api/" not in resp.url:
+                return
+            # Ловим не только «отправь код», но и ЛЮБОЙ отказ /api/ (4xx/5xx): 429 может
+            # прийти с другой ручки, и тогда прежний фильтр по имени молчал, а прогон
+            # пятнадцать минут показывал «писем: 0».
+            if resp.status < 400 and "send-verify-code" not in resp.url and "/auth/register" not in resp.url:
                 return
             try:
                 body = await resp.text()
             except Exception:
                 body = ""
+            plat["status"] = resp.status
+            if resp.status == 429:
+                plat["limited"] = True
+                stage("ratelimit", "площадка: лимит кодов на сеть")
+                try:
+                    msg = (json.loads(body) or {}).get("message") or body[:160]
+                except Exception:
+                    msg = body[:160]
+                log("площадка", f"⛔ 429 {resp.url.split('/api/v1/')[-1]} {msg}")
+                return
             log("площадка", f"{resp.status} {resp.url.split('/api/v1/')[-1]} {body[:160]}")
         p.on("response", lambda r: asyncio.create_task(_log_verify(r)))
         reg_url = f"{ORIGIN}/register" + (f"?aff={args.aff}" if args.aff else "")
@@ -467,6 +492,14 @@ async def run_once(args):
         else:
             log("сессия", "токена нет - нужен код из письма")
         log("регистрация", (await p.evaluate("document.body.innerText")).replace("\n", " ")[:160])
+
+        # ⛔ Код даже не отправлен: площадка ответила 429 на send-verify-code. Ждать письмо
+        # бессмысленно - лимит держится на СЕТЬ до конца часа, и прежний прогон тратил на
+        # это 15 минут «писем: 0». Выходим с отдельным кодом 8, чтобы причина была в логе.
+        if plat["limited"] and not sess.get("access"):
+            log("площадка", "⛔ лимит отправки кодов на сеть исчерпан: ждать до часа или сменить IP/сеть")
+            save_account({"email": addr, "state": "ratelimit", "platStatus": plat["status"]})
+            return 8
 
         stage("verify", "жду код из письма")
         log("mail", "жду письмо подтверждения")
@@ -627,6 +660,7 @@ async def main():
     args = parse_args()
     want = max(1, args.count)
     done = 0
+    last = 0
     for i in range(want):
         log("ПРОГОН", f"аккаунт {i + 1}/{want}")
         try:
@@ -637,14 +671,24 @@ async def main():
         if code == 0:
             done += 1
         else:
-            # 🪤 Транзиентный отказ (код 3) и лимит отправки кода лечатся паузой, а не
+            last = code
+            # ⛔ 429 на отправку кода - лимит на сеть до конца часа: следующий аккаунт
+            # получит тот же отказ, крутить цикл бессмысленно.
+            if code == 8:
+                log("ИТОГ", "остановлено: лимит отправки кодов на сеть (ждём час или меняем IP)")
+                break
+            # 🪤 Транзиентный отказ (код 3) и отказ формы (код 4) лечатся паузой, а не
             # повтором в ту же секунду: площадка держит лимит на сеть в час.
             if code in (3, 4):
                 pause = random.uniform(20, 40)
                 log("ПАУЗА", f"код {code} - жду {int(pause)} с перед следующим")
                 await asyncio.sleep(pause)
     log("ИТОГ", f"заведено {done}/{want}")
-    return 0 if done == want else 5
+    if done == want:
+        return 0
+    # Причину отдаём наверх: 5 значит «ключ не снят», но если прогон встал на лимите
+    # кодов (8), дашборд должен сказать именно про лимит, а не про ключ.
+    return last or 5
 
 
 if __name__ == "__main__":

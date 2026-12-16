@@ -36,6 +36,16 @@ def log(kind, msg):
     print(f"[{time.strftime('%H:%M:%S')}] {kind:<9} {msg}", flush=True)
 
 
+def stage(name, note=""):
+    """Машинный маркер этапа для дашборда.
+
+    🔴 UI читает ТОЛЬКО `JV_STAGE`, а не человекочитаемые строки: те меняются при любой
+    правке формулировки, и регулярка по ним однажды молча соврёт.
+    """
+    print(f"stage: {name}" + (f" | {note}" if note else ""), flush=True)
+    print("JV_STAGE " + json.dumps({"stage": name, "note": note or None}, ensure_ascii=False), flush=True)
+
+
 def rnd(n=9):
     return "".join(random.choices(string.ascii_lowercase + string.digits, k=n))
 
@@ -342,16 +352,20 @@ async def read_letter(mail, since, wait_s=900):
     return None
 
 
-async def main():
+def parse_args():
     ap = argparse.ArgumentParser()
     ap.add_argument("--probe", action="store_true", help="только разведка")
     ap.add_argument("--headed", action="store_true")
+    ap.add_argument("--count", type=int, default=1, help="сколько аккаунтов завести за прогон")
     ap.add_argument("--aff", default=os.environ.get("JV_AFF", REF_AFF),
                     help="реф-код площадки; пусто = без пригласителя")
-    args = ap.parse_args()
+    return ap.parse_args()
 
+
+async def run_once(args):
+    """Один аккаунт целиком: ящик -> регистрация -> код -> токен -> подарок -> ключ -> пул."""
     async with AsyncCamoufox(headless=not args.headed, humanize=True, locale="ru-RU", os="windows") as br:
-        log("mail", "создаю ящик на smailpro")
+        stage("mail", "создаю ящик smailpro")
         mail, addr = await make_mailbox(br)
         if not addr:
             log("mail", "❌ адрес не получен")
@@ -375,6 +389,7 @@ async def main():
             log("площадка", f"{resp.status} {resp.url.split('/api/v1/')[-1]} {body[:160]}")
         p.on("response", lambda r: asyncio.create_task(_log_verify(r)))
         reg_url = f"{ORIGIN}/register" + (f"?aff={args.aff}" if args.aff else "")
+        stage("form", "открываю регистрацию")
         await p.goto(reg_url, wait_until="domcontentloaded", timeout=90000)
         if args.aff:
             log("рефка", f"регистрация по приглашению {args.aff}")
@@ -408,6 +423,7 @@ async def main():
         await p.fill("#email", addr)
         await p.fill("#password", pwd)
         await p.fill("#confirmPassword", pwd)
+        stage("turnstile", "жду токен")
         tok = ""
         t0 = time.time()
         while time.time() - t0 < 120:
@@ -422,6 +438,7 @@ async def main():
                 pass
             await asyncio.sleep(1.5)
         log("капча", f"токен {len(tok)}" if tok else "❌ нет токена")
+        stage("register", "отправляю форму")
         await p.get_by_role("button", name=re.compile("Continue|Sign up|Register|注册", re.I)).first.click(timeout=20000)
         await asyncio.sleep(9)
         log("регистрация", f"URL {p.url}")
@@ -451,6 +468,7 @@ async def main():
             log("сессия", "токена нет - нужен код из письма")
         log("регистрация", (await p.evaluate("document.body.innerText")).replace("\n", " ")[:160])
 
+        stage("verify", "жду код из письма")
         log("mail", "жду письмо подтверждения")
         link = await read_letter(mail, time.time())
         if not link:
@@ -519,11 +537,13 @@ async def main():
             }""", {"path": path, "method": method, "t": sess["access"], "payload": payload})
 
         # 1. Подарок за первый вход: $300, дальше серия растёт (320, 340, ...).
+        stage("gift", "забираю подарок")
         ci = await panel("/perks/api/checkin", "POST", {})
         amount = (ci.get("j") or {}).get("amount")
         log("подарок", f"{ci['s']} +${amount}" if ci["s"] == 200 else f"⚠️ {ci['s']} {json.dumps(ci.get('j'), ensure_ascii=False)[:120]}")
 
         # 2. Группа обязательна: ключ без неё создаётся, но каталог пуст и инференс 403.
+        stage("group", "спрашиваю группы")
         gid = None
         gr = await panel("/api/v1/groups/available")
         rows = ((gr.get("j") or {}).get("data") or [])
@@ -534,6 +554,7 @@ async def main():
             log("группа", "⚠️ списка групп нет - ключ может выйти нерабочим")
 
         # 3. Ключ.
+        stage("key", "создаю ключ")
         kr = await panel("/api/v1/keys", "POST", {"name": "auto-" + str(int(time.time())), "group_id": gid})
         kd = (kr.get("j") or {}).get("data") or {}
         api_key = kd.get("key")
@@ -566,10 +587,12 @@ async def main():
                 except Exception as e:
                     out["inference"] = "fail " + str(e)[:60]
             return out
+        stage("probe", "проверяю ключ")
         probe = await asyncio.get_event_loop().run_in_executor(None, probe_key, api_key)
         log("проверка", f"моделей {len(probe.get('models') or [])} · инференс {probe.get('inference')}")
 
         # 5. В пул вкладки.
+        stage("pool", "завожу в пул")
         def add_to_pool():
             import urllib.request
             payload = {"email": addr, "api_key": api_key,
@@ -598,6 +621,30 @@ async def main():
 
         json.dump({"addr": addr, "pwd": pwd, "net": uniq}, open(f"{TMP}/jarvis_probe.json", "w"), ensure_ascii=False, indent=1)
         return 0
+
+
+async def main():
+    args = parse_args()
+    want = max(1, args.count)
+    done = 0
+    for i in range(want):
+        log("ПРОГОН", f"аккаунт {i + 1}/{want}")
+        try:
+            code = await run_once(args)
+        except Exception as e:
+            log("СБОЙ", f"аккаунт {i + 1}: {str(e)[:160]}")
+            code = 1
+        if code == 0:
+            done += 1
+        else:
+            # 🪤 Транзиентный отказ (код 3) и лимит отправки кода лечатся паузой, а не
+            # повтором в ту же секунду: площадка держит лимит на сеть в час.
+            if code in (3, 4):
+                pause = random.uniform(20, 40)
+                log("ПАУЗА", f"код {code} - жду {int(pause)} с перед следующим")
+                await asyncio.sleep(pause)
+    log("ИТОГ", f"заведено {done}/{want}")
+    return 0 if done == want else 5
 
 
 if __name__ == "__main__":

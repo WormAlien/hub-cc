@@ -20858,12 +20858,27 @@ async function handleJvPerksStatus(req, res) {
         for (const t of targets) {
             try {
                 const st = await jvPerksCall(t, '/status', 'GET');
-                out.push({ id: t.id, ok: true, checkin: st.checkin || null, balance: st.spend != null ? st.spend : null });
+                const ci = st.checkin || null;
+                // Статус кладём В ЗАПИСЬ, а не только в ответ: колонка «🎁» рисуется из
+                // пула, и без сохранения она пустая до следующего сбора.
+                t.checkinStatus = ci;
+                t.checkinCheckedAt = new Date().toISOString();
+                if (ci && ci.done) {
+                    t.checkinAt = t.checkinAt || t.checkinCheckedAt;
+                    t.checkinFrom = t.checkinFrom || 'status';
+                    if (Number.isFinite(Number(ci.amount))) t.checkinAmount = Number(ci.amount);
+                    if (Number.isFinite(Number(ci.streak))) t.checkinStreak = Number(ci.streak);
+                }
+                out.push({ id: t.id, ok: true, checkin: ci,
+                           balance: typeof st.spend === 'number' ? st.spend : null,
+                           ready: !!(ci && ci.done === false) });
             } catch (e) {
                 out.push({ id: t.id, ok: false, error: String(e.message || e).slice(0, 160) });
             }
         }
-        jsonRes(res, 200, { ok: true, accounts: out });
+        jvSave(sessions);
+        jsonRes(res, 200, { ok: true, accounts: out,
+                            ready: out.filter(a => a.ok && a.checkin && a.checkin.done === false).length });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
 
@@ -40008,6 +40023,115 @@ async function handleXcAutoregStop(_req, res) {
     } catch (e) { return jsonRes(res, 500, { error: e.message }); }
 }
 
+const jvAutoreg = {
+    proc: null, pid: null, running: false, startedAt: null, count: null, want: null,
+    group: null, proxy: null, stdout: [], stderr: [], stage: null, result: null,
+    exitCode: null, signal: null,
+};
+
+const JV_AUTOADD_FAIL = {
+    1: 'скрипт не запустился - смотри лог дашборда',
+    2: 'форма регистрации не появилась: панель не отдала SPA за 90 с. Повтори прогон',
+    3: 'Turnstile не выдал токен за 120 с - повтори, при повторных отказах задай прокси',
+    4: 'регистрация отклонена площадкой: адрес или отпечаток не приняты',
+    5: 'аккаунт создан, но ключ не снят (или нет доступной группы) - повтори прогон',
+    6: 'ключ живой, но в пул вкладки не вписался: дашборд не ответил на /jv/add',
+    7: 'площадка не ответила (таймаут или 5xx): это их сторона, прогон повторит попытку сам',
+};
+
+function jvAutoregPublic() {
+    return {
+        running: jvAutoreg.running, pid: jvAutoreg.pid, startedAt: jvAutoreg.startedAt,
+        count: jvAutoreg.count, want: jvAutoreg.want, group: jvAutoreg.group, proxy: jvAutoreg.proxy,
+        stdout: jvAutoreg.stdout.slice(-40), stderr: jvAutoreg.stderr.slice(-20),
+        stage: jvAutoreg.stage, result: jvAutoreg.result,
+        exitCode: jvAutoreg.exitCode, signal: jvAutoreg.signal,
+        failText: jvAutoreg.exitCode != null ? (JV_AUTOADD_FAIL[jvAutoreg.exitCode] || null) : null,
+    };
+}
+
+async function handleXcAutoregStart(req, res) {
+    try {
+        const body = await readJsonBody(req).catch(() => ({}));
+        if (jvAutoreg.running && jvAutoreg.proc) {
+            return jsonRes(res, 409, { error: 'авторега JarvisAI уже идёт', ...jvAutoregPublic() });
+        }
+        const script = path.join(__dirname, '..', 'jarvis', 'auto-add.py');
+        if (!fs.existsSync(script)) return jsonRes(res, 404, { error: 'jarvis/auto-add.py не найден' });
+        // ЦЕЛЬ: сколько аккаунтов завести за прогон. Скрипт сам держит запас попыток на сбои.
+        const want = Math.max(1, Math.min(50, Number(body.want) || 1));
+        // Группа: 0 = первая доступная. Ключ БЕЗ группы создаётся, но не работает вовсе.
+        const group = Math.max(0, Number(body.group) || 0);
+        const proxy = String(body.proxy || 'none').trim() || 'none';
+        const py = camoufoxPython();
+        // jarvis не принимает --group (берёт первую группу сам) и --proxy (ходим напрямую)
+        const argv = ['-u', script, '--count', String(want)];
+        const proc = spawn(py, argv, {
+            cwd: path.join(__dirname, '..'),
+            windowsHide: true,
+            stdio: ['ignore', 'pipe', 'pipe'],
+            // Только кодировка: прокси и ярус скрипт получает аргументами, а не окружением.
+            env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+        });
+        Object.assign(jvAutoreg, {
+            proc, pid: proc.pid, running: true, startedAt: new Date().toISOString(),
+            count: 0, want, group, proxy, stdout: [], stderr: [], stage: null, result: null,
+            exitCode: null, signal: null,
+        });
+        const pushLines = (which, chunk) => {
+            for (const line of String(chunk).split(/\r?\n/).filter(Boolean)) {
+                // Этап - ТОЛЬКО из машинного маркера: человекочитаемые строки меняются при
+                // любой правке формулировки, и регулярка по ним однажды молча соврёт.
+                if (line.startsWith('XC_STAGE ')) {
+                    try {
+                        const s = JSON.parse(line.slice('XC_STAGE '.length));
+                        if (s && typeof s.stage === 'string') jvAutoreg.stage = { ...s, at: new Date().toISOString() };
+                    } catch { /* битый маркер не должен ломать чтение лога */ }
+                    continue;
+                }
+                if (line.startsWith('XC_AUTOADD_RESULT ')) {
+                    try { jvAutoreg.result = JSON.parse(line.slice('XC_AUTOADD_RESULT '.length)); } catch {}
+                    continue;
+                }
+                jvAutoreg[which].push(line);
+                if (jvAutoreg[which].length > 100) jvAutoreg[which].shift();
+            }
+        };
+        proc.stdout.on('data', d => pushLines('stdout', d));
+        proc.stderr.on('data', d => pushLines('stderr', d));
+        proc.on('error', e => { jvAutoreg.stderr.push(e.message); });
+        proc.on('exit', (code, signal) => {
+            jvAutoreg.running = false; jvAutoreg.pid = null;
+            jvAutoreg.exitCode = code; jvAutoreg.signal = signal || null; jvAutoreg.proc = null;
+            // Ключ в пул вписывает САМ скрипт - ручкой `/__switch/api/jv/add`. Здесь только след.
+            logLine(`jarvis autoreg exited: want=${want} group=${group} code=${code} signal=${signal || '-'}`);
+        });
+        logLine(`jarvis autoreg launched: want=${want} group=${group} proxy=${proxy} pid=${proc.pid}`);
+        jsonRes(res, 200, { ok: true, ...jvAutoregPublic() });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+
+function handleXcAutoregStatus(_req, res) { jsonRes(res, 200, { ok: true, ...jvAutoregPublic() }); }
+
+async function handleXcAutoregStop(_req, res) {
+    const proc = jvAutoreg.proc;
+    if (!jvAutoreg.running || !proc) {
+        return jsonRes(res, 200, { ok: true, stopped: false, ...jvAutoregPublic() });
+    }
+    try {
+        // Windows: убиваем всё дерево. Без /T дочерний Camoufox пережил бы «остановку».
+        if (process.platform === 'win32') {
+            await execFileAsync('taskkill.exe', ['/PID', String(proc.pid), '/T', '/F'], { windowsHide: true }).catch(() => {});
+        } else {
+            try { proc.kill('SIGTERM'); } catch {}
+        }
+        jvAutoreg.signal = 'STOP';
+        logLine(`jarvis autoreg stop requested: pid=${proc.pid}`);
+        return jsonRes(res, 200, { ok: true, stopped: true, ...jvAutoregPublic() });
+    } catch (e) { return jsonRes(res, 500, { error: e.message }); }
+}
+
+
 async function handleVnAutoregStop(_req, res) {
     const proc = vnAutoreg.proc;
     if (!vnAutoreg.running || !proc) {
@@ -46903,6 +47027,9 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url === '/__switch/api/uk/modelmap') return jsonRes(res, 200, { ok: true, modelMap: ukReadModelMap() });
     if (req.method === 'POST' && req.url === '/__switch/api/kk/add')       return handleKkAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/jv/add')       return handleJvAdd(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/jv/autoreg/start')  return handleJvAutoregStart(req, res);
+    if (req.method === 'GET'  && req.url === '/__switch/api/jv/autoreg/status') return handleJvAutoregStatus(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/jv/autoreg/stop')   return handleJvAutoregStop(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/jv/relogin')   return handleJvRelogin(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ds/add')       return handleDsAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/opm/add')       return handleOpmAdd(req, res);

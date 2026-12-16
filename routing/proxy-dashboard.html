@@ -8067,7 +8067,7 @@ window.finNavCount = async () => {
             <h1 class="text-2xl font-semibold tracking-tight flex items-center gap-2.5">
               <span class="text-amber">🦾</span> <a href="https://jarvisai.to/sign-up?aff=Sog2" data-ref-link="jarvis" target="_blank" rel="noopener" title="регистрация по реф-ссылке" class="text-ink underline underline-offset-4 hover:text-amber">JarvisAI</a>
             </h1>
-            <p class="text-sm text-muted mt-1">ключи <code class="font-mono text-amber text-xs">jarvisai.to</code> · клик по ключу = активный (через keepalive <code class="font-mono text-amber text-xs">:20201</code>) · GitHub-вход в консоль · каталог <b>23 модели</b> (<code class="font-mono text-xs">gpt-6.1-sol</code>, <code class="font-mono text-xs">gpt-6-astra</code>, …) · площадка отдаёт <b>только <code class="font-mono text-xs">/v1/responses</code></b> · гранта нет, панель платная</p>
+            <p class="text-sm text-muted mt-1">ключи <code class="font-mono text-amber text-xs">jarvisai.to</code> · клик по ключу = активный (через keepalive <code class="font-mono text-amber text-xs">:20201</code>) · каталог <b>3 модели</b> (<code class="font-mono text-xs">gpt-6-astra</code>, <code class="font-mono text-xs">gpt-6.1-sol</code>, <code class="font-mono text-xs">gpt-6.3-astra</code>) · площадка отдаёт <b>только <code class="font-mono text-xs">/v1/responses</code></b> · <b>$300 на регистрацию</b> и ежедневный签到 с лестницей 300→420 · баланс читается панельной сессией, не ключом</p>
           </div>
         </header>
 
@@ -8159,6 +8159,18 @@ window.finNavCount = async () => {
           <button onclick="jvShowAdd()" class="text-xs px-3 py-2 bg-amber/10 border border-amber/50 text-amber rounded-lg hover:bg-amber/20 font-medium">➕ Добавить</button>
           <button onclick="jvShowImport()" class="text-xs px-3 py-2 bg-violet/10 border border-violet/50 text-violet rounded-lg hover:bg-violet/20 font-medium" title="Вставить share-код от друга">📥 Вставить аккаунт</button>
           <button onclick="jvClaimAll()" id="jv-claim-btn" title="Ежедневный подарок на jarvisai.to: страница /perks/ со своим API. Кнопка спрашивает статус и забирает только те аккаунты, где подарок ещё не взят" class="text-xs px-3 py-2 bg-amber/10 border border-amber/50 text-amber rounded-lg hover:bg-amber/20 font-medium">🎁 Забрать подарки</button>
+          <!-- 🤖 Авторега: Camoufox + smailpro. Цепочка: ящик → регистрация → код из письма
+               → панельный токен → подарок +$300 → группа → ключ → проверка → пул. -->
+          <button id="jv-autoreg-start" onclick="jvAutoregStart()" class="text-xs px-3 py-2 bg-amber/10 border border-amber/50 text-amber rounded-lg hover:bg-amber/20 font-medium" title="Авторега JarvisAI: smailpro-ящик → регистрация → код из письма → подарок → ключ с группой → пул. Письмо приходит не всегда, поэтому аккаунт пишется в журнал сразу">🤖 Авторег</button>
+          <!-- СКОЛЬКО зарегать за прогон. Драйвер принимает --count и крутит аккаунты подряд. -->
+          <label class="flex items-center gap-1.5 text-[11px] text-muted" title="Сколько аккаунтов завести за прогон">
+            зарегать
+            <select id="jv-autoreg-want" class="text-xs bg-surface border border-line-soft rounded-lg px-2 py-1.5 focus:outline-none focus:border-amber/60">
+              <option>1</option><option>2</option><option>3</option><option>5</option><option>10</option>
+            </select>
+          </label>
+          <button id="jv-autoreg-stop" onclick="jvAutoregStop()" class="hidden text-xs px-3 py-2 bg-crimson/10 border border-crimson/50 text-crimson rounded-lg hover:bg-crimson/20 font-medium">■ Стоп</button>
+          <span id="jv-autoreg-status" class="text-[10px] font-mono text-faint"></span>
           <!-- Фильтр и порядок — см. пояснение на вкладке AgentRouter. Пункта «🎁 подарок»
                здесь нет: колонка чек-ина есть только у AgentRouter. -->
           <input id="jv-filter" oninput="newapiFilterChange('jv')" placeholder="фильтр…" title="Матч по email, подписи и API-ключу" class="text-xs bg-surface border border-line-soft rounded-lg px-3 py-2 w-32 focus:outline-none focus:border-amber/60">
@@ -8205,12 +8217,32 @@ window.finNavCount = async () => {
           </div>
         </div>
 
+        <!-- Лог автореги JarvisAI. Остаётся видимым после завершения: разбирать упавший
+             прогон надо тогда, когда он уже упал. Этап - из маркера JV_STAGE. -->
+        <div id="jv-autoreg-log-wrap" class="hidden rounded-xl bg-surface border border-line-soft p-3">
+          <div class="flex items-center justify-between mb-2 gap-2 flex-wrap">
+            <div class="flex items-center gap-2 flex-wrap">
+              <h3 class="text-xs font-semibold tracking-tight">Лог автореги</h3>
+              <span id="jv-autoreg-stage" class="text-[10px] font-mono text-faint"></span>
+            </div>
+            <div class="flex items-center gap-2">
+              <label class="inline-flex items-center gap-1 text-[10px] text-faint cursor-pointer select-none">
+                <input id="jv-autoreg-log-follow" type="checkbox" checked class="accent-amber w-3 h-3">
+                <span>автоскролл</span>
+              </label>
+              <button onclick="jvAutoregLogHide()" class="text-[10px] px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">скрыть</button>
+            </div>
+          </div>
+          <pre id="jv-autoreg-log" class="text-[10px] font-mono leading-relaxed bg-elevated border border-line-soft rounded-lg p-2.5 max-h-64 overflow-auto whitespace-pre-wrap break-all text-dim"></pre>
+          <pre id="jv-autoreg-log-err" class="hidden text-[10px] font-mono leading-relaxed bg-crimson/5 border border-crimson/40 rounded-lg p-2.5 mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all text-crimson"></pre>
+        </div>
+
         <div id="jv-list" class="rounded-xl bg-surface border border-line-soft overflow-x-auto">
           <div class="p-12 text-center text-faint text-xs">загрузка…</div>
         </div>
 
         <div class="text-xs text-faint">
-          <span>base → <code class="text-ink">http://localhost:20201</code> keepalive → <code class="text-ink">jarvisai.to</code> (корень, БЕЗ <code class="text-ink">/v1</code>)</span>
+          <span>base → <code class="text-ink">http://localhost:20201</code> keepalive → конвертер <code class="text-ink">:20202</code> → <code class="text-ink">jarvisai.to/v1/responses</code></span>
           <span class="mx-2 opacity-40">·</span>
           <span>ключи <code class="text-ink">sk-…</code> — бери в консоли после GitHub-входа</span>
           <span class="mx-2 opacity-40">·</span>
@@ -14355,7 +14387,13 @@ function showTab(name) {
   if (name === 'seekai') { if (!state.loaded.seekai) { state.loaded.seekai = true; loadSkSessions(false); } skLoadKeepalive(); }
   if (name === 'truesota') { if (!state.loaded.truesota) { state.loaded.truesota = true; loadTsSessions(false); } tsLoadKeepalive(); }
   if (name === 'kktoken') { if (!state.loaded.kktoken) { state.loaded.kktoken = true; loadKkSessions(false); } kkLoadKeepalive(); }
-  if (name === 'jarvis') { if (!state.loaded.jarvis) { state.loaded.jarvis = true; loadJvSessions(false); } jvLoadKeepalive(); }
+  if (name === 'jarvis') {
+    if (!state.loaded.jarvis) { state.loaded.jarvis = true; loadJvSessions(false); }
+    jvLoadKeepalive();
+    // Статус автореги подтягиваем при открытии: иначе после F5 кнопка показывала бы
+    // «Авторег» при уже идущем прогоне и второй запуск упирался бы в 409.
+    jvAutoregStatus({ quiet: true });
+  }
   if (name === 'deepseek') { if (!state.loaded.deepseek) { state.loaded.deepseek = true; loadDsSessions(false); } dsLoadKeepalive(); }
   if (name === 'openmo') { if (!state.loaded.openmo) { state.loaded.openmo = true; loadOpmSessions(false); } opmLoadKeepalive(); }
   if (name === 'nous') { if (!state.loaded.nous) { state.loaded.nous = true; loadNsSessions(false); } nsLoadKeepalive(); }
@@ -22798,7 +22836,7 @@ function renderJvGauge() {
     ].filter(Boolean).join(''),
     note: st.withBalance && st.withBalance < st.total
       ? 'Запас считается по известным балансам (Σ balance / Σ grant). Клик 💰 у ключа = чек баланса.'
-      : 'Активация → keepalive http://localhost:20201 → jarvisai.to (напрямую). Ретраи keepalive обязательны: каждый четвёртый запрос кромка Cloudflare отдаёт пустым 403.',
+      : 'Активация → keepalive :20201 → конвертер :20202 → jarvisai.to/v1/responses. Прямой форвард не работает: площадка понимает только Responses, а Claude Code шлёт /v1/messages.',
   });
 }
 
@@ -23016,6 +23054,7 @@ function renderJv() {
     const rowClass = s.status === 'dead' ? 'bg-crimson/5' : active ? 'bg-amber/5' : '';
     const activeTag = active ? '<span class="text-amber mr-1" title="активный">🌟</span>' : '';
     const balanceCell = jvBalanceCell(s, kJ);
+    const giftCell = jvGiftCell(s);
     // Неактивный ключ нейтральный, а не в акценте вкладки — см. пояснение в renderJvModels.
     const keyCell = noKey ? noKeyCell(`jvSetKey(${idJ})`) : `<button onclick='jvActivate(${kJ})' title="Сделать активным (keepalive :20201 → jarvisai.to)"
           class="font-mono text-[11px] px-2 py-1 rounded border ${active ? 'bg-amber/10 border-amber/50 text-amber' : 'bg-surface border-line-soft text-muted hover:border-line'} transition">${esc(keyMask)}</button>`;    return `<tr data-acct-id="${esc(s.id || '')}" class="hover:bg-elevated/40 transition ${rowClass}">
@@ -23027,6 +23066,7 @@ function renderJv() {
       </td>
       <td class="px-3 py-2.5 text-center">${statusCell}</td>
       <td class="px-3 py-2.5 text-center whitespace-nowrap">${balanceCell}</td>
+      <td class="px-3 py-2.5 text-center whitespace-nowrap">${giftCell}</td>
       <td class="px-3 py-2.5 text-center whitespace-nowrap">${newapiGhBadge(s, 'jv')}</td>
       <td class="px-3 py-2.5 text-center">${newapiCreatedCell(s)}</td>
       <td class="px-3 py-2.5 text-right whitespace-nowrap space-x-1">
@@ -23051,6 +23091,7 @@ function renderJv() {
       { label: 'API Key' },
       { label: 'Status', align: 'center', w: 'w-16', sort: 'status' },
       { label: 'Баланс', align: 'center', w: 'w-24', sort: 'bal-desc' },
+      { label: '🎁 300', align: 'center', w: 'w-24' },
       { label: 'GitHub', align: 'center', w: 'w-28' },
       { label: 'Добавлен', align: 'center', w: 'w-24', sort: 'date-desc' },
       { label: 'Actions', align: 'right' },
@@ -23062,6 +23103,40 @@ function renderJv() {
 }
 
 function jvBalanceCell(s, kJ) { return newapiBalanceCell(s, kJ, 'jv'); }
+
+// Колонка подарка: сколько забрано сегодня и сколько ждёт.
+// 🔴 Источник - `checkinStatus` в записи пула, его пишет `jv/perks-status`. Отдельной
+// ручки на строку нет: подарок один в сутки, и дёргать площадку на каждый рендер незачем.
+function jvGiftCell(s) {
+  const st = s.checkinStatus || null;
+  const idJ = JSON.stringify(s.id || '');
+  if (!st) {
+    return `<button onclick='jvClaimOne(${idJ})' title="Спрошу статус и заберу подарок, если он готов"
+      class="text-[11px] px-2 py-1 rounded border border-line-soft text-faint hover:border-amber/60 hover:text-amber transition">🎁 проверить</button>`;
+  }
+  if (st.done === false) {
+    return `<button onclick='jvClaimOne(${idJ})' title="Забрать подарок сейчас (+$${st.amount || 300})"
+      class="text-[11px] px-2 py-1 rounded border border-amber/50 text-amber bg-amber/10 hover:bg-amber/20 transition">🎁 +$${st.amount || 300}</button>`;
+  }
+  const amt = Number(s.checkinAmount) || Number(st.amount) || 300;
+  return `<span class="text-[11px] text-emerald" title="уже забран сегодня${st.streak ? ` · серия ${st.streak}` : ''}">✓ $${amt}${st.streak ? ` · ${st.streak}д` : ''}</span>`;
+}
+
+async function jvClaimOne(id) {
+  try {
+    const r = await fetch('/__switch/api/jv/checkin-claim', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    const d = await r.json();
+    if (!r.ok || d.error) throw new Error(d.error || 'ошибка');
+    toast(`🎁 забрано +$${d.amount != null ? d.amount : '?'}`, 'success');
+    try { await fetch('/__switch/api/jv/perks-status'); } catch (e) { /* статус обновим молча */ }
+    await loadJvSessionsLight();
+  } catch (e) {
+    toast('Подарок: ' + e.message, 'error');
+  }
+}
 
 function jvShowAdd(show = true) {
   $('jv-add-form').classList.toggle('hidden', !show);
@@ -28665,6 +28740,183 @@ function xcCredBtn(s) {
     title="Креды Xingchi ${esc(email)}: логин, пароль и оба вместе. Нужны, когда сессия панели потеряна - вход по паролю восстанавливает Claim"
     class="size-6 inline-flex items-center justify-center rounded-md border border-line-soft text-emerald hover:border-emerald/60 hover:bg-emerald/10 transition text-[12px]">👤</button>`;
 }
+
+// ── Авторега JarvisAI: запуск, опрос, лог ─────────────────────────────────────
+// Этапы приходят ТОЛЬКО машинным маркером JV_STAGE (см. jarvis/auto-add.py) - подписи
+// ниже это уже UI, а не разбор человекочитанных строк лога.
+const JV_STAGE_LABELS = {
+  attempt:   ['🎯', 'попытка'],
+  mail:      ['📬', 'ящик smailpro'],
+  form:      ['📄', 'форма регистрации'],
+  turnstile: ['🛡', 'Turnstile'],
+  register:  ['📝', 'регистрация'],
+  verify:    ['✉️', 'код из письма'],
+  gift:      ['🎁', 'подарок +$300'],
+  group:     ['🗂', 'группа ключа'],
+  key:       ['🔑', 'ключ'],
+  probe:     ['🩺', 'проверка ключа'],
+  pool:      ['📥', 'в пул вкладки'],
+  done:      ['✅', 'готово'],
+};
+
+function jvRenderStage(d) {
+  const el = $('jv-autoreg-stage');
+  if (!el) return;
+  const s = d.stage;
+  if (!s || !s.stage) { el.textContent = ''; return; }
+  const [icon, label] = JV_STAGE_LABELS[s.stage] || ['•', s.stage];
+  const note = s.note ? ' · ' + s.note : '';
+  el.textContent = `${icon} ${label}${note}`;
+  el.className = (s.stage === 'done' || !d.running)
+    ? 'text-[10px] font-mono text-faint'
+    : 'text-[10px] font-mono text-amber';
+}
+
+function jvRenderLog(d) {
+  const wrap = $('jv-autoreg-log-wrap');
+  const pre = $('jv-autoreg-log');
+  const err = $('jv-autoreg-log-err');
+  if (!wrap || !pre) return;
+  const out = Array.isArray(d.stdout) ? d.stdout : [];
+  const bad = Array.isArray(d.stderr) ? d.stderr : [];
+  if (!out.length && !bad.length) return;
+  if (state.jvLogHidden) return;
+  wrap.classList.remove('hidden');
+  const text = out.join('\n');
+  if (pre.textContent !== text) {
+    const follow = $('jv-autoreg-log-follow') ? $('jv-autoreg-log-follow').checked : true;
+    pre.textContent = text;
+    if (follow) pre.scrollTop = pre.scrollHeight;
+  }
+  const badText = bad.join('\n');
+  err.classList.toggle('hidden', !badText);
+  if (badText && err.textContent !== badText) { err.textContent = badText; err.scrollTop = err.scrollHeight; }
+}
+
+function jvAutoregLogHide() {
+  state.jvLogHidden = true;
+  $('jv-autoreg-log-wrap').classList.add('hidden');
+}
+
+async function jvAutoregStatus({ quiet = false } = {}) {
+  try {
+    const r = await fetch('/__switch/api/jv/autoreg/status');
+    const d = await r.json();
+    if (!r.ok || d.error) throw new Error(d.error || 'status HTTP ' + r.status);
+    const running = !!d.running;
+    $('jv-autoreg-start').classList.toggle('hidden', running);
+    $('jv-autoreg-stop').classList.toggle('hidden', !running);
+    const result = d.result || {};
+    jvRenderStage(d);
+    jvRenderLog(d);
+    const st = $('jv-autoreg-status');
+    if (st) {
+      st.textContent = running
+        ? `идёт · ${d.stdout && d.stdout.length ? '…' : ''}`
+        : result.ok
+          ? `✅ готово${result.balance != null ? ' · $' + result.balance : ''}${result.models ? ' · ' + result.models + ' модел.' : ''}`
+          : d.failText ? d.failText
+          : d.exitCode != null ? `завершён · code ${d.exitCode}` : '';
+      st.className = 'text-[10px] font-mono ' + (running ? 'text-amber' : result.ok ? 'text-emerald' : 'text-faint');
+    }
+    // 🪤 Перечитываем таблицу БЕЗ каскада (`loadJvSessionsLight`), иначе «статус ->
+    // перезагрузка -> статус» зацикливается и вкладка мерцает (тот же баг был у ak/vani).
+    if (!running && result.ok && result.pool_id) await loadJvSessionsLight();
+    return running;
+  } catch (e) {
+    if (!quiet) toast('Авторег JarvisAI status: ' + e.message, 'error');
+    return false;
+  }
+}
+
+async function jvAutoregStart() {
+  try {
+    const wantEl = $('jv-autoreg-want');
+    const want = Math.max(1, Math.min(50, Number(wantEl ? wantEl.value : 1) || 1));
+    const r = await fetch('/__switch/api/jv/autoreg/start', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ want }),
+    });
+    const d = await r.json();
+    if (!r.ok || d.error) throw new Error(d.error || 'ошибка');
+    state.jvLogHidden = false;
+    $('jv-autoreg-log').textContent = '';
+    $('jv-autoreg-log-err').textContent = '';
+    $('jv-autoreg-log-err').classList.add('hidden');
+    toast(`🤖 Xingchi: авторега запущена (${want} шт., Camoufox)`, 'success');
+    await jvAutoregStatus({ quiet: true });
+    if (state.jvAutoregTimer) clearInterval(state.jvAutoregTimer);
+    state.jvAutoregTimer = setInterval(async () => {
+      const running = await jvAutoregStatus({ quiet: true });
+      if (!running) { clearInterval(state.jvAutoregTimer); state.jvAutoregTimer = null; }
+    }, 2500);
+  } catch (e) { toast('Авторег JarvisAI: ' + e.message, 'error'); }
+}
+
+async function jvAutoregStop() {
+  if (!confirm('Остановить авторегу Xingchi? Незавершённый аккаунт может не попасть в пул.')) return;
+  try {
+    const r = await fetch('/__switch/api/jv/autoreg/stop', { method: 'POST' });
+    const d = await r.json();
+    if (!r.ok || d.error) throw new Error(d.error || 'ошибка');
+    toast(d.stopped ? '■ остановка отправлена' : 'авторега уже завершена', 'info');
+    await jvAutoregStatus({ quiet: true });
+  } catch (e) { toast('Стоп: ' + e.message, 'error'); }
+}
+
+// ── Перелогин панели Xingchi по паролю ───────────────────────────────────────
+// Кук у панели нет, сессия - пара токенов, и `refresh` одноразовый: пара умирает
+// штатно, а не в аварии. Эта кнопка поднимает её заново входом по паролю (~20 с,
+// Turnstile проходит Camoufox). Claim делает то же самое сам, кнопка - на случай,
+// когда владелец видит «сессия недоступна» и хочет починить не дожидаясь.
+async function xcRelogin(id) {
+  if (!id) return;
+  const btn = event && event.target;
+  if (btn) { btn.disabled = true; btn.textContent = '⏳'; }
+  toast('🔓 Вход по паролю: открою страницу входа, пройду Turnstile, ~20 с…', 'info', 8000);
+  try {
+    const r = await fetch('/__switch/api/xc/relogin', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    const d = await r.json();
+    if (!r.ok || d.error) throw new Error(d.error || 'ошибка');
+    toast('✅ Сессия панели поднята - Claim снова доступен', 'success');
+    await loadJvSessionsLight();
+  } catch (e) {
+    toast('Перелогин: ' + e.message, 'error', 9000);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '🔓'; }
+  }
+}
+
+// Кнопка «👤 креды» в строке пула Xingchi: логин и пароль аккаунта.
+//
+// 🔴 Зачем это вообще нужно. Пароль - единственный вход, когда пара токенов панели
+// потеряна (`refresh` одноразовый, а кук у панели нет вовсе). Без этой кнопки пароль
+// лежал в записи пула, но достать его можно было только руками из JSON.
+//
+// 🪤 Показываем ТОЛЬКО когда пароль есть: у аккаунтов, заведённых вручную или через
+// GitHub-профиль, поля `login` нет, и кнопка была бы пустышкой. Меню - общий `popMenu`,
+// поэтому не заводим третье окно на страницу.
+function xcCredBtn(s) {
+  const creds = s.login || {};
+  if (!creds.password) return '';
+  const email = creds.email || s.email || '';
+  const pw = creds.password;
+  const items = [
+    { icon: '📋', label: 'скопировать логин', run: `copyToClipboard(${JSON.stringify(email)}, 'логин ${email} скопирован')`,
+      hint: email },
+    { icon: '🔑', label: 'скопировать пароль', run: `copyToClipboard(${JSON.stringify(pw)}, 'пароль скопирован')`,
+      hint: 'пароль этого аккаунта Xingchi' },
+    { icon: '📦', label: 'логин и пароль вместе', run: `copyToClipboard(${JSON.stringify(email + '\n' + pw)}, 'логин и пароль скопированы (две строки)')`,
+      hint: 'Две строки подряд: логин, затем пароль - удобно вставлять в форму входа' },
+  ];
+  return `<button onclick='popMenu(event, ${esc(JSON.stringify(items)).replace(/'/g, '&#39;')})'
+    title="Креды Xingchi ${esc(email)}: логин, пароль и оба вместе. Нужны, когда сессия панели потеряна - вход по паролю восстанавливает Claim"
+    class="size-6 inline-flex items-center justify-center rounded-md border border-line-soft text-emerald hover:border-emerald/60 hover:bg-emerald/10 transition text-[12px]">👤</button>`;
+}
+
 
 async function xcDelete(id) {
   if (!id) return;

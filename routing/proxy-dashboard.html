@@ -23008,9 +23008,11 @@ async function renderJvModels(models) {
       ${esc(id)}
       <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "jarvis")' title="Копировать /model id[1m]"
         class="text-faint hover:text-ink px-1">📋</button>
-    </span>`);
+    </span>` + (window.JarvisModelTest ? JarvisModelTest.button(id) : ''));
     },
   });
+  // Список перерисован - перецепляем кнопки проверки модели (как на вкладке Xingchi).
+  window.JarvisModelTest?.attach(state.jarvis);
 
   // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
   // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
@@ -58571,6 +58573,7 @@ setTimeout(() => { ladProbeRole(); }, 2500);
 <script src="/vendor/models-tab.js"></script>
 <script src="/vendor/model-publication.js?v=6"></script>
 <script src="/vendor/xingchi-model-test.js"></script>
+<script src="/vendor/jarvis-model-test.js"></script>
 <script src="/vendor/api-gateway-tab.js"></script>
 <script src="/vendor/a6api-tab.js"></script>
 

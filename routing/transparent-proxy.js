@@ -33230,6 +33230,31 @@ async function handleXcModelTests(req, res) {
     } catch (e) { return jsonRes(res, e.httpStatus || 400, { ok: false, error: e.message }); }
     finally { stop(); }
 }
+const jvModelTests = require('./lib/xingchi-model-test.js').createXingchiModelTest({
+    accounts: jvLoad,
+    cacheFile: path.join(__dirname, 'jarvis-model-tests-cache.json'),
+    baseUrl: JV_BASE_URL,
+    // 🔴 UA клиента обязателен и тот же, что у конвертера: площадка отбивает
+    // `claude-cli` на инференсе (`403 client_not_allowed`), а порог версии - 0.161.0.
+    headers: { 'user-agent': String(process.env.JV_CLIENT_UA || 'codex_cli_rs/0.161.0') },
+});
+async function handleJvModelTests(req, res) {
+    if (req.method === 'POST' && (!a6Routes.canWrite(req)
+        || !/^application\/json(?:;|$)/i.test(String(req.headers['content-type'] || '')))) {
+        return jsonRes(res, 403, { ok: false, error: 'Тест доступен через localhost с JSON body' });
+    }
+    const stop = req.method === 'POST' ? jsonKeepalive(res) : () => {};
+    try {
+        if (req.method === 'GET') {
+            const url = new URL(req.url, 'http://localhost');
+            return jsonRes(res, 200, { ok: true, ...jvModelTests.read(url.searchParams.get('accountId')) });
+        }
+        const body = await readJsonBody(req, 4096);
+        const result = await jvModelTests.test(body.accountId, body.model);
+        return jsonRes(res, 200, { ok: true, accountId: body.accountId, model: body.model, result });
+    } catch (e) { return jsonRes(res, e.httpStatus || 400, { ok: false, error: e.message }); }
+    finally { stop(); }
+}
 async function handleXcModels(req, res) {
     try {
         const url = new URL(req.url, `http://${req.headers.host}`);
@@ -46986,6 +47011,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/tq/models'))   return handleTqModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uc/models'))   return handleUcModels(req, res);
     if (['GET', 'POST'].includes(req.method) && req.url.split('?')[0] === '/__switch/api/xc/model-tests') return handleXcModelTests(req, res);
+    if (['GET', 'POST'].includes(req.method) && req.url.split('?')[0] === '/__switch/api/jv/model-tests') return handleJvModelTests(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/xc/models'))   return handleXcModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/fg/models'))   return handleFgModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/ax/models'))   return handleAxModels(req, res);

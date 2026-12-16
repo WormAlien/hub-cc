@@ -15,11 +15,20 @@ jarvis/auto-add.py — авторега jarvisai.to (Sub2API 0.2.29).
 Запуск: python jarvis/auto-add.py [--probe]
   --probe  только разведка: регистрация и снятие ручек панели, пул не трогаем
 """
-import argparse, asyncio, json, random, re, string, time
+import argparse, asyncio, json, os, random, re, string, time
 from camoufox.async_api import AsyncCamoufox
 
 ORIGIN = "https://jarvisai.to"
 API = ORIGIN + "/api/v1"
+
+# Реф-код владельца: регистрация идёт по его приглашению (`?aff=`), аккаунт приносит
+# ему $200 за реферала, потолок — 500 человек.
+#
+# 🪤 РИСК ИЗВЕСТЕН И ПРИНЯТ ВЛАДЕЛЬЦЕМ 17.12. На Xingchi точно такая же схема кончилась
+# тем, что площадка увидела дерево приглашённых и выключила КОРЕНЬ (`401 USER account is
+# not active` при живом балансе $3716). Здесь владелец попросил рефку явно, поэтому она
+# стоит по умолчанию; пустое `--aff ""` выключает цепочку, env JV_AFF переопределяет.
+REF_AFF = "WSZ4V3JWB4C4"
 TMP = "C:/Users/WormAlien/AppData/Local/Temp"
 
 
@@ -337,6 +346,8 @@ async def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--probe", action="store_true", help="только разведка")
     ap.add_argument("--headed", action="store_true")
+    ap.add_argument("--aff", default=os.environ.get("JV_AFF", REF_AFF),
+                    help="реф-код площадки; пусто = без пригласителя")
     args = ap.parse_args()
 
     async with AsyncCamoufox(headless=not args.headed, humanize=True, locale="ru-RU", os="windows") as br:
@@ -363,7 +374,10 @@ async def main():
                 body = ""
             log("площадка", f"{resp.status} {resp.url.split('/api/v1/')[-1]} {body[:160]}")
         p.on("response", lambda r: asyncio.create_task(_log_verify(r)))
-        await p.goto(f"{ORIGIN}/register", wait_until="domcontentloaded", timeout=90000)
+        reg_url = f"{ORIGIN}/register" + (f"?aff={args.aff}" if args.aff else "")
+        await p.goto(reg_url, wait_until="domcontentloaded", timeout=90000)
+        if args.aff:
+            log("рефка", f"регистрация по приглашению {args.aff}")
         await p.wait_for_selector("#email", timeout=60000)
         # 🔴 СНАЧАЛА СОГЛАСИЕ, ПОТОМ ПОЛЯ. Замер 16.12: `#email` рендерится с атрибутом
         # `disabled` и включается только после галочки соглашения. Прежний порядок

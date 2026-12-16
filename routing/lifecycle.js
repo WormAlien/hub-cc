@@ -1683,6 +1683,7 @@ function childServiceDescriptors(items = children()) {
         [20171, 'custom-openai-proxy.js'],
         [20185, 'freegg-proxy.js'],
         [20187, 'xingchi-proxy.js'],
+        [20202, 'jarvis-proxy.js'],
         [8300, 'transparent-proxy.js'],
     ]);
     const knownPorts = new Set(children().map(item => item.port));

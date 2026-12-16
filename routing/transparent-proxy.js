@@ -17065,6 +17065,15 @@ const JV_BASE_URL = 'https://jarvisai.to/v1';
 // UPSTREAM БЕЗ /v1 — keepalive сам добавляет /v1/messages к корню (см. keepalive-proxy.js:427).
 const JV_UPSTREAM = 'https://jarvisai.to';
 const JV_KEEPALIVE_PORT = 20201;
+// 🔴 АПСТРИМ KEEPALIVE - СВОЙ КОНВЕРТЕР, А НЕ КОРЕНЬ ПЛОЩАДКИ. Замер 17.12: у jarvis
+// `/v1/chat/completions` отвечает `400 chat_completions_disabled` («please use
+// /v1/responses»), а `/v1/messages` для клиентов Anthropic не существует вовсе. Claude
+// Code и Hermes говорят Anthropic-форматом, поэтому прямой форвард умирал бы на каждом
+// запросе. Конвертер `jarvis-proxy.js` переводит Anthropic -> Responses:
+//     Claude Code -> keepalive :20201 -> конвертер :20202 -> jarvisai.to /v1/responses
+const JV_CONVERTER_PORT = Number(process.env.JV_CONVERTER_PORT || 20202);
+const JV_CONVERTER_URL = `http://127.0.0.1:${JV_CONVERTER_PORT}`;
+const JV_CONVERTER_SCRIPT = path.join(__dirname, 'jarvis-proxy.js');
 const JV_KEEPALIVE_URL = `http://localhost:${JV_KEEPALIVE_PORT}`;
 const JV_MODELMAP_FILE = path.join(__dirname, 'jarvis-modelmap.json');
 // Резерв «угадать грант» (см. newapiBalance). У jarvis гранта НЕТ: панель платная,
@@ -19326,8 +19335,40 @@ async function kkKeepaliveSpawn() {
         return { ok: false, error: e.message };
     }
 }
+// Поднимает конвертер, если порт свободен. Вызывается из jvKeepaliveSpawn ПЕРЕД
+// keepalive: иначе keepalive форвардил бы в мёртвый локальный порт.
+async function jvConverterSpawn() {
+    try {
+        const net = require('net');
+        const free = await new Promise(resolve => {
+            const sock = net.createServer();
+            sock.once('error', () => resolve(false));
+            sock.listen(JV_CONVERTER_PORT, '127.0.0.1', () => { sock.close(); resolve(true); });
+        });
+        if (!free) return { ok: true, already: true };
+        const { spawn } = require('child_process');
+        const child = spawn(process.execPath, [JV_CONVERTER_SCRIPT], {
+            detached: true, stdio: 'ignore', env: {
+                ...process.env,
+                JV_LISTEN_PORT: String(JV_CONVERTER_PORT),
+                JV_KEY_FILE: JV_ACTIVE_KEY_FILE,
+                JV_MODELMAP: JV_MODELMAP_FILE,
+            },
+        });
+        watchChildExit(child, 'jarvis converter', JV_CONVERTER_PORT);
+        child.unref();
+        logLine(`jarvis converter spawn: :${JV_CONVERTER_PORT} (pid ${child.pid})`);
+        return { ok: true, pid: child.pid };
+    } catch (e) {
+        logLine(`jarvis converter spawn FAILED: ${e.message}`);
+        return { ok: false, error: e.message };
+    }
+}
+
 async function jvKeepaliveSpawn() {
     try {
+        // без конвертера keepalive форвардил бы Anthropic-запросы в мёртвый порт
+        await jvConverterSpawn();
         const net = require('net');
         const free = await new Promise(resolve => {
             const sock = net.createServer();
@@ -19340,7 +19381,13 @@ async function jvKeepaliveSpawn() {
             detached: true, stdio: 'ignore', env: {
                 ...process.env,
                 PORT: String(JV_KEEPALIVE_PORT),
-                UPSTREAM: JV_UPSTREAM,
+                // Апстрим - СВОЙ конвертер: площадка понимает только /v1/responses.
+                UPSTREAM: JV_CONVERTER_URL,
+                HAIKU_GPT_PROXY: JV_CONVERTER_URL,
+                LOCAL_EXACT_ADAPTER: '1',
+                CUSTOM_PROVIDER_ID: 'jarvis', CUSTOM_PROVIDER_NAME: 'JarvisAI',
+                GPT_PROXY_FORCE: '0', HAIKU_REMAP: '1', HAIKU_TO_MODEL: '',
+                MAX_HEDGES: '0',
                 KEY_FILE: JV_ACTIVE_KEY_FILE,
                 SESSIONS_FILE: JV_SESSIONS_FILE,
                 MODELMAP_FILE: JV_MODELMAP_FILE,

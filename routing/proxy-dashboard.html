@@ -22821,6 +22821,46 @@ async function loadJvSessions(probe) {
   }
 }
 
+// ── Креды и перелогин JarvisAI ──────────────────────────────────────────────
+// Тот же набор, что у xingchi: пароль - единственный вход, когда пара токенов потеряна
+// (`refresh` одноразовый), а баланс и подарки читаются только панельной сессией.
+function jvCredBtn(s) {
+  const creds = s.login || {};
+  if (!creds.password) return '';
+  const email = creds.email || s.email || '';
+  const pw = creds.password;
+  const items = [
+    { icon: '📋', label: 'скопировать логин', run: `copyToClipboard(${JSON.stringify(email)}, 'логин ${email} скопирован')`, hint: email },
+    { icon: '🔑', label: 'скопировать пароль', run: `copyToClipboard(${JSON.stringify(pw)}, 'пароль скопирован')`, hint: 'пароль этого аккаунта JarvisAI' },
+    { icon: '📦', label: 'логин и пароль вместе', run: `copyToClipboard(${JSON.stringify(email + '\n' + pw)}, 'логин и пароль скопированы (две строки)')`, hint: 'Две строки подряд: логин, затем пароль' },
+  ];
+  return `<button onclick='popMenu(event, ${esc(JSON.stringify(items)).replace(/'/g, '&#39;')})'
+    title="Креды JarvisAI ${esc(email)}: логин, пароль и оба вместе"
+    class="size-6 inline-flex items-center justify-center rounded-md border border-line-soft text-emerald hover:border-emerald/60 hover:bg-emerald/10 transition text-[12px]">👤</button>`;
+}
+
+async function jvRelogin(id) {
+  if (!id) return;
+  const btn = event && event.target;
+  if (btn) { btn.disabled = true; btn.textContent = '⏳'; }
+  toast('🔓 Вход по паролю: открою страницу входа, пройду Turnstile, ~20 с…', 'info', 8000);
+  try {
+    const r = await fetch('/__switch/api/jv/relogin', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    const d = await r.json();
+    if (!r.ok || d.error) throw new Error(d.error || 'ошибка');
+    toast('✅ Сессия панели поднята - баланс и подарки снова доступны', 'success');
+    await loadJvSessionsLight();
+  } catch (e) {
+    toast('Перелогин: ' + e.message, 'error', 9000);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '🔓'; }
+  }
+}
+
+
 // ── Подарки JarvisAI ─────────────────────────────────────────────────────────
 // 🔴 Подарки живут не в SPA-роуте, а на отдельной странице `jarvisai.to/perks/` со своим
 // API: `GET /perks/api/status` и `POST /perks/api/checkin`, авторизация - панельный
@@ -22998,6 +23038,8 @@ function renderJv() {
         ${noKey ? '' : actBtn(`jvPing(${kJ})`,     'Проверить ключ',   '🩺', 'sky')}
         ${ghCredBtn(s, 'jv', idJ)}
         ${actBtn(`jvOpenLk(${idJ})`,    noKey ? 'Зарегистрироваться по рефке (браузер аккаунта)' : 'Открыть браузер аккаунта (баланс jarvis)', '🌐', 'violet')}
+        ${s.login && s.login.password ? actBtn(`jvRelogin(${idJ})`, 'Поднять сессию панели входом по паролю (нужна для баланса и подарков). ~20 с', '🔓', 'emerald') : ''}
+        ${jvCredBtn(s)}
         ${actBtn(`jvDelete(${idJ})`,    'Удалить аккаунт',        '🗑', 'crimson')}
       </td>
     </tr>`;

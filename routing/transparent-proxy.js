@@ -20744,6 +20744,81 @@ async function jvBalance(target, opts = {}) {
         force: !!opts.force,
     };
 }
+// ── Перелогин JarvisAI по паролю ─────────────────────────────────────────────
+//
+// 🔴 ЗАЧЕМ. `panel.access` живёт сутки, а `refresh` ОДНОРАЗОВЫЙ: один несохранённый обмен
+// и сессия мертва. Тогда остаётся вход паролем, а он требует Turnstile -> только браузер.
+// Скрипт `jarvis/relogin.py` проходит страницу входа (с галочкой соглашения) и отдаёт
+// свежую пару маркером `JV_RELOGIN_RESULT`.
+//
+// 🪤 Асинхронно и с кредами в env: ровно та же грабля, что поймали на xingchi - синхронный
+// `spawnSync` блокировал event loop, а скрипт ходил в хаб за записью пула, и прогон падал
+// по таймауту.
+async function jvReloginAccount(account) {
+    const id = String(account && account.id || '');
+    if (!id) throw new Error('перелогин: у записи нет id');
+    const creds = account.login || {};
+    if (!creds.password) throw new Error('перелогин невозможен: в записи нет пароля');
+    const script = path.join(__dirname, '..', 'jarvis', 'relogin.py');
+    if (!fs.existsSync(script)) throw new Error('jarvis/relogin.py не найден');
+    let stdout = '';
+    try {
+        const run = await execFileAsync(camoufoxPython(), ['-u', script], {
+            cwd: path.join(__dirname, '..'),
+            timeout: 240000,
+            windowsHide: true,
+            maxBuffer: 8 * 1024 * 1024,
+            env: {
+                ...process.env,
+                PYTHONIOENCODING: 'utf-8',
+                JVP_EMAIL: creds.email || account.email || '',
+                JVP_PASSWORD: creds.password,
+            },
+        });
+        stdout = String(run.stdout || '');
+    } catch (e) {
+        stdout = String((e && e.stdout) || '');
+        if (!stdout.includes('JV_RELOGIN_RESULT')) {
+            logLine(`jarvis relogin failed: ${id} ${(e && e.message || '').slice(0, 140)}`);
+            return null;
+        }
+    }
+    let payload = null;
+    for (const line of stdout.split(/\r?\n/)) {
+        if (!line.startsWith('JV_RELOGIN_RESULT ')) continue;
+        try { payload = JSON.parse(line.slice('JV_RELOGIN_RESULT '.length)); } catch { /* битый маркер */ }
+    }
+    if (!payload || !payload.ok || !payload.panel) {
+        logLine(`jarvis relogin failed: ${id} ${payload && payload.error || 'нет результата'}`);
+        return null;
+    }
+    const all = jvLoad();
+    const target = all.find(s => String(s.id) === id);
+    if (target) {
+        target.panel = { ...(target.panel || {}), ...payload.panel };
+        jvSave(all);
+        logLine(`jarvis relogin: сессия поднята паролем (${target.email || id})`);
+    }
+    return payload.panel;
+}
+
+async function handleJvRelogin(req, res) {
+    try {
+        const body = await readJsonBody(req).catch(() => ({}));
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { error: 'id обязателен' });
+        const all = jvLoad();
+        const target = all.find(s => String(s.id) === id);
+        if (!target) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        if (!target.login || !target.login.password) {
+            return jsonRes(res, 409, { error: 'у аккаунта нет сохранённого пароля - перелогин невозможен' });
+        }
+        const panel = await jvReloginAccount(target);
+        if (!panel) return jsonRes(res, 502, { error: 'вход по паролю не прошёл: смотри лог дашборда' });
+        jsonRes(res, 200, { ok: true, id });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+
 // ── Подарки JarvisAI: ежедневный签到 ──────────────────────────────────────────
 //
 // 🔴 СТРАНИЦА ПОДАРКОВ ЖИВЁТ ОТДЕЛЬНО. Пункт меню «福利 · 签到 · 补给 · 邀请» ведёт не на
@@ -46828,6 +46903,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url === '/__switch/api/uk/modelmap') return jsonRes(res, 200, { ok: true, modelMap: ukReadModelMap() });
     if (req.method === 'POST' && req.url === '/__switch/api/kk/add')       return handleKkAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/jv/add')       return handleJvAdd(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/jv/relogin')   return handleJvRelogin(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ds/add')       return handleDsAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/opm/add')       return handleOpmAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ns/add')       return handleNsAdd(req, res);

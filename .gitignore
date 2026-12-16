@@ -867,6 +867,7 @@ routing/gazai/versions/
 # Логи прогонов UC-фермы: почты, ключи, прокси - не в git
 uncensoredlabs/farm/*.log
 routing/xingchi-turns.json
+routing/jarvis-turns.json
 
 # Кэш квот Nous: `nous/open-session.js` кладёт сюда окна кабинета, пока окно открыто
 # (по занятому профилю куки не читаются). Данные аккаунта - не в git.

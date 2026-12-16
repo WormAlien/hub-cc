@@ -882,6 +882,56 @@ async function waitForReady(port) {
         assert.equal(delegatedUsageRows.at(-1).m, 'vendor//nested');
         assert.equal(delegatedUsageRows.at(-1).h, 'opencode');
 
+        // FreeGG gpt-6.1-sol rejects the explicit disable on image turns; other routes keep it verbatim.
+        writeJson(backendsPath, {
+            version: 1,
+            providers: {
+                agentrouter: {
+                    backend: 'agentrouter',
+                    upstream: `http://127.0.0.1:${upstreamPort}`,
+                    modelmap: null,
+                    fixtureSecret: SECRET,
+                },
+                freegg: { backend: 'freegg', upstream: `http://127.0.0.1:${upstreamPort}`, modelmap: null },
+                xingchi: { backend: 'xingchi', upstream: `http://127.0.0.1:${upstreamPort}`, modelmap: null },
+            },
+            aliases: { ar: 'agentrouter' },
+        });
+        const imageMessages = [{
+            role: 'user',
+            content: [
+                { type: 'text', text: 'fixture' },
+                { type: 'image_url', image_url: { url: 'data:image/png;base64,aGVsbG8=' } },
+            ],
+        }];
+        const freeggVisionStart = bifrostBodies.length;
+        const freeggVision = await request(frontdoorPort, 'POST', '/openai/v1/chat/completions', {
+            model: 'freegg/gpt-6.1-sol', messages: imageMessages, reasoning_effort: 'none', stream: true,
+        });
+        assert.equal(freeggVision.status, 200, freeggVision.raw);
+        assert.equal(Object.hasOwn(bifrostBodies[freeggVisionStart].body, 'reasoning_effort'), false,
+            'FreeGG Sol image turn omits the incompatible disabled reasoning wire');
+        const freeggText = await request(frontdoorPort, 'POST', '/openai/v1/chat/completions', {
+            model: 'freegg/gpt-6.1-sol', messages: [{ role: 'user', content: 'text only' }],
+            reasoning_effort: 'none', stream: true,
+        });
+        assert.equal(freeggText.status, 200, freeggText.raw);
+        assert.equal(bifrostBodies.at(-1).body.reasoning_effort, 'none',
+            'a text-only FreeGG turn keeps the caller wire');
+        const xingchiVision = await request(frontdoorPort, 'POST', '/openai/v1/chat/completions', {
+            model: 'xingchi/gpt-6.1-sol', messages: imageMessages, reasoning_effort: 'none', stream: true,
+        });
+        assert.equal(xingchiVision.status, 200, xingchiVision.raw);
+        assert.equal(bifrostBodies.at(-1).body.reasoning_effort, 'none',
+            'another provider never inherits the FreeGG compatibility rule');
+        const freeggHighVision = await request(frontdoorPort, 'POST', '/openai/v1/chat/completions', {
+            model: 'freegg/gpt-6.1-sol', messages: imageMessages, reasoning_effort: 'high', stream: true,
+        });
+        assert.equal(freeggHighVision.status, 200, freeggHighVision.raw);
+        assert.equal(bifrostBodies.at(-1).body.reasoning_effort, 'high',
+            'a supported FreeGG effort is forwarded unchanged');
+
+
         const remoteKeyPath = path.join(TMP, '.claude', 'remote-active-key.txt');
         const remoteMapPath = path.join(TMP, 'routing', 'remote-modelmap.json');
         fs.writeFileSync(remoteKeyPath, 'configured-remote-key\n', 'utf8');
@@ -1332,8 +1382,9 @@ async function waitForReady(port) {
             assert.equal(response.status, 404);
             assert.equal(errorCode(response), 'unsupported_route');
         }
-        assert.equal(upstreamHits, 6,
-            'native JSON, native SSE, local delegated, remote native, remote delegated, and claimed-failure are the only backend hits');
+        assert.equal(upstreamHits, 10,
+            'native JSON, native SSE, local delegated, remote native, remote delegated, claimed-failure, plus the four '
+            + 'vision-compatibility probes are the only backend hits');
 
         fs.rmSync(manifestPath);
         fs.rmSync(defaultManifestPath);

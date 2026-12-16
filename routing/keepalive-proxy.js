@@ -2216,6 +2216,7 @@ const GW_BY_HOST = {
   'seekai.cc': 'sk',
   'true-sota.com': 'ts',
   'kktoken.cc': 'kk',
+  'jarvisai.to': 'jv',
   'api.deepseek.com': 'ds',
   'openmo.dev': 'opm',
   'nousai.site': 'ns',

@@ -48,6 +48,7 @@ const { createLogger } = require('./proxy-logger.js');
 const { logLine } = createLogger('frontdoor');
 const { createTap } = require('./usage-tap.js');
 const pickerVisibility = require('./lib/picker-visibility.js');
+const { prepareFreeggVision } = require('./lib/freegg-vision.js');
 const {
     ApiGatewayError,
     readPublishedManifest,
@@ -831,7 +832,7 @@ function validateOpenAiIngressBody(raw, manifest) {
     // Adapt only a byte-recognized stock checkpoint on the validated provider.
     // Identity is fixed before compatibility and never re-derived from its body.
     const checkpoint = prepareHermesAgentrouterCheckpoint(body, recognized);
-    body = withOutputCeiling(checkpoint.body, manifest);
+    body = withOutputCeiling(prepareFreeggVision(checkpoint.body, recognized), manifest);
     const wireId = vendorWireId(recognized, manifest);
     return {
         publicModel: recognized.id,

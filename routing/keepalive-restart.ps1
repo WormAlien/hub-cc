@@ -69,6 +69,10 @@ $perPort = @{
   # the gateway answers 404 on every request.
   20161 = @{ UPSTREAM = 'https://kktoken.cc'; KEY_FILE = "$profileDir\.claude\kktoken-active-key.txt";
              MODELMAP_FILE = (Join-Path $dir 'kktoken-modelmap.json') }
+  # 🪤 Апстрим - СВОЙ КОНВЕРТЕР, а не корень площадки: JarvisAI понимает только
+  # /v1/responses, а keepalive шлёт /v1/messages. Прямой форвард = 404 на каждом запросе.
+  20201 = @{ UPSTREAM = 'http://127.0.0.1:20202'; KEY_FILE = "$profileDir\.claude\jarvis-active-key.txt";
+             MODELMAP_FILE = (Join-Path $dir 'jarvis-modelmap.json') }
   20200 = @{ UPSTREAM = 'https://api.deepseek.com'; KEY_FILE = "$profileDir\.claude\deepseek-active-key.txt";
              MODELMAP_FILE = (Join-Path $dir 'deepseek-modelmap.json') }
   20199 = @{ UPSTREAM = 'https://openmo.dev'; KEY_FILE = "$profileDir\.claude\openmo-active-key.txt";

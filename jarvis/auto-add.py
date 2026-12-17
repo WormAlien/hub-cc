@@ -97,6 +97,25 @@ MAIL_CREATE_JS = r"""() => {
   return { ok: true };
 }"""
 
+# 🪤 17.12.2026: smailpro вставил окно «Create temporary email». Кнопка Create открывает
+# модалку (тип почты, домен, сервер), а адрес создаёт её кнопка Generate: первые ~12-15 с
+# она серая (крутится «Generating...», ждёт Turnstile страницы), потом активна. После
+# нажатия она рисует ВНУТРИ модалки свой Turnstile в #turnstile-create — пока не нажать
+# его чекбокс, через 30 с будет «CAPTCHA timeout» и адреса не будет. Прежний код ждал
+# radio-инпут сразу после Create и три круга подряд писал «адрес не получен».
+GEN_READY_JS = r"""() => {
+  const b = [...document.querySelectorAll('button')]
+    .find(x => /Generate/.test(x.textContent || '') && (x.offsetWidth || x.offsetHeight));
+  if (!b) return { exists: false, ready: false };
+  return { exists: true, ready: !b.disabled };
+}"""
+GEN_WIDGET_JS = r"""() => {
+  const el = document.getElementById('turnstile-create');
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return { x: r.x, y: r.y, w: r.width, h: r.height };
+}"""
+
 MAIL_PAYLOAD_JS = r"""async () => {
   const readEmails = async () => {
     const db = await new Promise((res, rej) => { const r = indexedDB.open('EmailDatabase');
@@ -180,6 +199,31 @@ async def make_mailbox(br):
                 continue
         if not clicked:
             await mail.evaluate(MAIL_CREATE_JS)
+        # Окно создания: ждём активную Generate, жмём, затем жмём чекбокс Turnstile в модалке.
+        gen_ready = False
+        for _ in range(30):
+            await asyncio.sleep(1.5)
+            gs = await mail.evaluate(GEN_READY_JS)
+            if gs.get("ready"):
+                gen_ready = True
+                break
+        if gen_ready:
+            try:
+                await mail.locator("button:visible", has_text="Generate").last.click(timeout=8000)
+                log("mail", "окно создания: Generate нажат")
+            except Exception as e:
+                log("mail", f"Generate: {str(e)[:60]}")
+            # Turnstile модалки рисуется не сразу: ждём его высоту и жмём чекбокс слева.
+            for _ in range(15):
+                await asyncio.sleep(1)
+                box = await mail.evaluate(GEN_WIDGET_JS)
+                if box and box.get("h", 0) > 20:
+                    try:
+                        await mail.mouse.click(box["x"] + 30, box["y"] + box["h"] / 2)
+                        log("mail", "Turnstile окна создания: клик по чекбоксу")
+                    except Exception:
+                        pass
+                    break
         for _ in range(20):
             await asyncio.sleep(2)
             st = await mail.evaluate(MAIL_ADDR_JS)

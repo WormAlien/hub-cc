@@ -20727,11 +20727,15 @@ async function jvBalance(target, opts = {}) {
             signal: AbortSignal.timeout(15000),
         });
     } catch (e) { return { status: 'unknown', error: e.message }; }
+    // 🪤 401/403 на панельной сессии - это ИСТЕКЛА СЕССИЯ, а не «аккаунт мёртв».
+    // Аккаунт живой, просто `panel.access` отжил сутки или `refresh` сгорел. Прежний
+    // `status: 'dead'` красил живую строку в DEAD (владелец 17.12: «почему аккаунт был
+    // dead хотя он живой»). Настоящая смерть - это `data.status !== 'active'` в ответе.
     if (res.status === 401 || res.status === 403) {
         // Сессия панели мертва - поднимаем паролем и повторяем оборот (как в jvPerksCall).
-        if (opts.noRelogin || !t.id || !t.login || !t.login.password) return { status: 'dead', error: `HTTP ${res.status}` };
+        if (opts.noRelogin || !t.id || !t.login || !t.login.password) return { status: 'unknown', error: `сессия панели истекла (HTTP ${res.status})` };
         const fresh = await jvReloginAccount(t).catch(() => null);
-        if (!fresh || !fresh.access) return { status: 'dead', error: `HTTP ${res.status}` };
+        if (!fresh || !fresh.access) return { status: 'unknown', error: `сессия панели истекла, вход по паролю не прошёл (HTTP ${res.status})` };
         t.panel = { ...(t.panel || {}), ...fresh };
         try {
             res = await fetch('https://jarvisai.to/api/v1/auth/me', {
@@ -20739,7 +20743,7 @@ async function jvBalance(target, opts = {}) {
                 signal: AbortSignal.timeout(15000),
             });
         } catch (e) { return { status: 'unknown', error: e.message }; }
-        if (res.status === 401 || res.status === 403) return { status: 'dead', error: `HTTP ${res.status}` };
+        if (res.status === 401 || res.status === 403) return { status: 'unknown', error: `сессия панели истекла (HTTP ${res.status})` };
     }
     if (!res.ok) return { status: 'unknown', error: `HTTP ${res.status}` };
     let d = {};
@@ -20974,6 +20978,13 @@ async function handleJvPerksClaim(req, res) {
             target.checkinAmount = amount;
             if (Number.isFinite(Number(result.streak))) target.checkinStreak = Number(result.streak);
         }
+        // 🪤 Статус дня перечитываем СРАЗУ: без этого в записи оставался `done:false`
+        // от прежнего чека, и строка продолжала показывать «🎁 +$320» после того, как
+        // подарок уже забран (владелец 17.12: «почему эта хуйня висит»).
+        try {
+            const stAfter = await jvPerksCall(target, '/status', 'GET');
+            if (stAfter && stAfter.checkin) target.checkinStatus = stAfter.checkin;
+        } catch { /* статус не критичен - отметка checkinAt уже стоит */ }
         // Подарок зачислен - баланс перечитываем сразу (та же грабля, что у xingchi:
         // иначе в таблице висит старая цифра, и это читается как «сбор не сработал»).
         try {

@@ -26,10 +26,10 @@ function loadHelpers() {
     assert.ok(start > 0 && end > start, 'не найдены помощники распознавания блокировки');
     const fragment = src.slice(start, end);
     // eslint-disable-next-line no-new-func
-    return new Function(`function statusForSidecar(s){if(s===400)return{status:400,code:'invalid_request'};if(s===404)return{status:404,code:'model_not_found'};return{status:503,code:'upstream_unavailable'};}${fragment}; return { contentBlockedReason, statusForSidecarStatus };`)();
+    return new Function(`function statusForSidecar(s){if(s===400)return{status:400,code:'invalid_request'};if(s===404)return{status:404,code:'model_not_found'};return{status:503,code:'upstream_unavailable'};}${fragment}; return { contentBlockedReason, contextOverflowReason, statusForSidecarStatus };`)();
 }
 
-const { contentBlockedReason, statusForSidecarStatus } = loadHelpers();
+const { contentBlockedReason, contextOverflowReason, statusForSidecarStatus } = loadHelpers();
 
 // Настоящий текст вендора из лога (ссылки и id заменены на заглушки).
 const CYBER = 'This content was flagged for possible cybersecurity risk. If this '
@@ -88,4 +88,24 @@ test('the redacted error keeps the explanation instead of replacing it', () => {
         'объяснение снова отбрасывается');
     assert.match(gw, /status === 403 && code === 'content_filtered' \? 403/,
         '403 снова схлопывается в 503');
+});
+
+// 🔴 18.12.2026: переполнение контекста AgentRouter/Vertex. OpenCode по тексту
+// `prompt is too long` распознаёт ContextOverflow и сам компактит сессию; при голом
+// `Invalid request.` он видит provider.invalid-request и повторяет тот же запрос.
+test('context overflow is recognised and explained to the client', () => {
+    const v = 'The input token count exceeds the maximum number of tokens allowed (1048576); input token count: 1696798.';
+    assert.ok(contextOverflowReason(v), 'переполнение контекста не опознано');
+    const reason = contextOverflowReason(v);
+    assert.match(reason, /prompt is too long/i, 'OpenCode ждёт именно этот текст для ContextOverflow');
+    assert.match(reason, /1696798/, 'счёт токенов назван');
+    assert.ok(!/\[trace_id|1048576/.test(reason), 'в ответ не утекают детали вендора');
+    assert.equal(contextOverflowReason('messages must be an array'), null, 'обычный 400 не переполнение');
+});
+
+test('the rejection path routes overflow to its own code', () => {
+    assert.match(src, /const overflow = contextOverflowReason\(text\);/,
+        'ветка отказа не проверяет переполнение контекста');
+    assert.match(src, /fail\(400, 'context_length_exceeded', overflow\)/,
+        'переполнение не передаётся отдельным кодом');
 });

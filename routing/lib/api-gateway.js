@@ -909,7 +909,7 @@ function makeRedactedOpenAiError(status, code, publicModel, messageOverride) {
     const normalizedCode = normalizedStatus === 403
         ? 'content_filtered'
         : normalizedStatus === 400
-            ? 'invalid_request'
+            ? (code === 'context_length_exceeded' ? 'context_length_exceeded' : 'invalid_request')
             : normalizedStatus === 404
                 ? 'model_not_found'
                 : normalizedStatus === 402

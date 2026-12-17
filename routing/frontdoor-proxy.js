@@ -1012,6 +1012,21 @@ function contentBlockedReason(text) {
         + 'change the wording or the content of the request.';
 }
 
+// Переполнение окна модели — НЕ «Invalid request.» для клиента: OpenCode по тексту
+// `prompt is too long` / `exceeds the maximum` распознаёт ContextOverflow и сам
+// запускает компакцию сессии (иначе он видит `provider.invalid-request` и просто
+// повторяет тот же запрос). Живой случай 18.12.2026: сессия OpenCode 1.7М токенов,
+// AgentRouter ответил `input token count exceeds the maximum (1048576)`, frontdoor
+// схлопнул в `Invalid request.` и сессия встала намертво.
+const CONTEXT_OVERFLOW_RE = /exceeds the maximum number of tokens|input token count.*exceeds|context[_ ]length[_ ]exceeded|prompt is too long|input is too long|maximum context length|the input \(\d+ tokens\) is longer than/i;
+function contextOverflowReason(text) {
+    const raw = typeof text === 'string' ? text : '';
+    if (!CONTEXT_OVERFLOW_RE.test(raw)) return null;
+    const m = raw.match(/input token count:?\s*(\d+)/i);
+    return 'prompt is too long: the input' + (m ? ` (${m[1]} tokens)` : '')
+        + ' is longer than the model\'s context window';
+}
+
 function statusForSidecarStatus(status, bodyText) {
     if (contentBlockedReason(bodyText)) return { status: 403, code: 'content_filtered' };
     return statusForSidecar(status);
@@ -1253,6 +1268,13 @@ function forwardDelegatedJson(upstreamResponse, req, res, handle, publicModel, {
                 const reason = contentBlockedReason(text);
                 if (reason) {
                     fail(403, 'content_filtered', reason);
+                    return;
+                }
+                // Переполнение контекста: отдельный текст, по которому клиент (OpenCode)
+                // понимает ContextOverflow и сам компактит сессию.
+                const overflow = contextOverflowReason(text);
+                if (overflow) {
+                    fail(400, 'context_length_exceeded', overflow);
                     return;
                 }
                 // Antigravity-канал AgentRouter отклонил клиента (Google режет

@@ -507,6 +507,87 @@ function geminiScrubSystemMessages(openaiReq) {
     return hits;
 }
 
+// ══════════════════════ GEMINI: ОБРЕЗКА ИСТОРИИ ══════════════════════
+// 18.12.2026: длинная сессия OpenCode (2023 сообщения, ~1.7М токенов) на gemini-4-carbon
+// получила `400 Google Vertex bad request: Invalid input received`, на gemini-4-neon -
+// `400 input token count exceeds the maximum (1048576); 1696798`, а WAF AgentRouter на
+// слишком длинном теле отвечает `400 content-blocked`. Запрос в 900КБ+ токенов не
+// помещается в окно Vertex, и никакая конвертация этого не исправит: историю надо
+// резать ДО отправки. Режем СТАРЫЕ ходы, свежие и системный промпт остаются; режем по
+// числу сообщений и по объёму текста, а не по JSON-байтам — base64 картинок всё равно
+// заменяется 1x1 PNG в wafSanitize, и считать их полный размер значило бы выбросить
+// половину истории из-за одной картинки.
+const GEMINI_HISTORY = {
+    maxMessages: 600,
+    maxChars: 1_500_000,
+    maxImagesPerMessage: 16,
+};
+
+function geminiMessageCost(m) {
+    let n = 40;
+    if (typeof m.content === 'string') n += m.content.length;
+    else if (Array.isArray(m.content)) {
+        for (const p of m.content) {
+            if (!p) continue;
+            if (p.type === 'text') n += String(p.text || '').length;
+            else if (p.type === 'image_url') n += 60;   // после wafSanitize это 1x1 PNG
+        }
+    }
+    for (const tc of m.tool_calls || []) {
+        n += 60 + String((tc.function && tc.function.name) || '').length
+            + String((tc.function && tc.function.arguments) || '').length;
+    }
+    return n;
+}
+
+function trimGeminiHistory(openaiReq, limits = GEMINI_HISTORY) {
+    const msgs = Array.isArray(openaiReq.messages) ? openaiReq.messages : [];
+    const maxMsgs = limits.maxMessages || GEMINI_HISTORY.maxMessages;
+    const maxChars = limits.maxChars || GEMINI_HISTORY.maxChars;
+    const maxImg = limits.maxImagesPerMessage || GEMINI_HISTORY.maxImagesPerMessage;
+
+    // 1. В одном сообщении Vertex принимает не больше 16 картинок (`too many images in
+    //    the message, max allowed is 16`). Лишние ранние заменяем текстом, свежие оставляем.
+    let droppedImages = 0;
+    for (const m of msgs) {
+        if (!Array.isArray(m.content)) continue;
+        const idx = [];
+        m.content.forEach((p, i) => { if (p && p.type === 'image_url') idx.push(i); });
+        if (idx.length > maxImg) {
+            for (const i of idx.slice(0, idx.length - maxImg)) {
+                m.content[i] = { type: 'text', text: '[image omitted]' };
+                droppedImages += 1;
+            }
+        }
+    }
+
+    // 2. Системные сообщения не трогаем; разговор режем с начала, набирая хвост с конца.
+    let firstConv = 0;
+    while (firstConv < msgs.length && msgs[firstConv].role === 'system') firstConv += 1;
+    const conv = msgs.slice(firstConv);
+    let bytes = 0;
+    let keepFrom = conv.length;
+    for (let i = conv.length - 1; i >= 0; i -= 1) {
+        const cost = geminiMessageCost(conv[i]);
+        if (conv.length - i > maxMsgs || bytes + cost > maxChars) break;
+        bytes += cost;
+        keepFrom = i;
+    }
+    if (keepFrom <= 0) return { dropped: 0, droppedImages };
+    // Хвост не должен начинаться с результата инструмента или ответа ассистента:
+    // первый оставленный ход — пользовательский, иначе инструмент-пара остаётся сиротой.
+    while (keepFrom < conv.length && (conv[keepFrom].role === 'tool' || conv[keepFrom].role === 'assistant')) {
+        keepFrom += 1;
+    }
+    const kept = conv.slice(keepFrom);
+    // Отбрасываем tool-сообщения, чей tool_call остался в выброшенной части истории.
+    const callIds = new Set();
+    for (const m of kept) for (const tc of m.tool_calls || []) if (tc && tc.id) callIds.add(tc.id);
+    const filtered = kept.filter(m => !(m.role === 'tool' && m.tool_call_id && !callIds.has(m.tool_call_id)));
+    openaiReq.messages = [...msgs.slice(0, firstConv), ...filtered];
+    return { dropped: conv.length - filtered.length, droppedImages };
+}
+
 // ══════════════════════ ДАМП ЗАБЛОКИРОВАННЫХ ТЕЛ ══════════════════════
 // Отказ content-filter'а детерминирован по тексту, но из сообщения шлюза
 // («sensitive words detected» / «content-blocked») невозможно понять, КАКАЯ подстрока
@@ -1680,6 +1761,13 @@ function handleMessages(req, res, body) {
     if (isGeminiModel(claudeReq.model)) {
         const sysHits = geminiScrubSystemMessages(openaiReq);
         if (sysHits) logLine(`gemini system scrub: ${sysHits} системн(ых/ая) фраз(а) Antigravity-канала заменено`);
+        // Длинная сессия (OpenCode: 2023 сообщения, ~1.7М токенов) не влезает в окно
+        // Vertex и получает `Invalid input received` / `input token count exceeds` /
+        // `content-blocked`. Режем старые ходы до отправки, свежие остаются.
+        const trimmed = trimGeminiHistory(openaiReq);
+        if (trimmed.dropped || trimmed.droppedImages) {
+            logLine(`gemini trim: выброшено старых сообщений ${trimmed.dropped}, лишних картинок ${trimmed.droppedImages} — осталось msgs=${openaiReq.messages.length}`);
+        }
     }
 
     stats.requests++;
@@ -2104,6 +2192,46 @@ if (process.argv[2] === 'selftest') {
         const txt = wafSanitize(JSON.stringify({ m: 'ccHeaders' }));
         assert.strictEqual(txt.hits, 1, 'ccH в обычном тексте ловится');
         assert.ok(/cc_Headers/.test(txt.text), 'замена в тексте на месте');
+    }
+
+    // 🔴 18.12.2026: gemini не влезает в окно Vertex на длинной сессии — историю режем.
+    {
+        const req = { messages: [{ role: 'system', content: 'sys' }] };
+        for (let i = 0; i < 900; i += 1) {
+            req.messages.push({ role: i % 2 ? 'assistant' : 'user', content: 'm' + i });
+        }
+        const r = trimGeminiHistory(req, { maxMessages: 100, maxChars: 1e9, maxImagesPerMessage: 16 });
+        assert.ok(r.dropped >= 799, 'старые сообщения выброшены');
+        assert.ok(req.messages.length <= 101, 'системный + не больше лимита сообщений');
+        assert.strictEqual(req.messages[0].role, 'system', 'системный промпт остался');
+        assert.strictEqual(req.messages[1].role, 'user', 'хвост начинается с пользователя');
+        assert.strictEqual(req.messages[req.messages.length - 1].content, 'm899', 'свежий ход на месте');
+
+        // 17+ картинок в одном сообщении: Vertex отвечает `too many images ... max 16`.
+        const imgReq = { messages: [
+            { role: 'system', content: 'sys' },
+            { role: 'user', content: [
+                ...Array.from({ length: 17 }, () => ({ type: 'image_url', image_url: { url: 'data:image/png;base64,QQ==' } })),
+                { type: 'text', text: 'look' },
+            ] },
+        ] };
+        const ir = trimGeminiHistory(imgReq);
+        assert.strictEqual(ir.droppedImages, 1, 'лишняя ранняя картинка заменена');
+        assert.strictEqual(imgReq.messages[1].content.filter(p => p.type === 'image_url').length, 16, 'оставлено ровно 16');
+        assert.ok(imgReq.messages[1].content.some(p => p.type === 'text' && p.text === 'look'), 'текст не тронут');
+
+        // Хвост не начинается с результата инструмента: его tool_call выброшен вместе с историей.
+        const toolReq = { messages: [
+            { role: 'system', content: 'sys' },
+            { role: 'user', content: 'old' },
+            { role: 'assistant', content: null, tool_calls: [{ id: 'c1', type: 'function', function: { name: 'x', arguments: '{}' } }] },
+            { role: 'tool', tool_call_id: 'c1', content: 'out' },
+            { role: 'user', content: 'new question' },
+        ] };
+        const tr = trimGeminiHistory(toolReq, { maxMessages: 1, maxChars: 1e9, maxImagesPerMessage: 16 });
+        assert.strictEqual(tr.dropped, 3, 'старые ходы и сирота-инструмент выброшены');
+        assert.deepStrictEqual(toolReq.messages.map(m => m.role), ['system', 'user'], 'остались system + свежий вопрос');
+        assert.strictEqual(toolReq.messages[1].content, 'new question', 'свежий вопрос цел');
     }
 
     // Роутинг: gpt-модели идут в OpenAI-конвертер, claude — в passthrough.

@@ -20727,7 +20727,20 @@ async function jvBalance(target, opts = {}) {
             signal: AbortSignal.timeout(15000),
         });
     } catch (e) { return { status: 'unknown', error: e.message }; }
-    if (res.status === 401 || res.status === 403) return { status: 'dead', error: `HTTP ${res.status}` };
+    if (res.status === 401 || res.status === 403) {
+        // Сессия панели мертва - поднимаем паролем и повторяем оборот (как в jvPerksCall).
+        if (opts.noRelogin || !t.id || !t.login || !t.login.password) return { status: 'dead', error: `HTTP ${res.status}` };
+        const fresh = await jvReloginAccount(t).catch(() => null);
+        if (!fresh || !fresh.access) return { status: 'dead', error: `HTTP ${res.status}` };
+        t.panel = { ...(t.panel || {}), ...fresh };
+        try {
+            res = await fetch('https://jarvisai.to/api/v1/auth/me', {
+                headers: { Authorization: `Bearer ${fresh.access}`, Accept: 'application/json' },
+                signal: AbortSignal.timeout(15000),
+            });
+        } catch (e) { return { status: 'unknown', error: e.message }; }
+        if (res.status === 401 || res.status === 403) return { status: 'dead', error: `HTTP ${res.status}` };
+    }
     if (!res.ok) return { status: 'unknown', error: `HTTP ${res.status}` };
     let d = {};
     try { d = await res.json(); } catch { return { status: 'unknown', error: 'ответ не JSON' }; }
@@ -20830,18 +20843,56 @@ async function handleJvRelogin(req, res) {
 // Замер 17.12: `POST /perks/api/checkin` -> `{"amount":300,"streak":1,"cap":1500}`.
 const JV_PERKS = 'https://jarvisai.to/perks/api';
 
-async function jvPerksCall(account, path, method) {
-    const token = (account && account.panel && account.panel.access) || '';
+// Признак того, что панельная сессия мертва, а не «подарок уже взят»: 401/403 или
+// сообщение площадки про истёкшую проверку личности (`身份校验失效了，刷新一下页面再试`).
+function jvAuthExpired(status, msg) {
+    if (status === 401 || status === 403) return true;
+    return /身份校验失效|登录已过期|请重新登录|unauthori|invalid token|token expired/i.test(String(msg || ''));
+}
+
+// Один вызов perks-API. 🔴 Померла сессия - поднимаем её САМИ входом по паролю (Turnstile
+// проходит Camoufox в `jarvis/relogin.py`) и повторяем запрос один раз. Владелец 17.12:
+// «надо чтобы сбор подарков обновлял сессию сам»: без этого строка просто отвечала
+// «身份校验失效了», и подарок не собрать до ручного 🔓.
+async function jvPerksCall(account, path, method, opts = {}) {
+    const doCall = async (token) => {
+        const res = await fetch(`${JV_PERKS}${path}`, {
+            method,
+            headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+            signal: AbortSignal.timeout(20000),
+        });
+        let data = null;
+        try { data = await res.json(); } catch { /* не JSON - ниже отдадим статус */ }
+        return { res, data };
+    };
+    let token = (account && account.panel && account.panel.access) || '';
+    const canRelogin = !opts.noRelogin && account && account.login && account.login.password;
+    if (!token && canRelogin) {
+        const fresh = await jvReloginAccount(account).catch(() => null);
+        if (fresh && fresh.access) {
+            account.panel = { ...(account.panel || {}), ...fresh };
+            token = fresh.access;
+        }
+    }
     if (!token) throw Object.assign(new Error('нет панельной сессии: открой 🌐 и войди'), { statusCode: 409 });
-    const res = await fetch(`${JV_PERKS}${path}`, {
-        method,
-        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
-        signal: AbortSignal.timeout(20000),
-    });
-    let data = null;
-    try { data = await res.json(); } catch { /* не JSON - ниже отдадим статус */ }
+    let { res, data } = await doCall(token);
     if (!res.ok) {
         const msg = (data && (data.error || data.message)) || `HTTP ${res.status}`;
+        if (canRelogin && jvAuthExpired(res.status, msg)) {
+            logLine(`jarvis perks: сессия мертва (${String(msg).slice(0, 60)}) - перелогинюсь паролем`);
+            const fresh = await jvReloginAccount(account).catch(() => null);
+            if (fresh && fresh.access) {
+                account.panel = { ...(account.panel || {}), ...fresh };
+                token = fresh.access;
+                ({ res, data } = await doCall(token));
+                if (!res.ok) {
+                    const msg2 = (data && (data.error || data.message)) || `HTTP ${res.status}`;
+                    throw Object.assign(new Error(String(msg2).slice(0, 200)), { statusCode: res.status });
+                }
+                return data || {};
+            }
+            throw Object.assign(new Error('сессия истекла, вход по паролю не прошёл: ' + String(msg).slice(0, 120)), { statusCode: 401 });
+        }
         throw Object.assign(new Error(String(msg).slice(0, 200)), { statusCode: res.status });
     }
     return data || {};

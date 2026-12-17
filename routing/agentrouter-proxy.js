@@ -448,21 +448,30 @@ const IMAGE_B64_RE = /data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+|(\/9j\/
 function wafSanitize(jsonStr, opts = {}) {
     let text = String(jsonStr);
     let hits = 0;
-    for (const { re, to } of WAF_PHRASES) {
-        text = text.replace(re, () => { hits++; return to; });   // один проход
-    }
-    // 🪤 Замена картинок — лечение СТАРОЙ боли chat-пути (2026-08-18: 31 JPEG в теле,
-    // и классификатор резал любой base64). На `/v1/responses` картинки проходят: живая
-    // проба 12.11 с `input_image` + data-url вернула 200. Поэтому там, где модель
-    // зрячая, base64 не трогаем — иначе «посмотри скриншот» в Hermes физически не
-    // может работать: модель получает 1x1 заглушку.
+    // 🔴 КАРТИНКИ СНАЧАЛА, ФРАЗЫ ПОСЛЕ. 17.12.2026: живой запрос gemini-4-carbon
+    // (msgs=2022) получил `400 Google Vertex bad request: ... input[3244].content[2].data.
+    // Expected string, corrupt base64`. Причина: фраза `ccH -> cc_H` в блок-листе
+    // шлюза совпадает со случайными буквами ВНУТРИ base64 (вероятность ~4 на 100 КБ),
+    // и подстановка `_` рвала data-url. Правим data-url/блобы ПЕРВЫМИ, а фразы —
+    // уже по тексту без них: на tiny PNG и `[image omitted]` фразы не срабатывают.
     let b64 = 0;
-    if (!opts.keepImages) {
+    const kept = [];
+    if (opts.keepImages) {
+        // Картинки не трогаем, но и фразам внутрь них лезть нельзя (та же порча base64).
+        text = text.replace(IMAGE_B64_RE, m => {
+            kept.push(m);
+            return `\u0000ARB64#${kept.length - 1}\u0000`;
+        });
+    } else {
         text = text.replace(IMAGE_B64_RE, m => {
             b64++;
             return m.startsWith('data:image') ? TINY_PNG_DATAURL : '[image omitted]';
         });
     }
+    for (const { re, to } of WAF_PHRASES) {
+        text = text.replace(re, () => { hits++; return to; });   // один проход
+    }
+    if (kept.length) text = text.replace(/\u0000ARB64#(\d+)\u0000/g, (_, i) => kept[Number(i)]);
     return { text, hits, b64 };
 }
 
@@ -2076,6 +2085,26 @@ if (process.argv[2] === 'selftest') {
     // Похожий текст без магика не трогаем.
     const b3 = wafSanitize(JSON.stringify({ messages: [{ role: 'user', content: 'iVBOResque is not base64; /9j/ too short' }] }));
     assert.strictEqual(b3.b64, 0, 'похожий текст без настоящего магика не трогаем');
+
+    // 🔴 17.12.2026: замена `ccH -> cc_H` попадала ВНУТРЬ base64 (в случайном base64
+    // `ccH` встречается ~4 раза на 100 КБ) и рвала data-url — Vertex отвечал
+    // `400 corrupt base64`. Фразы обязаны применяться ПОСЛЕ вырезки/изоляции картинок.
+    {
+        const imgBody = JSON.stringify({ messages: [{ role: 'user', content: [
+            { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAAccHBBBB' } },
+        ] }] });
+        const chat = wafSanitize(imgBody);
+        assert.strictEqual(chat.b64, 1, 'data-url заменён на 1x1 PNG');
+        assert.strictEqual(chat.hits, 0, 'фраза внутри base64 не считается срабатыванием');
+        assert.ok(!/cc_H/.test(chat.text), 'внутрь base64 не попала вставка _');
+        const keep = wafSanitize(imgBody, { keepImages: true });
+        assert.strictEqual(keep.text, imgBody, 'keepImages возвращает base64 байт-в-байт');
+        assert.strictEqual(keep.hits, 0, 'с текстом картинки не сравниваем');
+        // Тот же ccH вне картинки по-прежнему чистится — правка не отключила правило.
+        const txt = wafSanitize(JSON.stringify({ m: 'ccHeaders' }));
+        assert.strictEqual(txt.hits, 1, 'ccH в обычном тексте ловится');
+        assert.ok(/cc_Headers/.test(txt.text), 'замена в тексте на месте');
+    }
 
     // Роутинг: gpt-модели идут в OpenAI-конвертер, claude — в passthrough.
     assert.strictEqual(isGptModel('gpt-5.6-sol'), true, 'gpt-5.6-sol = gpt');

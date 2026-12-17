@@ -14396,6 +14396,8 @@ function showTab(name) {
     // «Авторег» при уже идущем прогоне и второй запуск упирался бы в 409.
     // Опрос тоже перезапускаем: таймер живёт в памяти страницы и после F5 пропадал.
     jvAutoregStatus({ quiet: true }).then(running => { if (running) jvAutoregWatch(); });
+    // Статус подарков - свежий: вчерашний `done:true` после пекинской полуночи врёт.
+    jvRefreshPerks({ quiet: true });
   }
   if (name === 'deepseek') { if (!state.loaded.deepseek) { state.loaded.deepseek = true; loadDsSessions(false); } dsLoadKeepalive(); }
   if (name === 'openmo') { if (!state.loaded.openmo) { state.loaded.openmo = true; loadOpmSessions(false); } opmLoadKeepalive(); }
@@ -23115,8 +23117,19 @@ function jvBalanceCell(s, kJ) { return newapiBalanceCell(s, kJ, 'jv'); }
 // Колонка подарка: сколько забрано сегодня и сколько ждёт.
 // 🔴 Источник - `checkinStatus` в записи пула, его пишет `jv/perks-status`. Отдельной
 // ручки на строку нет: подарок один в сутки, и дёргать площадку на каждый рендер незачем.
+// 🪤 Сутки у площадки ПЕКИНСКИЕ (UTC+8), а `today` в статусе - строка `YYYYMMDD`.
+// Вчерашний `done:true` в записи не значит «сегодня забрано»: без сверки с текущей
+// пекинской датой строка весь день показывала «✓ забрано», хотя подарок уже лежал.
+function jvBeijingToday(now = new Date()) {
+  const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' });
+  const p = Object.fromEntries(fmt.formatToParts(now).map(x => [x.type, x.value]));
+  return `${p.year}${p.month}${p.day}`;
+}
+
 function jvGiftCell(s) {
-  const st = s.checkinStatus || null;
+  const st0 = s.checkinStatus || null;
+  // Статус вчерашний → считаем неизвестным: пусть кнопка спросит площадку заново.
+  const st = st0 && (!st0.today || String(st0.today) === jvBeijingToday()) ? st0 : null;
   const idJ = JSON.stringify(s.id || '');
   if (!st) {
     return `<button onclick='jvClaimOne(${idJ})' title="Спрошу статус и заберу подарок, если он готов"
@@ -23127,7 +23140,25 @@ function jvGiftCell(s) {
       class="text-[11px] px-2 py-1 rounded border border-amber/50 text-amber bg-amber/10 hover:bg-amber/20 transition">🎁 +$${st.amount || 300}</button>`;
   }
   const amt = Number(s.checkinAmount) || Number(st.amount) || 300;
-  return `<span class="text-[11px] text-emerald" title="уже забран сегодня${st.streak ? ` · серия ${st.streak}` : ''}">✓ $${amt}${st.streak ? ` · ${st.streak}д` : ''}</span>`;
+  return `<span class="text-[11px] text-emerald" title="уже забран сегодня${st.streak ? ` · серия ${st.streak}` : ''}">✓ $${amt}${st.streak ? ` · серия ${st.streak}д` : ''}</span>`;
+}
+
+// Освежить статус подарков при открытии вкладки. Без этого после смены пекинских суток
+// вкладка показывала вчерашнее «✓ забрано» и «Забрать подарки» отвечало «нечего».
+let jvPerksRefreshedAt = 0;
+async function jvRefreshPerks({ quiet = true } = {}) {
+  const now = Date.now();
+  if (now - jvPerksRefreshedAt < 60_000) return;
+  jvPerksRefreshedAt = now;
+  try {
+    const r = await fetch('/__switch/api/jv/perks-status');
+    const d = await r.json();
+    if (!r.ok || !d.ok) throw new Error(d.error || 'status ' + r.status);
+    if (!quiet) toast(d.ready ? `🎁 готово к сбору: ${d.ready}` : 'подарки уже забраны', d.ready ? 'success' : 'info');
+    await loadJvSessionsLight();
+  } catch (e) {
+    if (!quiet) toast('Подарки JarvisAI: ' + e.message, 'error');
+  }
 }
 
 async function jvClaimOne(id) {

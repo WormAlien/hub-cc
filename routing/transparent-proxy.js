@@ -18973,6 +18973,29 @@ function kkSave(arr) {
     durableWriteJson(KK_SESSIONS_FILE, arr);
 }
 function jvSave(arr) {
+    // 🪤 Гонка с балансовым батчем (handleJvSessions?balance=1): он грузит пул, несколько
+    // секунд ходит за балансами и пишет массив, прочитанный ДО ротации/перелогина —
+    // откатывая `active`, `astraBlockedUntil` и свежую панельную пару. Замер 17.12:
+    // ротация ушла на ryanthompso, а через секунду пул снова показывал активным ушедший
+    // аккаунт и без метки квоты. Поэтому перед записью: активный ключ — из файла
+    // (он и есть источник правды), а метки/панель, которых нет в новом массиве,
+    // подтягиваем с диска.
+    try {
+        const activeKey = fs.readFileSync(JV_ACTIVE_KEY_FILE, 'utf8').trim();
+        if (activeKey && Array.isArray(arr)) arr.forEach(s => { s.active = s.api_key === activeKey; });
+    } catch { /* файла ключа нет - флаги не трогаем */ }
+    try {
+        const disk = JSON.parse(fs.readFileSync(JV_SESSIONS_FILE, 'utf8').replace(/^﻿/, ''));
+        if (Array.isArray(disk) && Array.isArray(arr)) {
+            const byId = new Map(disk.map(s => [s.id || s.api_key, s]));
+            for (const s of arr) {
+                const d = byId.get(s.id || s.api_key);
+                if (!d) continue;
+                if (!s.astraBlockedUntil && d.astraBlockedUntil) s.astraBlockedUntil = d.astraBlockedUntil;
+                if (!s.panel && d.panel) s.panel = d.panel;
+            }
+        }
+    } catch { /* первого сохранения файла ещё нет */ }
     durableWriteJson(JV_SESSIONS_FILE, arr);
 }
 function dsSave(arr) {
@@ -45065,8 +45088,18 @@ function moneyFmt(v, p) {
     return MONEY_GW[p] && MONEY_GW[p].quotaMode ? `${+Number(v).toFixed(2)}%` : `$${Number(v).toFixed(2)}`;
 }
 function moneyUsable(s, p) {
+    // 🪤 JarvisAI: дневная квота astra живёт отдельно от баланса. Ушедший по ней аккаунт
+    // остаётся с живыми $595, поэтому в кандидаты его пускает только метка до полуночи
+    // по Пекину - иначе ротация кружила бы между тем же и следующим.
+    if (p === 'jv' && s && s.astraBlockedUntil && Date.parse(s.astraBlockedUntil) > Date.now()) return false;
     return !!s && moneyKeyUsable(p, s.api_key) && moneyLeft(s, p) !== null
         && s.status !== 'dead' && s.status !== 'no_key' && !s.banned;
+}
+// Ближайшая полночь по Пекину (UTC+8, без перехода на летнее время) - момент сброса astra.
+function nextBeijingMidnightMs(now = Date.now()) {
+    const off = 8 * 3600_000;
+    const d = new Date(now + off);
+    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1) - off;
 }
 // Порядок кандидатов: «самый маленький, которому хватает» (доедаем огрызки, жирные
 // аккаунты держим в резерве — решение владельца). need — сколько шлюз запросил
@@ -45125,6 +45158,11 @@ async function moneyRotate(p, opts = {}) {
         // Метим ушедший аккаунт ДО поиска замены: иначе он же попадёт в кандидаты.
         if (from) {
             if (opts.reason === 'dead') from.status = 'dead';
+            // JarvisAI: отказ был по дневной квоте astra, а не по деньгам на счету.
+            // Держим аккаунт вне кандидатов до пекинской полуночи; баланс не обнуляем.
+            if (p === 'jv' && opts.reason === 'out-of-balance') {
+                from.astraBlockedUntil = new Date(nextBeijingMidnightMs()).toISOString();
+            }
             if (gw.quotaMode) {
                 // У Premier деньги не при чём: шлюз отказал по дневной квоте, и цифру
                 // «сколько осталось» в тексте ошибки он не называет. Значит остаток 0
@@ -45165,7 +45203,7 @@ async function moneyRotate(p, opts = {}) {
                 from.balance = round2(left);
                 from.balanceSource = 'gateway';
                 from.balanceCheckedAt = new Date().toISOString();
-            } else if (opts.reason === 'out-of-balance' && typeof from.balance === 'number' && from.balance > 0
+            } else if (opts.reason === 'out-of-balance' && p !== 'jv' && typeof from.balance === 'number' && from.balance > 0
                 && from.balanceSource !== 'self') {
                 from.balance = 0;
             }

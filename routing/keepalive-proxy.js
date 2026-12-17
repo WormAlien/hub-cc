@@ -2148,7 +2148,13 @@ function isFastFail5xx(status, buf, elapsedMs) {
 // 00:00 Moscow time». Ни одна прежняя метка его не ловила, rotateReason отвечал null,
 // 429 уезжал клиенту, и в пуле стояли аккаунты с 98-100% - снаружи «авторотация сломалась».
 // Ущерб ограничен: лимит НА МОДЕЛЬ (`quota exceeded for this model`) по-прежнему не ловится.
-const OUT_OF_BALANCE_RE = /insufficient (?:account |user |available )?(?:balance|quota|credit)|existing requests are holding enough credit|exceeds your available credit|credit balance is empty|credit balance is empty|pre[- ]?consumed?\s+quota\s+failed|user\s+quota\s+is\s+not\s+enough|余额不足|额度不足|预扣费额度失败|额度已用完|欠费|(?:day|week|month)'?s allowance|hourly\s+allowance|more than the\s+\$[0-9.]+\s+left in your|need(?:s)? a paid plan|daily message limit|daily\s+limit\s+reached|message limit reached|daily free limit(?:\s*\([^)]*\))?\s+is\s+used\s+up|сообщения\s+(?:на сегодня\s+)?закончились|дневной\s+лимит\s+исчерпан|(?:оставшегося\s+)?дневного\s+лимита\s+не\s+хватает|not\s+enough\s+(?:of\s+)?the\s+daily\s+limit|выберите\s+модель\s+полегче|pick\s+a\s+lighter\s+model|недостаточно\s+средств/i;
+// 🪤 JarvisAI (17.12.2026): дневная квота на СЕМЕЙСТВО моделей, а не на баланс.
+// `403 {"error":{"code":"astra_daily_limit","message":"Astra 系列（gpt-6.3-astra / gpt-6-astra）
+// 今日份已用光（$100.52 / $100.00）… Today's Astra allowance is used up."}}` при живых $595
+// на счету. Ни одна метка ниже это не ловила (`今日份已用光` - не `额度已用完`, а в
+// `Today's Astra allowance` между `day's` и `allowance` стоит слово) - 403 уезжал в
+// Claude Code как «Upstream request failed», хотя в пуле три аккаунта с квотой.
+const OUT_OF_BALANCE_RE = /insufficient (?:account |user |available )?(?:balance|quota|credit)|existing requests are holding enough credit|exceeds your available credit|credit balance is empty|credit balance is empty|pre[- ]?consumed?\s+quota\s+failed|user\s+quota\s+is\s+not\s+enough|余额不足|额度不足|预扣费额度失败|额度已用完|欠费|(?:day|week|month)'?s allowance|hourly\s+allowance|more than the\s+\$[0-9.]+\s+left in your|need(?:s)? a paid plan|daily message limit|daily\s+limit\s+reached|message limit reached|daily free limit(?:\s*\([^)]*\))?\s+is\s+used\s+up|сообщения\s+(?:на сегодня\s+)?закончились|дневной\s+лимит\s+исчерпан|(?:оставшегося\s+)?дневного\s+лимита\s+не\s+хватает|not\s+enough\s+(?:of\s+)?the\s+daily\s+limit|выберите\s+модель\s+полегче|pick\s+a\s+lighter\s+model|недостаточно\s+средств|astra_daily_limit|今日份已用光|Astra allowance is used up/i;
 // Ключ отозван/забанен — деньги на нём не помогут, аккаунт надо пометить мёртвым.
 // `无效的令牌` = «недействительный токен», `令牌已过期` = «токен истёк».
 // 🔴 `User account is not active` ДОБАВЛЕНО 14.12.2026. Так площадка Xingchi отвечает,
@@ -2271,13 +2277,14 @@ const GW_BY_HOST = {
 const CUSTOM_IDS_WITH_MONEY_GW = new Set([
   'uncensoredlabs', 'xingchi', 'freegg', 'kvotum', 'odyssey', 'premier', 'vani', 'dacall',
   'cleanapis', 'artbloom', 'fxqidian', 'lsapi', 'budsin', 'nova', 'threerouter', 'apinex',
-  'aipm', 'aikeysapi', 'hcnsec', 'getunikey', 'bai',
+  'aipm', 'aikeysapi', 'hcnsec', 'getunikey', 'bai', 'jarvis',
 ]);
 const PROVIDER_KEY_BY_CUSTOM_ID = {
   uncensoredlabs: 'uc', xingchi: 'xc', freegg: 'fg', kvotum: 'kv', odyssey: 'od',
   premier: 'pm', vani: 'vn', dacall: 'dc', cleanapis: 'cp', artbloom: 'ab',
   fxqidian: 'fx', lsapi: 'ls', budsin: 'bd', nova: 'nv', threerouter: 'tr',
   apinex: 'ax', aipm: 'ap', aikeysapi: 'ak', hcnsec: 'hn', getunikey: 'uk', bai: 'bai',
+  jarvis: 'jv',
 };
 const ROTATE_P = GW_BY_HOST[upstream.hostname] || '';
 const ROTATE_FROM_CUSTOM_ID = PROVIDER_KEY_BY_CUSTOM_ID[String(process.env.CUSTOM_PROVIDER_ID || '')] || '';
@@ -4853,6 +4860,9 @@ if (process.argv[2] === 'selftest') {
   assert.strictEqual(rotateReason(403, Buffer.from(AR_QUOTA_ANTH)), 'out-of-balance', 'тот же текст в конверте Anthropic');
   assert.strictEqual(leftUsd(AR_QUOTA), null, 'в этой формулировке цифр нет — планка кандидата из moneyMinBal');
   assert.strictEqual(rotateReason(200, Buffer.from(AR_QUOTA)), null, 'эхо той же фразы в 200 — не отказ');
+  // 🔴 JarvisAI (17.12.2026): дневная квота astra при живом балансе.
+  const JV_ASTRA = '{"error":{"code":"astra_daily_limit","message":"Astra 系列（gpt-6.3-astra / gpt-6-astra）今日份已用光（$100.52 / $100.00）。… Today\'s Astra allowance is used up."}}';
+  assert.strictEqual(rotateReason(403, Buffer.from(JV_ASTRA)), 'out-of-balance', 'jarvis: дневная квота astra = повод сменить аккаунт');
   // Слово `quota` само по себе деньгами не является: у New-API так же звучат «нет прав на
   // модель» и лимит запросов. Ротация на них крутила бы пул зря, не вылечив запрос.
   assert.strictEqual(rotateReason(403, Buffer.from('{"error":{"message":"quota exceeded for this model"}}')), null, 'просто quota ≠ нет денег');

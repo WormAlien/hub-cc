@@ -511,6 +511,7 @@ routing/uncensoredlabs-autoreg.pid
 smailpro/_tr_form_dump.json
 routing/xingchi-sessions.json
 routing/xingchi-model-tests-cache.json*
+routing/jarvis-model-tests-cache.json*
 # Xingchi: профили браузера и снимки (куки, localStorage, тысячи файлов кеша).
 # Папки закрываем ДО первого прогона: там живая сессия кабинета.
 xingchi/profiles/

@@ -91,7 +91,7 @@ const BIFROST_INTERNAL_MARKER = process.env.BIFROST_INTERNAL_MARKER || 'abuse-hu
 const BIFROST_REQUEST_TOKEN_CARRIER = 'x-bf-eh-x-abuse-hub-request-token';
 const INTERNAL_REQUEST_TOKEN_HEADER = 'x-abuse-hub-request-token';
 const BIFROST_PROVIDER = 'abuse-hub';
-const OPENAI_BODY_MAX_BYTES = 16 * 1024 * 1024;
+const OPENAI_BODY_MAX_BYTES = 64 * 1024 * 1024;
 const OPENAI_SSE_LINE_MAX_BYTES = 1 * 1024 * 1024;
 const requestCancellationRegistry = createRequestCancellationRegistry({
     hardTtlMs: UPSTREAM_TIMEOUT_MS + 60000,
@@ -746,8 +746,11 @@ function readBoundedBody(req, { maxBytes = OPENAI_BODY_MAX_BYTES } = {}) {
             if (settled) return;
             bytes += chunk.length;
             if (bytes > maxBytes) {
-                fail(Object.assign(new Error('Request body is too large.'), { status: 400, code: 'invalid_request' }));
-                req.destroy();
+                // 🔴 18.12.2026: не рвём сокет через req.destroy() — иначе клиент
+                // (OpenCode) получает ECONNRESET и не видит наш ответ. Дожидаемся
+                // конца тела (отбрасывая данные) и отвечаем честным 413.
+                fail(Object.assign(new Error('Request body is too large.'), { status: 413, code: 'payload_too_large' }));
+                req.resume();
                 return;
             }
             chunks.push(chunk);
@@ -1472,6 +1475,11 @@ async function openAiChat(req, res) {
         // Клиенту отдаём обезличенный текст, но причину пишем в лог: 12.11 Hermes получал
         // «Invalid request.» и искать было нечего - настоящая ошибка (неизвестная модель,
         // ошибка разбора тела) жила только в стеке процесса.
+        if (error.status === 413) {
+            log(`openai ingress 413: ${error.message}`);
+            return openAiError(res, 413, 'payload_too_large',
+                `Request body exceeds ${Math.round(OPENAI_BODY_MAX_BYTES / (1024 * 1024))} MB limit.`);
+        }
         log(`openai ingress 400: ${error.code || error.name || 'error'}: ${error.message}`);
         return openAiError(res, error.status || 400, error.code || 'invalid_request', 'Invalid request.');
     }

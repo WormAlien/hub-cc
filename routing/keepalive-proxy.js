@@ -3969,23 +3969,25 @@ const server = http.createServer((req, res) => {
               + `похоже, канала под модель нет — повтор не поможет, отдаю ошибку клиенту `
               + `(${buf.toString('utf8').slice(0, 100)})`);
           }
-          // 🔴 18.12.2026: `429 RPS limit exceeded, limit=5 (base=5)` — троттлинг вендора
-          // на ключ (замер 18.12: 5 запросов/сек, шестой — 429, другой ключ пула даёт свои
-          // 5/сек). В exact-режиме (боевой путь front door) любой не-200 уходил клиенту без
-          // повтора, и OpenCode видел «Upstream request failed.». Сначала берём другой живой
-          // ключ пула (для gemini — вне группы default) и повторяем ТОТ ЖЕ запрос сразу;
-          // свободного нет — ждём и повторяем тем же ключом. Тело заморожено, не меняется.
-          if (exactMode && status === 429 && /RPS limit/i.test(buf.toString('utf8'))) {
+          // 🔴 18.12.2026: троттлинг вендора `429` в exact-режиме (боевой путь front door).
+          // Вендор отдаёт две формулировки: `RPS limit exceeded, limit=5 (base=5)` и
+          // `request rate limit exceeded; please retry later` (последняя приходит на
+          // одиночный запрос тоже — проба 18.12: 429, через 2.5с 200). Любой не-200
+          // в exact-режиме раньше уходил клиенту без повтора, и OpenCode видел
+          // «Upstream request failed.». Сначала берём другой живой ключ пула (для gemini —
+          // вне группы default) и повторяем ТОТ ЖЕ запрос; свободного нет — ждём и
+          // повторяем тем же ключом. Тело заморожено, не меняется.
+          if (exactMode && status === 429 && /RPS limit|request rate limit/i.test(buf.toString('utf8'))) {
             if (exactRateLimitRetries < 4) {
               const alt = spareKeyFor(sentKey, triedKeys, isGeminiModel(exactModel) ? { notGroup: 'default' } : {});
               if (alt) { keyOverride = alt; triedKeys.add(alt); }
               exactRateLimitRetries += 1;
               bonusAttempts += 1;
               activeSet.delete(upReq);
-              // Окно RPS у вендора — секунда: ждём чуть больше, даже если взяли другой
-              // ключ (он мог быть в том же всплеске от соседнего хода OpenCode).
-              const wait = 1100;
-              log(`${req.method} ${reqPath} exact route: 429 RPS limit — повтор #${exactRateLimitRetries}${alt ? ' другим ключом пула' : ''} через ${wait}мс`);
+              // Окно RPS у вендора — секунда; `request rate limit exceeded` держится дольше
+              // (проба: 429 → через 2.5с 200), поэтому ждём 1500мс с нарастанием.
+              const wait = 1500 * exactRateLimitRetries;
+              log(`${req.method} ${reqPath} exact route: 429 rate limit — повтор #${exactRateLimitRetries}${alt ? ' другим ключом пула' : ''} через ${wait}мс`);
               setTimeout(() => { if (!aborted && !finished) makeUpstream('rps retry'); }, wait);
               return;
             }
@@ -5309,13 +5311,13 @@ if (process.argv[2] === 'selftest') {
     'событие зарегистрировано в закрытом списке event-store — иначе ev.note молча ничего не пишет');
   assert.ok(/if \(status === 402\) \{/.test(holdSrc),
     '402 перехватывается отдельной веткой (в shouldRetryStatus его нет и быть не должно)');
-  // 🔴 18.12.2026: `429 RPS limit exceeded, limit=5` от вендора. В exact-режиме (боевой
-  // путь front door) любой не-200 раньше уходил клиенту без повтора, и OpenCode видел
-  // «Upstream request failed.». Повтор того же замороженного тела — до 3 раз.
-  assert.ok(/if \(exactMode && status === 429 && \/RPS limit\/i\.test\(buf\.toString\('utf8'\)\)\)/.test(holdSrc),
-    'exact-режим снова отдаёт 429 RPS limit клиенту без повтора');
+  // 🔴 18.12.2026: `429 RPS limit exceeded` и `429 request rate limit exceeded` от вендора.
+  // В exact-режиме (боевой путь front door) любой не-200 раньше уходил клиенту без повтора,
+  // и OpenCode видел «Upstream request failed.». Повтор того же замороженного тела.
+  assert.ok(/if \(exactMode && status === 429 && \/RPS limit\|request rate limit\/i\.test\(buf\.toString\('utf8'\)\)\)/.test(holdSrc),
+    'exact-режим снова отдаёт 429 rate limit клиенту без повтора');
   assert.ok(/exactRateLimitRetries < 4/.test(holdSrc),
-    'у повтора 429 RPS limit должен быть конечный бюджет');
+    'у повтора 429 rate limit должен быть конечный бюджет');
   assert.ok(/exactRateLimitExhausted\(\)/.test(holdSrc),
     'после исчерпания повторов 429 уходит клиенту честным 429, а не 503/обрывом');
   // 🪤 Exact-маршрут держит неизменными модель и тело, но НЕ аккаунт: ключ в заголовке

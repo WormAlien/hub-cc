@@ -2691,6 +2691,18 @@ const server = http.createServer((req, res) => {
     attemptReq.__rateBalanceLease = null;
     lease.release();
   };
+  // 🔴 18.12.2026: `429 RPS limit exceeded, limit=5 (base=5)` — троттлинг вендора на
+  // всплеск запросов. В exact-режиме (боевой путь front door) любой не-200 раньше
+  // уходил клиенту без повтора, и OpenCode видел «Upstream request failed.». Тело
+  // заморожено, модель и ключ те же — ждём и повторяем ТОТ ЖЕ запрос.
+  const exactRateLimitExhausted = () => {
+    log(`${req.method} ${reqPath} exact route: 429 RPS limit повторили ${exactRateLimitRetries} раз — отдаю клиенту`);
+    if (res.headersSent) { try { res.destroy(); } catch {} return; }
+    const error = { type: 'error', error: { type: 'rate_limit_error', code: 'rate_limit_exceeded',
+      message: 'Rate limit exceeded. Retry later.' } };
+    res.writeHead(429, { 'content-type': 'application/json; charset=utf-8', 'retry-after': '5' });
+    res.end(JSON.stringify(error));
+  };
   let rotating = false;           // ждём ответа дашборда — новых попыток не пускаем
   // Удержание запроса, пока лежит путь до шлюза (см. DEFAULT_CFG.holdMs). Бюджет свой,
   // отдельно и от maxAttempts, и от ротации: он мерит не «сколько раз спросили», а
@@ -2824,6 +2836,11 @@ const server = http.createServer((req, res) => {
   let exactBody = null;
   let exactTransport = null;
   let exactPreconnectRetried = false;
+  // 18.12.2026: вендор отвечает `429 RPS limit exceeded, limit=5` на всплеск запросов
+  // (OpenCode шлёт ход за ходом). В exact-режиме любой не-200 раньше уходил клиенту
+  // без повтора — и OpenCode показывал «Upstream request failed.». Тело заморожено,
+  // модель и ключ те же: ждём и повторяем ТОТ ЖЕ запрос.
+  let exactRateLimitRetries = 0;
 
   if (req.method === 'POST' && reqPath.replace(/\?.*$/, '') === '/__drain') return startDrain(res);
   if (!localAdapterCallerAllowed && !req.url.startsWith('/__')) {
@@ -3951,6 +3968,24 @@ const server = http.createServer((req, res) => {
             log(`${req.method} ${reqPath} -> быстрый отказ ${status} за ${fastFailMs}мс: `
               + `похоже, канала под модель нет — повтор не поможет, отдаю ошибку клиенту `
               + `(${buf.toString('utf8').slice(0, 100)})`);
+          }
+          // 🔴 18.12.2026: `429 RPS limit exceeded, limit=5 (base=5)` — троттлинг вендора
+          // на всплеск запросов (OpenCode). В exact-режиме (боевой путь front door) любой
+          // не-200 уходил клиенту без повтора, и OpenCode видел «Upstream request failed.»
+          // на каждом втором-третьем ходе. Тело заморожено, модель и ключ те же — ждём
+          // пару секунд и повторяем ТОТ ЖЕ запрос.
+          if (exactMode && status === 429 && /RPS limit/i.test(buf.toString('utf8'))) {
+            if (exactRateLimitRetries < 3) {
+              exactRateLimitRetries += 1;
+              bonusAttempts += 1;
+              activeSet.delete(upReq);
+              const wait = RETRY_DELAY_MS * exactRateLimitRetries;
+              log(`${req.method} ${reqPath} exact route: 429 RPS limit — повтор #${exactRateLimitRetries} через ${wait}мс`);
+              setTimeout(() => { if (!aborted && !finished) makeUpstream('rps retry'); }, wait);
+              return;
+            }
+            exactRateLimitExhausted();
+            return;
           }
           if (exactMode) {
             forwardBuffered(buf, headers);
@@ -5269,6 +5304,15 @@ if (process.argv[2] === 'selftest') {
     'событие зарегистрировано в закрытом списке event-store — иначе ev.note молча ничего не пишет');
   assert.ok(/if \(status === 402\) \{/.test(holdSrc),
     '402 перехватывается отдельной веткой (в shouldRetryStatus его нет и быть не должно)');
+  // 🔴 18.12.2026: `429 RPS limit exceeded, limit=5` от вендора. В exact-режиме (боевой
+  // путь front door) любой не-200 раньше уходил клиенту без повтора, и OpenCode видел
+  // «Upstream request failed.». Повтор того же замороженного тела — до 3 раз.
+  assert.ok(/if \(exactMode && status === 429 && \/RPS limit\/i\.test\(buf\.toString\('utf8'\)\)\)/.test(holdSrc),
+    'exact-режим снова отдаёт 429 RPS limit клиенту без повтора');
+  assert.ok(/exactRateLimitRetries < 3/.test(holdSrc),
+    'у повтора 429 RPS limit должен быть конечный бюджет');
+  assert.ok(/exactRateLimitExhausted\(\)/.test(holdSrc),
+    'после исчерпания повторов 429 уходит клиенту честным 429, а не 503/обрывом');
   // 🪤 Exact-маршрут держит неизменными модель и тело, но НЕ аккаунт: ключ в заголовке
   // меняет наш же keepalive. Пока ветка 402 была закрыта `!exactMode`, пул из пяти
   // аккаунтов по $0.10 стоял нетронутым, а клиент получал 402 (живой случай 24.11).

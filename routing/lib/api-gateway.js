@@ -904,8 +904,10 @@ function makeRedactedOpenAiError(status, code, publicModel, messageOverride) {
                 // 402 не глотаем в 503: это деньги провайдера, а не сбой. Клиент
                 // (Hermes) по коду 402 понимает «billing» и не повторяет запрос.
                 : status === 402 || code === 'insufficient_balance' ? 402
-                    : status === 504 && code === 'upstream_timeout' ? 504
-                        : 503;
+                    // 429 — троттлинг вендора (RPS limit): клиент ждёт и повторяет.
+                    : status === 429 || code === 'rate_limit_exceeded' ? 429
+                        : status === 504 && code === 'upstream_timeout' ? 504
+                            : 503;
     const normalizedCode = normalizedStatus === 403
         ? 'content_filtered'
         : normalizedStatus === 400
@@ -914,9 +916,11 @@ function makeRedactedOpenAiError(status, code, publicModel, messageOverride) {
                 ? 'model_not_found'
                 : normalizedStatus === 402
                     ? 'insufficient_balance'
-                    : normalizedStatus === 504
-                        ? 'upstream_timeout'
-                        : (code === 'api_gateway_busy' ? 'api_gateway_busy' : 'upstream_unavailable');
+                    : normalizedStatus === 429
+                        ? 'rate_limit_exceeded'
+                        : normalizedStatus === 504
+                            ? 'upstream_timeout'
+                            : (code === 'api_gateway_busy' ? 'api_gateway_busy' : 'upstream_unavailable');
     const fallbackMessage = normalizedStatus === 403
         ? 'The provider blocked this request by its content policy.'
         : normalizedStatus === 400
@@ -925,11 +929,13 @@ function makeRedactedOpenAiError(status, code, publicModel, messageOverride) {
                 ? 'Model not found.'
                 : normalizedStatus === 402
                     ? 'Provider account balance is exhausted. Add credits or switch to another provider.'
-                    : normalizedStatus === 504
-                        ? 'Upstream request timed out.'
-                        : normalizedCode === 'api_gateway_busy'
-                            ? 'API Gateway is busy.'
-                            : 'Upstream request failed.';
+                    : normalizedStatus === 429
+                        ? 'Rate limit exceeded. Retry later.'
+                        : normalizedStatus === 504
+                            ? 'Upstream request timed out.'
+                            : normalizedCode === 'api_gateway_busy'
+                                ? 'API Gateway is busy.'
+                                : 'Upstream request failed.';
     const message = (typeof messageOverride === 'string' && messageOverride.trim())
         ? messageOverride.trim()
         : fallbackMessage;

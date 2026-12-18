@@ -7133,6 +7133,24 @@ window.finNavCount = async () => {
           <p class="text-[10px] text-faint mt-2">Модели из живого каталога шлюза. Клик - выбрать для новых сессий · 📋 - команда для открытого окна. Публикация в API Gateway не меняет выбранную модель.</p>
         </div>
 
+        <!-- Групповая политика: DeepSeek → default-аккаунты, Gemini → core -->
+        <div id="ar-group-policy" class="rounded-xl bg-surface border border-line-soft p-4">
+          <div class="flex items-center justify-between gap-4">
+            <div class="min-w-0">
+              <h2 class="text-sm font-semibold tracking-tight">Группы аккаунтов: DeepSeek на default</h2>
+              <p class="text-[11px] leading-relaxed text-muted mt-0.5">DeepSeek и другие модели, доступные на default-аккаунтах, тратят их баланс; core-аккаунты остаются под Gemini. Выключено (по умолчанию) — как раньше: активный ключ или общий пул.</p>
+              <div id="ar-group-policy-state" class="text-[10px] font-mono text-faint mt-1">загрузка…</div>
+            </div>
+            <button id="ar-group-policy-toggle" type="button" role="switch" aria-checked="false"
+                    aria-label="DeepSeek на default-аккаунтах" onclick="arGroupPolicyToggle()"
+                    class="shrink-0 relative w-[51px] h-[44px] rounded-full disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-sky/50">
+              <span id="ar-group-policy-track" class="absolute left-0 top-[6px] w-[51px] h-[31px] rounded-full border border-line-soft bg-elevated transition-colors duration-200">
+                <span id="ar-group-policy-knob" class="absolute top-[2px] left-[2px] size-[25px] rounded-full bg-white shadow-md transition-all duration-200"></span>
+              </span>
+            </button>
+          </div>
+        </div>
+
         <!-- Model map (настраиваемый маппинг claude-тиров, как в GoRouter/Custom) -->
         <details id="ar-modelmap" class="rounded-xl bg-surface border border-line-soft">
           <summary class="cursor-pointer p-4 text-sm font-semibold tracking-tight select-none">Дополнительно - маппинг тиров</summary>
@@ -14383,7 +14401,7 @@ function showTab(name) {
   // сам в конце своего блока.
   if (name === 'grok' && typeof grokRenderSaved === 'function') { grokRenderSaved(); }
   if (name === 'conduit') { loadTgPool(); loadCdtActiveModel(); loadCdtModels(false); if (!state.loaded.conduit) { state.loaded.conduit = true; loadConduitSessions(false); } }
-  if (name === 'agentrouter') { if (!state.loaded.agentrouter) { state.loaded.agentrouter = true; loadArSessions(false); } arLoadKeepalive(); }
+  if (name === 'agentrouter') { if (!state.loaded.agentrouter) { state.loaded.agentrouter = true; loadArSessions(false); } arLoadKeepalive(); arGroupPolicyLoad(); }
   if (name === 'gorouter') { if (!state.loaded.gorouter) { state.loaded.gorouter = true; loadGoSessions(false); } goLoadKeepalive(); }
   if (name === 'justwoker') { if (!state.loaded.justwoker) { state.loaded.justwoker = true; loadJwSessions(false); } jwLoadKeepalive(); }
   if (name === 'seekai') { if (!state.loaded.seekai) { state.loaded.seekai = true; loadSkSessions(false); } skLoadKeepalive(); }
@@ -18797,6 +18815,52 @@ async function arSaveModelMap() {
       toast('✓ маппинг сохранён — прокси :20132/:20133 применит без рестарта', 'success', 4000);
     } else toast('Ошибка: ' + data.error, 'error');
   } catch (e) { toast('modelmap: ' + e.message, 'error'); }
+}
+
+// Групповая политика AgentRouter: DeepSeek (модель default) ходит с default-ключей,
+// чтобы не жечь баланс core под Gemini. Тумблер по умолчанию выключен.
+let AR_GROUP_POLICY_ON = false;
+function arGroupPolicyPaint(enabled, busy) {
+  AR_GROUP_POLICY_ON = !!enabled;
+  const btn = $('ar-group-policy-toggle'), track = $('ar-group-policy-track'), knob = $('ar-group-policy-knob'), label = $('ar-group-policy-state');
+  if (!btn || !track || !knob || !label) return;
+  btn.disabled = !!busy;
+  btn.setAttribute('aria-checked', enabled ? 'true' : 'false');
+  track.className = 'absolute left-0 top-[6px] w-[51px] h-[31px] rounded-full border transition-colors duration-200 '
+    + (enabled ? 'bg-[#34c759] border-[#34c759]' : 'bg-elevated border-line-soft');
+  knob.className = 'absolute top-[2px] size-[25px] rounded-full bg-white shadow-md transition-all duration-200 '
+    + (enabled ? 'left-[23px]' : 'left-[2px]');
+  label.textContent = busy ? 'сохраняю…'
+    : enabled ? 'включено · DeepSeek → default-аккаунты, Gemini → core' : 'выключено · активный ключ или общий пул';
+  label.className = 'text-[10px] font-mono mt-1 ' + (enabled ? 'text-[#34c759]' : 'text-faint');
+}
+async function arGroupPolicyLoad() {
+  try {
+    const r = await fetch('/__switch/api/ar/group-policy');
+    const d = await r.json().catch(() => null);
+    if (!r.ok || !d) throw new Error((d && d.error) || ('HTTP ' + r.status));
+    arGroupPolicyPaint(!!d.enabled, false);
+  } catch (e) {
+    const label = $('ar-group-policy-state'), btn = $('ar-group-policy-toggle');
+    if (btn) btn.disabled = true;
+    if (label) { label.textContent = 'ошибка чтения: ' + e.message; label.className = 'text-[10px] font-mono text-crimson mt-1'; }
+  }
+}
+async function arGroupPolicyToggle() {
+  const previous = AR_GROUP_POLICY_ON, next = !previous;
+  arGroupPolicyPaint(next, true);
+  try {
+    const r = await fetch('/__switch/api/ar/group-policy', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: next }),
+    });
+    const d = await r.json().catch(() => null);
+    if (!r.ok || !d || !d.ok) throw new Error((d && d.error) || ('HTTP ' + r.status));
+    arGroupPolicyPaint(!!d.enabled, false);
+    toast(d.enabled ? '✓ AgentRouter: DeepSeek уходит на default-аккаунты, Gemini остаётся на core' : 'AgentRouter: групповая политика выключена', 'success', 4000);
+  } catch (e) {
+    arGroupPolicyPaint(previous, false);
+    toast('групповая политика: ' + e.message, 'error', 5000);
+  }
 }
 
 // Keepalive конфиг мульти-запроса + статистика (GET /__state через __switch-мост).

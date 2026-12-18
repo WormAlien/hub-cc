@@ -9554,6 +9554,13 @@ const AR_DEFAULT_GRANT = 175;
 // Порог детекта ниже 25: сравниваем цифры, снятые в разные моменты, и между ними
 // мог утечь расход — точное равенство здесь недостижимо.
 const AR_CHECKIN_FILE = path.join(__dirname, 'ar-checkin.json');
+const AR_GROUP_POLICY_FILE = path.join(__dirname, 'runtime', 'ar-group-policy.json');
+function arGroupPolicyRead() {
+    try {
+        const j = JSON.parse(fs.readFileSync(AR_GROUP_POLICY_FILE, 'utf8').replace(/^﻿/, '')) || {};
+        return { enabled: j.enabled === true };
+    } catch { return { enabled: false }; }
+}
 const AR_CHECKIN_MIN_USD = 20;
 // Дольше этого «цифра не обновлялась» — рост выдачи нельзя привязать к одному моменту
 // (см. блок детекта чек-ина в newapiApplyBalance). Сутки = одно окно подарка.
@@ -16259,6 +16266,27 @@ async function handleArModelMap(req, res) {
             return jsonRes(res, 200, { ok: true, modelMap: mm });
         }
         jsonRes(res, 200, { ok: true, modelMap: arReadModelMap() });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+
+// ───── Групповая политика AgentRouter ─────────────────────────────────────
+// Тумблер на вкладке: DeepSeek (модель, доступная в группе default) ходит с
+// default-ключей, чтобы не жечь баланс core-аккаунтов, которые нужны под Gemini.
+// По умолчанию ВЫКЛ: у части пользователей core-аккаунтов нет вовсе.
+// Файл — routing/runtime/ar-group-policy.json (runtime игнорируется git).
+async function handleArGroupPolicy(req, res) {
+    try {
+        if (req.method === 'GET') {
+            return jsonRes(res, 200, { ok: true, ...arGroupPolicyRead() });
+        }
+        if (req.method !== 'POST') return jsonRes(res, 405, { error: 'GET или POST' });
+        if (!hubWriteGuard(req, res)) return;
+        const body = await readJsonBody(req);
+        if (typeof body.enabled !== 'boolean') return jsonRes(res, 400, { error: 'enabled должен быть boolean' });
+        const cfg = { enabled: body.enabled };
+        durableWriteJson(AR_GROUP_POLICY_FILE, cfg);
+        logLine(`agentrouter group policy: ${cfg.enabled ? 'ON (DeepSeek → default, Gemini → core)' : 'OFF'}`);
+        return jsonRes(res, 200, { ok: true, ...cfg });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
 
@@ -46795,6 +46823,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/ar/set-model') return handleArSetModel(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/ar/modelmap') return handleArModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ar/modelmap') return handleArModelMap(req, res);
+    if ((req.method === 'GET' || req.method === 'POST') && req.url === '/__switch/api/ar/group-policy') return handleArGroupPolicy(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ar/set-balance') return handleArSetBalance(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ar/map-profiles') return handleArMapProfiles(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ar/set-github') return handleArSetGithub(req, res);

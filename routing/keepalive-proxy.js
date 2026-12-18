@@ -161,23 +161,109 @@ const rateBalance = createRateBalancePolicy({
 let poolKeyLogged = '';                       // чтобы «взял из пула» не сыпалось в лог каждый запрос
 // Свободный ключ того же пула для ОДНОГО субагентского запроса. Активный файл не трогаем.
 // Предпочитаем наибольший остаток, исключаем уже опробованные и мёртвые.
-function spareKeyFor(current, tried, opts = {}) {
-    if (!SESSIONS_FILE) return '';
+function spareKeyFromRows(rows, current, tried, opts = {}) {
     const avoidGroup = opts.notGroup ? String(opts.notGroup) : '';
-    const rows = activeKeyLib.poolAccounts(SESSIONS_FILE)
-        .filter(x => x && x.api_key && String(x.api_key).trim() && x.status !== 'dead'
-            // Группа аккаунта в пуле появляется из /api/user/self (см. дашборд).
-            // Неизвестная группа не исключается: отсекаем только доказанно неподходящую.
-            && !(avoidGroup && x.group === avoidGroup));
-    const keys = [...new Set(rows.map(x => String(x.api_key).trim()))]
+    const onlyGroup = opts.onlyGroup ? String(opts.onlyGroup) : '';
+    const filtered = (rows || []).filter(x => x && x.api_key && String(x.api_key).trim() && x.status !== 'dead'
+        // Группа аккаунта в пуле появляется из /api/user/self (см. дашборд).
+        // Неизвестная группа не исключается: отсекаем только доказанно неподходящую.
+        && !(avoidGroup && x.group === avoidGroup)
+        && !(onlyGroup && x.group !== onlyGroup));
+    const keys = [...new Set(filtered.map(x => String(x.api_key).trim()))]
         .filter(k => k !== current && !(tried && tried.has(k)));
     if (!keys.length) return '';
     const bal = k => {
-        const row = rows.find(x => String(x.api_key).trim() === k);
+        const row = filtered.find(x => String(x.api_key).trim() === k);
         const n = Number(row && row.balance);
         return Number.isFinite(n) ? n : 0;
     };
     return keys.sort((a, b) => bal(b) - bal(a))[0];
+}
+function spareKeyFor(current, tried, opts = {}) {
+    if (!SESSIONS_FILE) return '';
+    return spareKeyFromRows(activeKeyLib.poolAccounts(SESSIONS_FILE), current, tried, opts);
+}
+
+// ── Групповая политика AgentRouter: DeepSeek → default, Gemini → core ────────
+// 18.12.2026: группа `default` видит только deepseek-v4.1-flash (замер: core —
+// deepseek/gemini-4-carbon/gemini-4-neon, default — deepseek). Тумблер на вкладке
+// (по умолчанию ВЫКЛ: у части пользователей core-аккаунтов нет вовсе, и без
+// фолбэка DeepSeek у них не работал бы). Включённый: модель, доступная на default,
+// уходит с default-ключа (баланс core остаётся под Gemini); Gemini — с core.
+const AR_GROUP_POLICY_FILE = process.env.AR_GROUP_POLICY_FILE
+    || path.join(__dirname, 'runtime', 'ar-group-policy.json');
+const arGroupPolicyCache = { mtime: -1, data: null };
+function arGroupPolicy() {
+    // Без пула (SESSIONS_FILE) группе взяться неоткуда: не читаем даже файл — иначе
+    // изолированные прогоны keepalive видят лишнее обращение к состоянию владельца.
+    if (IS_SELFTEST || !SESSIONS_FILE) return { enabled: false };
+    try {
+        const st = fs.statSync(AR_GROUP_POLICY_FILE);
+        if (arGroupPolicyCache.data && arGroupPolicyCache.mtime === st.mtimeMs) return arGroupPolicyCache.data;
+        const j = JSON.parse(fs.readFileSync(AR_GROUP_POLICY_FILE, 'utf8').replace(/^﻿/, '')) || {};
+        arGroupPolicyCache.mtime = st.mtimeMs;
+        arGroupPolicyCache.data = { enabled: j.enabled === true };
+        return arGroupPolicyCache.data;
+    } catch { return { enabled: false }; }
+}
+// Каталог моделей группы default (кэш 5 минут). Пока не загружен — только глубокий
+// фолбэк по имени `deepseek` (замер: единственная модель default).
+const arDefaultModels = { ids: null, at: 0, fetching: false };
+function arDefaultGroupHas(model) {
+    const bare = String(model || '').replace(/\s*\[[^\]]*\]\s*$/, '').trim();
+    if (!bare || isGeminiModel(bare)) return false;
+    if (arDefaultModels.ids) {
+        if (Date.now() - arDefaultModels.at > 300_000) refreshArDefaultModels();
+        return arDefaultModels.ids.has(bare);
+    }
+    refreshArDefaultModels();
+    return /^deepseek/i.test(bare);
+}
+function refreshArDefaultModels() {
+    if (arDefaultModels.fetching || !SESSIONS_FILE) return;
+    let key = '';
+    try {
+        const row = activeKeyLib.poolAccounts(SESSIONS_FILE)
+            .find(x => x && x.api_key && String(x.api_key).trim() && x.status !== 'dead' && x.group === 'default');
+        key = row ? String(row.api_key).trim() : '';
+    } catch { /* пул недоступен */ }
+    if (!key) return;
+    arDefaultModels.fetching = true;
+    try {
+        const req = upRequester({
+            hostname: upstream.hostname,
+            port: upstream.port || (upstream.protocol === 'https:' ? 443 : 80),
+            method: 'GET',
+            path: `${upBase}/v1/models`,
+            headers: Object.assign({ accept: 'application/json', 'accept-encoding': 'identity',
+                authorization: `Bearer ${key}`, 'x-api-key': key }, CC_FALLBACK_HEADERS),
+            timeout: 10000,
+        }, (res) => {
+            const chunks = [];
+            res.on('data', (c) => chunks.push(c));
+            res.on('end', () => {
+                try {
+                    const doc = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+                    const list = Array.isArray(doc.data) ? doc.data : [];
+                    const ids = list.map((x) => String((x && (x.id || x.name)) || x || '')).filter(Boolean);
+                    if (ids.length) { arDefaultModels.ids = new Set(ids); arDefaultModels.at = Date.now(); }
+                } catch (e) { /* каталог default недоступен — остаётся фолбэк по имени */ }
+                arDefaultModels.fetching = false;
+            });
+            res.on('error', () => { arDefaultModels.fetching = false; });
+        });
+        req.on('timeout', () => { req.destroy(new Error('timeout')); });
+        req.on('error', () => { arDefaultModels.fetching = false; });
+        req.end();
+    } catch (e) { arDefaultModels.fetching = false; }
+}
+// Куда брать ключ для модели при повторах: gemini — вне default; модель, доступная
+// на default (при включённой политике), — только default; иначе — общий пул.
+function spareKeyOptsFor(model) {
+    const bare = String(model || '').replace(/\s*\[[^\]]*\]\s*$/, '').trim();
+    if (isGeminiModel(bare)) return { notGroup: 'default' };
+    if (AGENTROUTER_UPSTREAM && arGroupPolicy().enabled && arDefaultGroupHas(bare)) return { onlyGroup: 'default' };
+    return {};
 }
 
 // 🔀 Раскидка основных запросов по живым ключам пула (KEY_SPREAD=1, включается env'ом
@@ -3979,7 +4065,7 @@ const server = http.createServer((req, res) => {
           // повторяем тем же ключом. Тело заморожено, не меняется.
           if (exactMode && status === 429 && /RPS limit|request rate limit/i.test(buf.toString('utf8'))) {
             if (exactRateLimitRetries < 4) {
-              const alt = spareKeyFor(sentKey, triedKeys, isGeminiModel(exactModel) ? { notGroup: 'default' } : {});
+              const alt = spareKeyFor(sentKey, triedKeys, spareKeyOptsFor(exactModel));
               if (alt) { keyOverride = alt; triedKeys.add(alt); }
               exactRateLimitRetries += 1;
               bonusAttempts += 1;
@@ -4462,6 +4548,26 @@ const server = http.createServer((req, res) => {
         && cfg.jsonHoldMs > 0 && jsonTimer === null
         && req.method === 'POST' && /^\/v1\/messages(\?|$)/.test(reqPath) && !isCountTokens(req.method, reqPath)) {
       jsonTimer = setTimeout(commitJson, cfg.jsonHoldMs);
+    }
+    // Групповая политика AgentRouter (тумблер на вкладке, по умолчанию ВЫКЛ).
+    // Включена и модель есть на default (DeepSeek): берём ключ группы default, чтобы
+    // не жечь баланс core-аккаунтов; если default-ключа в пуле нет — оставляем как
+    // было (у пользователя без core-аккаунтов всё продолжает работать).
+    if (AGENTROUTER_UPSTREAM && !keyOverride && arGroupPolicy().enabled && clientModel && !isGeminiModel(clientModel)
+        && arDefaultGroupHas(clientModel)) {
+      const activeNow = activeKeyNow();
+      const activeGroup = poolGroupOf(activeNow);
+      if (activeGroup !== 'default') {
+        const alt = spareKeyFor(activeNow, triedKeys, { onlyGroup: 'default' });
+        if (alt) {
+          keyOverride = alt;
+          triedKeys.add(alt);
+          stats.keyFallbacks += 1;
+          log(`${req.method} ${reqPath} группа default (политика): активный ключ не default — беру ключ пула default (***${String(activeNow).slice(-6)} → ***${String(alt).slice(-6)})`);
+        } else {
+          log(`${req.method} ${reqPath} группа default (политика): в пуле нет живого default-ключа — иду активным ключом`);
+        }
+      }
     }
     // Gemini живёт только на аккаунтах вне группы `default` (замер 05.12.2026: у `default`
     // модели нет даже в каталоге). Активный ключ мог быть выбран на такой аккаунт — тогда
@@ -5320,6 +5426,32 @@ if (process.argv[2] === 'selftest') {
     'у повтора 429 rate limit должен быть конечный бюджет');
   assert.ok(/exactRateLimitExhausted\(\)/.test(holdSrc),
     'после исчерпания повторов 429 уходит клиенту честным 429, а не 503/обрывом');
+  // 🔴 18.12.2026: групповая политика AgentRouter (DeepSeek → default-ключи, Gemini → core).
+  // Включённая политика обязана выбирать ключ по группе; выключенная — вести себя как раньше.
+  {
+    const rows = [
+      { api_key: 'sk-k1-core', group: 'core', status: 'live', balance: 100 },
+      { api_key: 'sk-k2-default', group: 'default', status: 'live', balance: 50 },
+      { api_key: 'sk-k3-core', group: 'core', status: 'live', balance: 80 },
+      { api_key: 'sk-k4-default', group: 'default', status: 'live', balance: 70 },
+    ];
+    assert.strictEqual(spareKeyFromRows(rows, '', null, { onlyGroup: 'default' }), 'sk-k4-default',
+      'onlyGroup=default выбирает default-ключ');
+    assert.strictEqual(spareKeyFromRows(rows, '', null, { notGroup: 'default' }), 'sk-k1-core',
+      'notGroup=default выбирает core-ключ');
+    assert.strictEqual(spareKeyFromRows(rows, 'sk-k4-default', null, { onlyGroup: 'default' }), 'sk-k2-default',
+      'занятый default-ключ пропускается, берётся следующий default');
+    assert.strictEqual(spareKeyFromRows(rows, '', null, {}), 'sk-k1-core',
+      'без ограничения — самый жирный ключ пула (как раньше)');
+    assert.strictEqual(spareKeyFromRows(rows, '', null, { onlyGroup: 'definitely-absent' }), '',
+      'нет ключа в запрошенной группе — пустая строка, а не падение');
+    assert.ok(/spareKeyOptsFor\(exactModel\)/.test(holdSrc),
+      'повтор 429 rate limit в exact-режиме должен уважать групповую политику');
+    assert.ok(/arGroupPolicy\(\)\.enabled/.test(holdSrc),
+      'групповая политика ни к чему не подключена');
+    assert.ok(/AR_GROUP_POLICY_FILE/.test(holdSrc),
+      'файл групповой политики не определён');
+  }
   // 🪤 Exact-маршрут держит неизменными модель и тело, но НЕ аккаунт: ключ в заголовке
   // меняет наш же keepalive. Пока ветка 402 была закрыта `!exactMode`, пул из пяти
   // аккаунтов по $0.10 стоял нетронутым, а клиент получал 402 (живой случай 24.11).

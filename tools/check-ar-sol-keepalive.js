@@ -576,7 +576,7 @@ test('AgentRouter balance rotation changes only the fixture account and keeps th
             assert.deepEqual(f.record.generations.map(call => call.body.model), [model, model]);
             assert.deepEqual(f.record.generations.map(call => call.fixtureAuthorization), ['Bearer fixture-before', 'Bearer fixture-after']);
             assert.deepEqual(f.record.dashboard, [{ method: 'POST', path: '/__switch/api/ar/rotate',
-                body: { reason: 'out-of-balance', fromKey: 'fixture-before', needUsd: null, leftUsd: null } }]);
+                body: { reason: 'out-of-balance', fromKey: 'fixture-before', needUsd: null, leftUsd: null, model } }]);
             assert.equal(fs.readFileSync(f.file('absent-key.txt'), 'utf8'), 'fixture-after', 'read back only the explicitly isolated account file');
             const state = await f.state();
             assert.equal(state.stats.rotations, 1);

@@ -271,12 +271,28 @@ function normalizeModelName(rawModel, bk) {
   return m.toLowerCase();
 }
 
+// Скорость gemini-4-carbon на AgentRouter: вендор отдаёт ответ не-стримом, поэтому
+// `ms` — это префилл промпта (сотни тысяч входных токенов) + генерация. Считаем
+// префилл по замеренной скорости ~15000 ток/с и вычитаем из `ms`; остаток — время
+// генерации. Если остаток < 300мс — оценка ненадёжна, падаем на обычную формулу.
+const GEMINI_PREFILL_TOK_S = 15000;
+const GEMINI_MIN_GEN_MS = 300;
+function geminiDenomMs(entry) {
+  const model = String(entry.am || entry.m || '').toLowerCase();
+  if (!model.includes('gemini')) return null;
+  const ms = Number(entry.ms);
+  const inTok = Number(entry.in) || 0;
+  const genMs = ms - (inTok / GEMINI_PREFILL_TOK_S) * 1000;
+  return genMs >= GEMINI_MIN_GEN_MS ? genMs : null;
+}
+
 function measureRate(entry) {
   const ms = Number(entry.ms);
   const out = Number(entry.out);
   if (!Number.isFinite(ms) || ms <= 0) return null;
   if (!Number.isFinite(out) || out < 0) return null;
-  const rate = out / (ms / 1000);
+  const denom = geminiDenomMs(entry) ?? ms;
+  const rate = out / (denom / 1000);
   if (!Number.isFinite(rate) || rate > TOKPS_CAP) return null;
   return Math.round(rate);
 }

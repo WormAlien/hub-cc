@@ -411,6 +411,58 @@ function trimHistory(respReq) {
     };
 }
 
+// ══════════════════════ ПОЧИНКА ПАР ВЫЗОВОВ ══════════════════════
+
+const TOOL_OUTPUT_PLACEHOLDER = '[Tool execution cancelled or no output recorded]';
+
+// Площадка требует, чтобы вызов инструмента и его вывод шли парой: осиротевший
+// `function_call_output` отбивается 400 «No tool call found» (замер 13.12.2026).
+// Симметричный случай - вызов без ответа (агент оборвался между вызовом и
+// результатом) - публичный релей закрывает заглушкой, чтобы модель видела
+// «инструмент не выполнился», а не падала вся история.
+//
+// Чиним ДО отправки и только в chat-пути: Claude Code-маршрут уже переживает
+// обрезку и его поведение без живой приёмки не меняем (площадка лежала 17.12).
+function repairToolPairs(items) {
+    const list = Array.isArray(items) ? items : [];
+    const called = new Set();
+    for (const item of list) if (item && item.type === 'function_call' && item.call_id) called.add(item.call_id);
+    const answered = new Set();
+    for (const item of list) {
+        if (item && item.type === 'function_call_output' && called.has(item.call_id)) answered.add(item.call_id);
+    }
+    const out = [];
+    const emitted = new Set();
+    let changed = false;
+    for (const item of list) {
+        if (!item || typeof item !== 'object') { out.push(item); continue; }
+        if (item.type === 'function_call') {
+            out.push(item);
+            if (!answered.has(item.call_id)) {
+                changed = true;
+                out.push({ type: 'function_call_output', call_id: item.call_id, output: TOOL_OUTPUT_PLACEHOLDER });
+            }
+            continue;
+        }
+        if (item.type === 'function_call_output') {
+            if (called.has(item.call_id) && !emitted.has(item.call_id)) {
+                emitted.add(item.call_id);
+                out.push(item);
+            } else {
+                changed = true;
+                const text = typeof item.output === 'string' ? item.output : JSON.stringify(item.output ?? '');
+                out.push({
+                    role: 'user',
+                    content: [{ type: 'input_text', text: `Tool output (${item.call_id || 'unknown'}): ${text}` }],
+                });
+            }
+            continue;
+        }
+        out.push(item);
+    }
+    return { items: changed ? out : list, changed };
+}
+
 function convertClaudeToResponses(claudeReq) {
     const input = [];
     const sys = systemToText(claudeReq.system);
@@ -500,6 +552,210 @@ function convertClaudeToResponses(claudeReq) {
     return req;
 }
 
+// ══════════════════════ OPENAI CHAT → RESPONSES ══════════════════════
+//
+// Зачем второй протокол. Площадка принимает только `/v1/responses`, а половина
+// наших клиентов (Hermes в chat_completions-режиме, OpenCode, Cursor-подобные,
+// простой curl) говорит `/v1/chat/completions`. До этого конвертера такой клиент
+// упирался в 404 и шёл мимо Xingchi, хотя квота на аккаунтах есть.
+//
+// 🔴 Диалект чата отличается от Anthropic в трёх местах, и это не косметика:
+//   1. tools плоские ({type:'function', function:{...}}) - вложенный function;
+//   2. вывод инструмента приходит отдельным сообщением `role:'tool'` с
+//      `tool_call_id`, а не блоком `tool_result` внутри user-сообщения;
+//   3. `response_format` переводится в `text.format`, а не в Anthropic-поле.
+// Поэтому это отдельные функции, а не переиспользование claude-ветки.
+
+const CHAT_DEFAULT_INSTRUCTIONS = 'You are a helpful assistant.';
+
+function chatTextOf(content) {
+    if (typeof content === 'string') return content;
+    if (Array.isArray(content)) {
+        return content.map(p => {
+            if (typeof p === 'string') return p;
+            if (p && typeof p.text === 'string') return p.text;
+            return '';
+        }).join('');
+    }
+    if (content && typeof content.text === 'string') return content.text;
+    return '';
+}
+
+// Части user-сообщения: текст и картинки. Площадка ждёт `input_image.image_url`
+// строкой, а в чате `image_url` может быть и объектом с `detail`.
+function chatUserParts(content) {
+    if (!Array.isArray(content)) {
+        return [{ type: 'input_text', text: chatTextOf(content) }];
+    }
+    const parts = [];
+    const pendingText = [];
+    const flush = () => {
+        if (!pendingText.length) return;
+        parts.push({ type: 'input_text', text: pendingText.join('') });
+        pendingText.length = 0;
+    };
+    for (const part of content) {
+        if (typeof part === 'string') { pendingText.push(part); continue; }
+        if (!part || typeof part !== 'object') continue;
+        if (part.type === 'image_url') {
+            const field = part.image_url;
+            const url = typeof field === 'string' ? field : (field && field.url);
+            if (typeof url === 'string' && /^(https?:|data:)/.test(url)) {
+                flush();
+                const image = { type: 'input_image', image_url: url };
+                if (field && typeof field === 'object' && typeof field.detail === 'string' && field.detail) {
+                    image.detail = field.detail;
+                }
+                parts.push(image);
+            }
+            continue;
+        }
+        if (typeof part.text === 'string') pendingText.push(part.text);
+    }
+    flush();
+    return parts.length ? parts : [{ type: 'input_text', text: '' }];
+}
+
+function chatToolToResponses(tool) {
+    if (!tool || typeof tool !== 'object') return null;
+    const fn = tool.function && typeof tool.function === 'object' ? tool.function : null;
+    if (!fn || !fn.name) return null;
+    const out = { type: 'function', name: fn.name };
+    if (fn.description != null) out.description = String(fn.description);
+    // `additionalProperties: false` площадка любит так же, как и Anthropic-путь:
+    // без него строгая схема ломается на необъявленных полях.
+    out.parameters = fn.parameters && typeof fn.parameters === 'object'
+        ? { ...fn.parameters, additionalProperties: false }
+        : { type: 'object', properties: {}, additionalProperties: false };
+    return out;
+}
+
+function chatToolChoiceToResponses(choice) {
+    if (choice == null) return undefined;
+    if (typeof choice === 'string') return choice;            // auto | none | required
+    if (typeof choice === 'object') {
+        const name = (choice.function && choice.function.name) || choice.name;
+        if (typeof name === 'string' && name) return { type: 'function', name };
+    }
+    return undefined;
+}
+
+// `response_format` чата → `text.format` Responses. Неизвестный формат не
+// выдумываем: лучше не прислать поле, чем уронить запрос 400.
+function chatResponseFormatToText(format) {
+    if (!format || typeof format !== 'object') return null;
+    if (format.type === 'text') return { format: { type: 'text' } };
+    if (format.type === 'json_object') return { format: { type: 'json_object' } };
+    if (format.type === 'json_schema' && format.json_schema && typeof format.json_schema === 'object') {
+        const spec = format.json_schema;
+        const out = { type: 'json_schema' };
+        for (const field of ['name', 'description', 'schema', 'strict']) {
+            if (spec[field] !== undefined) out[field] = spec[field];
+        }
+        return { format: out };
+    }
+    return null;
+}
+
+function convertChatToResponses(chatReq) {
+    const messages = Array.isArray(chatReq && chatReq.messages) ? chatReq.messages : [];
+    const instructions = [];
+    const input = [];
+
+    for (const msg of messages) {
+        if (!msg || typeof msg !== 'object') continue;
+        const role = msg.role;
+        if (role === 'system' || role === 'developer') {
+            const text = chatTextOf(msg.content);
+            if (text) instructions.push(text);
+            continue;
+        }
+        if (role === 'user') {
+            input.push({ role: 'user', content: chatUserParts(msg.content) });
+            continue;
+        }
+        if (role === 'assistant') {
+            const text = chatTextOf(msg.content);
+            const calls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
+            if (text) input.push({ role: 'assistant', content: [{ type: 'output_text', text }] });
+            for (const call of calls) {
+                const fn = call && call.function;
+                if (!fn) continue;
+                const rawArgs = typeof fn.arguments === 'string' ? fn.arguments : JSON.stringify(fn.arguments ?? {});
+                input.push({
+                    type: 'function_call',
+                    call_id: responsesCallId(call.id || call.call_id || ''),
+                    name: fn.name || '',
+                    arguments: rawArgs.trim() || '{}',
+                });
+            }
+            // Вызов без текста и без ответа инструмента - половина пары; починка ниже.
+            continue;
+        }
+        if (role === 'tool') {
+            const raw = typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content ?? '');
+            input.push({
+                type: 'function_call_output',
+                call_id: responsesCallId(msg.tool_call_id || msg.call_id || ''),
+                output: raw || '(empty)',
+            });
+            continue;
+        }
+    }
+
+    // Пары вызов/вывод чиним здесь, а не в trimHistory: чат-клиенты присылают
+    // обрезанную историю чаще, чем Claude Code, и площадка на ней отвечает 400.
+    const repaired = repairToolPairs(input);
+
+    const body = {
+        model: stripWindow(chatReq.model),
+        input: repaired.items,
+        store: false,
+    };
+    if (instructions.length) body.instructions = instructions.join('\n\n');
+    else body.instructions = CHAT_DEFAULT_INSTRUCTIONS;
+
+    const maxOut = chatReq.max_completion_tokens ?? chatReq.max_tokens;
+    body.max_output_tokens = Math.max(RESPONSES_MIN_OUTPUT_TOKENS,
+        Math.min(Number(maxOut) || 4096, MAX_TOKENS_LIMIT));
+    body.stream = true;   // площадка принимает только стрим; наружу отдаём как просили
+    if (chatReq.temperature !== undefined) body.temperature = chatReq.temperature;
+    if (chatReq.top_p !== undefined) body.top_p = chatReq.top_p;
+    if (chatReq.parallel_tool_calls !== undefined) body.parallel_tool_calls = !!chatReq.parallel_tool_calls;
+
+    let effort = String(chatReq.reasoning_effort || '').toLowerCase();
+    if (reqHasImages(body)) effort = 'high';
+    if (!RESPONSES_REASONING_EFFORTS.has(effort) || effort === 'none' || effort === 'minimal') effort = '';
+    if (effort) body.reasoning = { effort };
+
+    if (Array.isArray(chatReq.tools) && chatReq.tools.length) {
+        const tools = chatReq.tools.map(chatToolToResponses).filter(Boolean);
+        if (tools.length) body.tools = tools;
+    }
+    if (body.tools) {
+        const choice = chatToolChoiceToResponses(chatReq.tool_choice);
+        if (choice !== undefined) body.tool_choice = choice;
+    }
+    const text = chatResponseFormatToText(chatReq.response_format);
+    if (text) body.text = text;
+
+    return { body, changed: repaired.changed };
+}
+
+// `prompt_cache_key` для чат-клиента: та же логика «стабилен внутри диалога,
+// разный между диалогами». Без явного ключа и без x-session-id берём начало
+// инструкции и первого вопроса - этого достаточно, чтобы ходы не разъезжались.
+function chatCacheKeyOf(req, body) {
+    const headers = (req && req.headers) || {};
+    const sid = String(headers['x-session-id'] || '').trim();
+    if (sid && sid.length <= 120) return 'xc-sid-' + crypto.createHash('sha1').update(sid).digest('hex').slice(0, 24);
+    const firstUser = (body.input || []).find(item => item && item.role === 'user');
+    const head = firstUser ? JSON.stringify(firstUser.content || '').slice(0, 500) : '';
+    const sys = String(body.instructions || '').slice(0, 2000);
+    if (!sys && !head) return 'xc-default';
+    return 'xc-' + crypto.createHash('sha1').update(sys + '|' + head).digest('hex').slice(0, 24);
+}
+
 // ══════════════════════ RESPONSES → ANTHROPIC ══════════════════════
 
 function convertResponsesToClaude(resp, claudeReq) {
@@ -535,6 +791,82 @@ function convertResponsesToClaude(resp, claudeReq) {
         stop_reason: stopReason,
         stop_sequence: null,
         usage: responsesUsageToAnthropic(resp.usage),
+    };
+}
+
+// Usage Responses → Chat. Не переиспользуем responsesUsageToAnthropic: там поля
+// Anthropic (`input_tokens` без кэша), а чату нужны `prompt_tokens` со всей суммой
+// плюс `prompt_tokens_details.cached_tokens` отдельно.
+function responsesUsageToChat(rawUsage) {
+    const usage = rawUsage && typeof rawUsage === 'object' ? rawUsage : {};
+    const num = v => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
+    const prompt = num(usage.input_tokens);
+    const completion = num(usage.output_tokens);
+    const out = {
+        prompt_tokens: prompt,
+        completion_tokens: completion,
+        total_tokens: num(usage.total_tokens) || prompt + completion,
+    };
+    const inDetails = usage.input_tokens_details;
+    if (inDetails && typeof inDetails === 'object' && num(inDetails.cached_tokens)) {
+        out.prompt_tokens_details = { cached_tokens: num(inDetails.cached_tokens) };
+    }
+    const outDetails = usage.output_tokens_details;
+    if (outDetails && typeof outDetails === 'object' && num(outDetails.reasoning_tokens)) {
+        out.completion_tokens_details = { reasoning_tokens: num(outDetails.reasoning_tokens) };
+    }
+    return out;
+}
+
+function chatFinishReason(resp) {
+    const output = Array.isArray(resp && resp.output) ? resp.output : [];
+    if (output.some(item => item && item.type === 'function_call')) return 'tool_calls';
+    const details = resp && resp.incomplete_details;
+    if (details && typeof details === 'object') {
+        if (details.reason === 'max_output_tokens') return 'length';
+        if (details.reason === 'content_filter') return 'content_filter';
+    }
+    if (resp && resp.status === 'incomplete') return 'length';
+    return 'stop';
+}
+
+function convertResponsesToChat(resp, fallbackModel) {
+    const texts = [];
+    const toolCalls = [];
+    for (const item of (resp && resp.output) || []) {
+        if (!item || typeof item !== 'object') continue;
+        if (item.type === 'message') {
+            for (const part of item.content || []) {
+                if (!part) continue;
+                if ((part.type === 'output_text' || part.type === 'text') && typeof part.text === 'string') texts.push(part.text);
+                else if (part.type === 'refusal' && typeof part.refusal === 'string') texts.push(part.refusal);
+            }
+        } else if (item.type === 'function_call') {
+            toolCalls.push({
+                id: item.call_id || item.id || '',
+                type: 'function',
+                function: {
+                    name: item.name || '',
+                    arguments: typeof item.arguments === 'string' ? item.arguments : JSON.stringify(item.arguments ?? {}),
+                },
+            });
+        }
+        // reasoning-айтемы пропускаем: в chat-формате им соответствия нет.
+    }
+    const message = { role: 'assistant', content: texts.join('') };
+    if (toolCalls.length) message.tool_calls = toolCalls;
+    const created = Number(resp && (resp.created_at || resp.created));
+    return {
+        id: (resp && resp.id) || `chatcmpl_${Date.now()}`,
+        object: 'chat.completion',
+        created: Number.isFinite(created) && created > 0 ? Math.floor(created) : Math.floor(Date.now() / 1000),
+        model: (resp && resp.model) || fallbackModel || '',
+        choices: [{
+            index: 0,
+            message,
+            finish_reason: chatFinishReason(resp),
+        }],
+        usage: responsesUsageToChat(resp && resp.usage),
     };
 }
 
@@ -808,6 +1140,278 @@ function createResponsesEmitter(clientRes, claudeReq, { onTransientFail, onHardF
     };
 }
 
+// ══════════════════════ CHAT STREAM EMITTER ══════════════════════
+//
+// Claude-эмиттер выше отдаёт Anthropic-SSE и на chat-клиентов не годится. Этот
+// переводит события Responses в chunk-и `chat.completion.chunk`:
+// `delta.content` для текста, `delta.tool_calls[i]` для вызовов, финальный chunk
+// с `finish_reason` и `usage`.
+//
+// 🔴 Отдельная возня с уже отправленным текстом (`reconcile`) - не украшательство.
+// Событие `response.output_text.done` приходит с ПОЛНЫМ текстом блока. Если слать
+// только дельты, клиент изредка получает хвост дважды (площадка повторяет кусок
+// после переподключения канала). Здесь мы помним, сколько уже отдали, и шлём
+// только реальную прибавку.
+function createChatEmitter(clientRes, fallbackModel, { onTransientFail, onHardFail }) {
+    const state = {
+        started: false, ended: false, failed: false, terminalSeen: false,
+        id: '', created: 0, model: fallbackModel,
+        usage: responsesUsageToChat(null),
+        firstChunk: true, toolCalled: false,
+        textSent: 0, textBlocks: new Map(),
+        toolIndex: 0, toolByKey: new Map(), toolArgsLen: new Map(), toolArguments: new Map(),
+        buffer: '',
+    };
+
+    function nowSeconds() {
+        return state.created > 0 ? state.created : Math.floor(Date.now() / 1000);
+    }
+
+    function chunk(delta, finishReason, withUsage) {
+        const out = {
+            id: state.id || `chatcmpl_${Date.now()}`,
+            object: 'chat.completion.chunk',
+            created: nowSeconds(),
+            model: state.model || fallbackModel || '',
+            choices: [{ index: 0, delta, finish_reason: finishReason ?? null }],
+        };
+        if (withUsage) out.usage = state.usage;
+        return out;
+    }
+
+    function baseDelta() {
+        const delta = {};
+        if (state.firstChunk) { delta.role = 'assistant'; state.firstChunk = false; }
+        return delta;
+    }
+
+    function send(payload) {
+        if (clientRes.destroyed || clientRes.writableEnded) return;
+        if (!state.started) {
+            state.started = true;
+            clientRes.writeHead(200, {
+                'Content-Type': 'text/event-stream',
+                'Cache-Control': 'no-cache',
+                'Connection': 'keep-alive',
+            });
+        }
+        clientRes.write(`data: ${JSON.stringify(payload)}\n\n`);
+    }
+
+    function meta(ev) {
+        const r = (ev && ev.response && typeof ev.response === 'object') ? ev.response : ev;
+        if (!r || typeof r !== 'object') return;
+        if (typeof r.id === 'string' && r.id) state.id = r.id;
+        const created = Number(r.created_at || r.created);
+        if (Number.isFinite(created) && created > 0) state.created = Math.floor(created);
+        if (typeof r.model === 'string' && r.model) state.model = r.model;
+        if (r.usage && typeof r.usage === 'object') state.usage = responsesUsageToChat(r.usage);
+    }
+
+    // Текст по блокам (output_index): площадка может вещать несколько message-блоков,
+    // у каждого свой счётчик. Ключ без output_index - общий (0).
+    function textKey(ev) {
+        return Number.isInteger(ev.output_index) ? ev.output_index : 0;
+    }
+
+    function emitText(text, key) {
+        if (!text) return;
+        const delta = baseDelta();
+        delta.content = text;
+        state.textSent += text.length;
+        if (key !== undefined) state.textBlocks.set(key, (state.textBlocks.get(key) || '') + text);
+        send(chunk(delta));
+    }
+
+    function announceTool(item, outputIndex) {
+        const key = item.call_id || item.id || (Number.isInteger(outputIndex) ? `out:${outputIndex}` : null);
+        if (key && state.toolByKey.has(key)) return state.toolByKey.get(key);
+        const index = state.toolIndex++;
+        state.toolCalled = true;
+        if (key) state.toolByKey.set(key, index);
+        if (Number.isInteger(outputIndex)) state.toolByKey.set(`out:${outputIndex}`, index);
+        const initial = typeof item.arguments === 'string' ? item.arguments : '';
+        state.toolArgsLen.set(index, initial.length);
+        state.toolArguments.set(index, initial);
+        const delta = baseDelta();
+        delta.tool_calls = [{
+            index,
+            id: item.call_id || item.id || `call_${index}`,
+            type: 'function',
+            function: { name: item.name || '', arguments: initial },
+        }];
+        send(chunk(delta));
+        return index;
+    }
+
+    function toolIndexOf(ev) {
+        const itemId = ev.item_id;
+        if (typeof itemId === 'string' && state.toolByKey.has(itemId)) return state.toolByKey.get(itemId);
+        const callId = ev.call_id;
+        if (typeof callId === 'string' && state.toolByKey.has(callId)) return state.toolByKey.get(callId);
+        if (Number.isInteger(ev.output_index) && state.toolByKey.has(`out:${ev.output_index}`)) {
+            return state.toolByKey.get(`out:${ev.output_index}`);
+        }
+        return state.toolIndex > 0 ? state.toolIndex - 1 : null;
+    }
+
+    function emitArgs(index, text) {
+        if (index === null || !text) return;
+        state.toolArgsLen.set(index, (state.toolArgsLen.get(index) || 0) + text.length);
+        state.toolArguments.set(index, (state.toolArguments.get(index) || '') + text);
+        const delta = baseDelta();
+        delta.tool_calls = [{ index, function: { arguments: text } }];
+        send(chunk(delta));
+    }
+
+    // Догнать готовым полным значением то, что дельтами не доехало (или разошлось).
+    function reconcile(index, full) {
+        if (index === null || typeof full !== 'string' || !full) return;
+        const sent = state.toolArgsLen.get(index) || 0;
+        if (full.length <= sent) return;
+        const emitted = state.toolArguments.get(index) || '';
+        if (!full.startsWith(emitted)) return;
+        emitArgs(index, full.slice(sent));
+    }
+
+    function finishWith(errorMessage) {
+        if (state.ended) return;
+        state.ended = true;
+        if (!state.started) {
+            if (state.failed) return;
+            return onHardFail({ code: 'empty_stream', message: errorMessage || 'upstream вернул поток без содержимого' });
+        }
+        if (errorMessage) {
+            send({ error: { message: errorMessage, type: 'upstream_error' } });
+            clientRes.end();
+            return;
+        }
+        const reason = state.toolCalled ? 'tool_calls'
+            : state.stopReason || 'stop';
+        send(chunk({}, reason, true));
+        clientRes.write('data: [DONE]\n\n');
+        clientRes.end();
+    }
+
+    function onFailed(ev) {
+        const nested = (ev && ev.response && typeof ev.response === 'object') ? ev.response : ev;
+        const err = (nested && nested.error) || (ev && ev.error) || null;
+        const message = (err && (err.message || err.type))
+            || (ev && (ev.message || ev.type)) || 'Upstream response failed';
+        const code = (err && err.code) || (ev && ev.code) || '';
+        if (!state.started) {
+            state.failed = true;
+            const info = { code: code || 'failed', message: String(message).slice(0, 500) };
+            return RESPONSES_TRANSIENT_CODES.has(code) ? onTransientFail(info) : onHardFail(info);
+        }
+        finishWith(String(message).slice(0, 500));
+    }
+
+    function processEvent(ev) {
+        if (state.ended || state.failed || clientRes.destroyed) return;
+        meta(ev);
+        const type = ev.type;
+
+        if (type === 'response.failed') return onFailed(ev);
+        if (type === 'error') return onFailed(ev);
+
+        if (type === 'response.output_text.delta') {
+            const text = typeof ev.delta === 'string' ? ev.delta : '';
+            if (text) emitText(text, textKey(ev));
+            return;
+        }
+        if (type === 'response.output_text.done') {
+            // Догнать только реальную прибавку по этому блоку. Если полный текст НЕ
+            // начинается с уже отправленного, значит площадка переслала другой блок -
+            // не дублируем (замер публичного релея: хвост дублировался).
+            const key = textKey(ev);
+            const full = typeof ev.text === 'string' ? ev.text : '';
+            const sent = state.textBlocks.get(key) || '';
+            if (full && full.length > sent.length && full.startsWith(sent)) {
+                emitText(full.slice(sent.length), key);
+            }
+            return;
+        }
+        if (type === 'response.refusal.delta') {
+            const text = typeof ev.delta === 'string' ? ev.delta : '';
+            if (text) { const delta = baseDelta(); delta.refusal = text; send(chunk(delta)); }
+            return;
+        }
+        if (type === 'response.output_item.added') {
+            const item = ev.item || {};
+            if (item.type === 'function_call') announceTool(item, ev.output_index);
+            return;
+        }
+        if (type === 'response.function_call_arguments.delta') {
+            const text = typeof ev.delta === 'string' ? ev.delta : '';
+            emitArgs(toolIndexOf(ev), text);
+            return;
+        }
+        if (type === 'response.function_call_arguments.done') {
+            reconcile(toolIndexOf(ev), ev.arguments);
+            return;
+        }
+        if (type === 'response.output_item.done') {
+            const item = ev.item || {};
+            if (item.type === 'function_call') {
+                const index = announceTool(item, ev.output_index);
+                reconcile(index, item.arguments);
+            }
+            return;
+        }
+        if (type === 'response.incomplete' || type === 'response.completed') {
+            const r = (ev.response && typeof ev.response === 'object') ? ev.response : ev;
+            if (!r || !['completed', 'incomplete'].includes(r.status) || r.error) {
+                return finishWith('invalid upstream response terminal');
+            }
+            state.terminalSeen = true;
+            if (r.usage && typeof r.usage === 'object') state.usage = responsesUsageToChat(r.usage);
+            // Догнать вызовы, которых не было в дельтах вовсе.
+            const output = Array.isArray(r.output) ? r.output : [];
+            for (let i = 0; i < output.length; i += 1) {
+                const item = output[i];
+                if (!item || item.type !== 'function_call') continue;
+                const index = announceTool(item, i);
+                reconcile(index, item.arguments);
+            }
+            if (state.toolCalled) state.stopReason = 'tool_calls';
+            else if (r.status === 'incomplete') state.stopReason = 'length';
+            else state.stopReason = 'stop';
+            return;
+        }
+        // response.created / in_progress / reasoning.* - молча мимо.
+    }
+
+    return {
+        push(payload) {
+            state.buffer += payload;
+            let nl;
+            while ((nl = state.buffer.indexOf('\n')) >= 0) {
+                const line = state.buffer.slice(0, nl).trim();
+                state.buffer = state.buffer.slice(nl + 1);
+                if (!line.startsWith('data:')) continue;
+                const raw = line.slice(5).trim();
+                if (!raw || raw === '[DONE]') continue;
+                let ev;
+                try { ev = JSON.parse(raw); }
+                catch { return finishWith('upstream returned malformed SSE'); }
+                processEvent(ev);
+            }
+        },
+        finish() {
+            if (state.buffer.trim()) this.push('\n');
+            if (!state.terminalSeen && !state.ended && !state.failed) {
+                // Поток закрылся без терминального события: у площадки это нормальный
+                // обрыв (~15-20% запросов). Если хоть что-то уехало клиенту - закрываем
+                // корректно, иначе честный отказ.
+                return finishWith(state.started ? '' : 'upstream stream ended without response terminal');
+            }
+            finishWith('');
+        },
+        abort: m => finishWith(m || 'upstream stream error'),
+    };
+}
+
 // ══════════════════════ HANDLERS ══════════════════════
 
 const stats = { requests: 0, streamed: 0, errors: 0, lastModel: '', started: new Date().toISOString() };
@@ -1019,6 +1623,178 @@ function handleMessages(req, res, body) {
     res.on('error', cancelUpstream);
 }
 
+// ══════════════════════ OPENAI CHAT HANDLER ══════════════════════
+
+function chatError(res, code, message, errType) {
+    if (res.destroyed || res.writableEnded) return;
+    stats.errors++;
+    if (res.headersSent) {
+        try { res.write(`data: ${JSON.stringify({ error: { message, type: errType || 'api_error' } })}\n\n`); } catch {}
+        try { res.end(); } catch {}
+        return;
+    }
+    writeJSON(res, code, { error: { message, type: errType || 'api_error', code: errType || 'api_error' } });
+}
+
+function mapChatHttpError(statusCode) {
+    if (statusCode === 401) return 'authentication_error';
+    if (statusCode === 429) return 'rate_limit_error';
+    if (statusCode >= 500) return 'api_error';
+    return 'invalid_request_error';
+}
+
+function chatHttpError(res, status, message) {
+    chatError(res, status, String(message).slice(0, 500), mapChatHttpError(status));
+}
+
+// POST /v1/chat/completions - Openai-чат поверх Responses.
+//  • stream:true  -> SSE chunk-и `chat.completion.chunk` до `[DONE]`;
+//  • stream:false -> собираем `response.completed` и отдаём обычный JSON.
+// Апстриму ВСЕГДА уходит stream:true (площадка режет не-стрим, замер 13.12).
+function handleChatCompletions(req, res, body) {
+    let chatReq;
+    try { chatReq = JSON.parse(body); }
+    catch (e) { return chatHttpError(res, 400, 'invalid JSON: ' + e.message); }
+    if (!chatReq || typeof chatReq !== 'object' || !Array.isArray(chatReq.messages)) {
+        return chatHttpError(res, 400, 'messages[] required');
+    }
+
+    const apiKey = resolveKey(req);
+    if (!apiKey) return chatError(res, 401, 'Нет ключа Xingchi (xingchi-active-key.txt пуст)', 'authentication_error');
+
+    chatReq.model = applyModelMap(chatReq.model);
+
+    let converted;
+    try { converted = convertChatToResponses(chatReq); }
+    catch (e) { return chatHttpError(res, 400, 'convert failed: ' + e.message); }
+    const respReq = converted.body;
+    respReq.prompt_cache_key = chatCacheKeyOf(req, respReq);
+
+    stats.requests++;
+    stats.lastModel = chatReq.model;
+
+    const trimmed = trimHistory(respReq);
+    noteTurns(req, respReq, trimmed);
+    try { res.setHeader('x-xingchi-turns', `${trimmed.assistant}/${TURNS_LIMIT}`); } catch {}
+    if (converted.changed) logLine('/v1/chat/completions: пары tool-call/output починены');
+    const effort = respReq.reasoning && respReq.reasoning.effort;
+    logLine(`/v1/chat/completions ${chatReq.model} → /v1/responses stream=${!!chatReq.stream} items=${respReq.input.length} tools=${(respReq.tools || []).length} turns=${trimmed.assistant}/${TURNS_LIMIT}${trimmed.dropped ? ` trimmed=${trimmed.dropped}` : ''}${effort ? ` effort=${effort}` : ''}`);
+
+    if (chatReq.stream) {
+        stats.streamed++;
+        let activeRequest = null;
+        let finished = false;
+        activeRequest = upstreamRequest('/responses', apiKey, respReq, (upRes) => {
+            upRes.setEncoding('utf8');
+            if (upRes.statusCode !== 200) {
+                let errBody = '';
+                upRes.on('data', c => errBody += c);
+                upRes.on('end', () => {
+                    let message = errBody.slice(0, 500);
+                    try {
+                        const parsed = JSON.parse(errBody);
+                        message = (parsed.error && (parsed.error.message || parsed.error.type)) || parsed.message || message;
+                    } catch {}
+                    logLine(`chat upstream ${upRes.statusCode}: ${String(message).slice(0, 200)}`);
+                    finished = true;
+                    chatHttpError(res, upRes.statusCode, message);
+                });
+                return;
+            }
+            const emitter = createChatEmitter(res, chatReq.model, {
+                onTransientFail: (info) => {
+                    finished = true;
+                    logLine(`chat: отказ до контента (${info.code}) - отдаю 429`);
+                    chatError(res, 429, info.message, 'rate_limit_error');
+                },
+                onHardFail: (info) => {
+                    finished = true;
+                    logLine(`chat: отказ до контента (${info.code}) - отдаю 502`);
+                    chatError(res, 502, info.message, 'api_error');
+                },
+            });
+            upRes.on('data', d => emitter.push(d));
+            upRes.on('end', () => { if (!finished) emitter.finish(); });
+            upRes.on('error', () => { if (!finished) emitter.abort('upstream stream error'); });
+        }, (err) => {
+            if (finished) return;
+            finished = true;
+            logLine(`chat upstream error: ${err.message}`);
+            chatHttpError(res, 502, 'upstream: ' + err.message);
+        });
+        const cancelUpstream = () => {
+            finished = true;
+            if (activeRequest && !activeRequest.destroyed) activeRequest.destroy();
+        };
+        res.on('close', cancelUpstream);
+        res.on('error', cancelUpstream);
+        return;
+    }
+
+    // Не-стрим клиента: апстрим всё равно идём стримом и собираем финал.
+    respReq.stream = true;
+    let activeRequest = null;
+    activeRequest = upstreamRequest('/responses', apiKey, respReq, (upRes) => {
+        upRes.setEncoding('utf8');
+        if (upRes.statusCode !== 200) {
+            let errBody = '';
+            upRes.on('data', c => errBody += c);
+            upRes.on('end', () => {
+                let message = errBody.slice(0, 500);
+                try {
+                    const parsed = JSON.parse(errBody);
+                    message = (parsed.error && (parsed.error.message || parsed.error.type)) || parsed.message || message;
+                } catch {}
+                logLine(`chat upstream ${upRes.statusCode}: ${String(message).slice(0, 200)}`);
+                chatHttpError(res, upRes.statusCode, message);
+            });
+            return;
+        }
+        let buf = '';
+        let final = null;
+        upRes.on('data', d => {
+            buf += d;
+            let i;
+            while ((i = buf.indexOf('\n\n')) >= 0) {
+                const frame = buf.slice(0, i);
+                buf = buf.slice(i + 2);
+                for (const line of frame.split('\n')) {
+                    const m = /^data:\s?(.*)$/.exec(line);
+                    if (!m) continue;
+                    const payload = m[1].trim();
+                    if (!payload || payload === '[DONE]') continue;
+                    let ev;
+                    try { ev = JSON.parse(payload); } catch { continue; }
+                    if (ev.type === 'response.completed' || ev.type === 'response.incomplete' || ev.type === 'response.failed') {
+                        final = ev.response || ev;
+                    }
+                }
+            }
+        });
+        upRes.on('end', () => {
+            if (!final) return chatHttpError(res, 502, 'upstream не прислал response.completed');
+            const failed = final.error || !['completed', 'incomplete'].includes(final.status);
+            if (failed) {
+                const info = responsesErrorInfo(final) || { code: 'failed', message: 'upstream вернул отказ', transient: false };
+                logLine(`chat (aggregated) отказ: ${info.code} - ${String(info.message).slice(0, 160)}`);
+                return chatError(res, info.transient ? 429 : 502, info.message,
+                    info.transient ? 'rate_limit_error' : 'api_error');
+            }
+            try { writeJSON(res, 200, convertResponsesToChat(final, chatReq.model)); }
+            catch (e) {
+                logLine(`chat (aggregated) convert failed: ${e.message}`);
+                chatHttpError(res, 502, 'upstream ответ не разобрался: ' + e.message);
+            }
+        });
+    }, (err) => {
+        logLine(`chat upstream error: ${err.message}`);
+        chatHttpError(res, 502, 'upstream: ' + err.message);
+    });
+    const cancelUpstream = () => { if (activeRequest && !activeRequest.destroyed) activeRequest.destroy(); };
+    res.on('close', cancelUpstream);
+    res.on('error', cancelUpstream);
+}
+
 function handleCountTokens(res, body) {
     try {
         const r = JSON.parse(body);
@@ -1060,7 +1836,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET' && (url === '/health' || url === '/__xingchi/api/status')) {
         return writeJSON(res, 200, {
             ok: true, provider: 'xingchi', upstream: UPSTREAM_BASE, port: LISTEN_PORT, stats,
-            protocol: 'anthropic /v1/messages → openai /v1/responses',
+            protocol: 'anthropic /v1/messages + openai /v1/chat/completions → openai /v1/responses',
             clientUserAgent: CLIENT_USER_AGENT,
             modelMap: readModelMap(),
             keyFile: ACTIVE_KEY_FILE,
@@ -1074,6 +1850,7 @@ const server = http.createServer((req, res) => {
         req.on('data', c => b += c);
         req.on('end', () => {
             if (url === '/v1/messages') return handleMessages(req, res, b);
+            if (url === '/v1/chat/completions' || url === '/v1/chat/completions/') return handleChatCompletions(req, res, b);
             if (url === '/v1/messages/count_tokens') return handleCountTokens(res, b);
             claudeError(res, 404, 'unknown endpoint: ' + url, 'not_found_error');
         });

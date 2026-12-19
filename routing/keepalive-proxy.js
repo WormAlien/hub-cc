@@ -530,6 +530,114 @@ function hoistMidConversationSystem(body) {
     j.messages = kept;
     return { body: Buffer.from(JSON.stringify(j), 'utf8'), lifted: lifted.length };
 }
+// ── Длинная история на нативном /v1/messages: потолки вендора ─────────────────
+// 19.12.2026: OpenCode на deepseek-v4.1-flash, сессия 2822 сообщения / 17.3 МБ,
+// через exact-режим уходит нативно в agentrouter.org/v1/messages — вендор отвечает
+// `500 Upstream rejected the request as invalid`. Бисект живых дампов показал ДВА
+// потолка, оба дают этот 500:
+//   • БАЙТЫ тела ~6 МБ: 5 994 533 Б → 200, 5 994 583 Б → 500 при том же составе;
+//   • ТОКЕНЫ окна 1 048 576: tiktoken-оценка проходящего среза 1 043 364, падающего
+//     1 047 997 (+картинки ~1300 каждая) → 500. Тело меньше 6 МБ, но 1.2М токенов
+//     тоже падает — значит лимит не один.
+// У gemini эту роль делает trimGeminiHistory в конвертере :20132, но deepseek
+// exact идёт мимо конвертера (passthrough /v1/messages).
+// Режем СТАРЫЕ ходы с начала, свежий хвост и top-level system остаются; первый
+// оставленный ход — настоящий пользовательский, сироты tool_result выкидываются.
+const NATIVE_BODY_MAX_BYTES = Number(process.env.NATIVE_BODY_MAX_BYTES || 5_500_000);
+const NATIVE_TOKEN_MAX = Number(process.env.NATIVE_TOKEN_MAX || 980_000);
+// Оценка токенов без tiktoken (его в node нет): калибровка по tiktoken o200k_base
+// на живых дампах — отношение реальных токенов к оценке 1.047-1.056, берём 1.06
+// сверху. Кириллица дешевле латиницы по символам (2.2 против 3.6), картинка ~1300.
+const IMAGE_TOKENS = 1300;
+function estTextTokens(text) {
+    let cyr = 0;
+    for (let i = 0; i < text.length; i += 1) {
+        const c = text.charCodeAt(i);
+        if ((c >= 0x410 && c <= 0x44f) || c === 0x401 || c === 0x451) cyr += 1;
+    }
+    return Math.ceil((cyr / 2.2 + (text.length - cyr) / 3.6) * 1.06);
+}
+// Токены и байты одного сообщения. Base64 картинок в оценку НЕ идёт (иначе 2МБ
+// картинки дали бы полмиллиона «токенов»); вместо него IMAGE_TOKENS на картинку.
+function nativeMessageCost(m) {
+    let images = 0;
+    const strip = (v) => {
+        if (Array.isArray(v)) return v.map(strip);
+        if (v && typeof v === 'object') {
+            if (v.type === 'image') { images += 1; return { type: 'image' }; }
+            const out = {};
+            for (const k of Object.keys(v)) out[k] = strip(v[k]);
+            return out;
+        }
+        return v;
+    };
+    const clean = strip(m);
+    return {
+        bytes: Buffer.byteLength(JSON.stringify(m), 'utf8') + 1,
+        tokens: estTextTokens(JSON.stringify(clean)) + images * IMAGE_TOKENS + 4,
+    };
+}
+function trimNativeHistory(body, limits = {}) {
+    const maxBytes = limits.maxBytes || NATIVE_BODY_MAX_BYTES;
+    const maxTokens = limits.maxTokens || NATIVE_TOKEN_MAX;
+    let j;
+    try { j = JSON.parse(body.toString('utf8') || '{}'); } catch (e) { return null; }
+    if (!Array.isArray(j.messages) || j.messages.length < 2) return null;
+    // Обвязка без messages (system, tools, model...) остаётся как есть — её вычитаем.
+    const overheadObj = Object.assign({}, j, { messages: [] });
+    const overheadBytes = Buffer.byteLength(JSON.stringify(overheadObj), 'utf8');
+    const overheadTokens = estTextTokens(JSON.stringify(overheadObj));
+    const msgs = j.messages;
+    const costs = msgs.map(nativeMessageCost);
+    let totalBytes = 0, totalTokens = 0;
+    for (const c of costs) { totalBytes += c.bytes; totalTokens += c.tokens; }
+    if (overheadBytes + totalBytes <= maxBytes && overheadTokens + totalTokens <= maxTokens) return null;
+    const budgetBytes = Math.max(0, maxBytes - overheadBytes);
+    const budgetTokens = Math.max(0, maxTokens - overheadTokens);
+    let bytes = 0, tokens = 0;
+    let keepFrom = msgs.length;
+    for (let i = msgs.length - 1; i >= 0; i -= 1) {
+        const c = costs[i];
+        if ((bytes + c.bytes > budgetBytes || tokens + c.tokens > budgetTokens) && i < msgs.length - 1) break;
+        bytes += c.bytes;
+        tokens += c.tokens;
+        keepFrom = i;
+    }
+    if (keepFrom <= 0) return null;
+    // Хвост должен начинаться с настоящего пользовательского хода (текст/картинка),
+    // а не с assistant-ответа и не с голого tool_result, чей tool_use выброшен.
+    const isRealUser = (m) => {
+        if (!m || m.role !== 'user') return false;
+        if (typeof m.content === 'string') return true;
+        return Array.isArray(m.content) && m.content.some(b => b && b.type !== 'tool_result');
+    };
+    let start = keepFrom;
+    while (start < msgs.length && !isRealUser(msgs[start])) start += 1;
+    if (start >= msgs.length) return null;
+    const kept = msgs.slice(start);
+    // tool_result без своего tool_use в оставшейся части — сирота, выкидываем.
+    // Если от хода не осталось ни одного блока — выкидываем и ход.
+    const ids = new Set();
+    for (const m of kept) {
+        if (m.role === 'assistant' && Array.isArray(m.content)) {
+            for (const b of m.content) if (b && b.type === 'tool_use' && b.id) ids.add(b.id);
+        }
+    }
+    const filtered = [];
+    for (const m of kept) {
+        if (m.role === 'user' && Array.isArray(m.content)) {
+            const parts = m.content.filter(b => !(b && b.type === 'tool_result' && b.tool_use_id && !ids.has(b.tool_use_id)));
+            if (!parts.length) continue;
+            filtered.push(parts.length === m.content.length ? m : { ...m, content: parts });
+        } else {
+            filtered.push(m);
+        }
+    }
+    if (!filtered.length) return null;
+    j.messages = filtered;
+    const out = Buffer.from(JSON.stringify(j), 'utf8');
+    return { body: out, dropped: msgs.length - filtered.length };
+}
 // ── Поддельные подписи thinking-блоков (2026-09-21) ──────────────────────────
 // В телах, упавших с `400 ... Invalid \`signature\` in \`thinking\` block`, ВСЕ подписи
 // оказались обычными UUID — 117 из 117, вида `8445635e-7434-4ebe-ba00-6f2113768f60`,
@@ -4081,6 +4189,12 @@ const server = http.createServer((req, res) => {
             return;
           }
           if (exactMode) {
+            // Тело отказа вендора в exact-режиме больше нигде не сохраняется, а
+            // OpenCode видит только обезличенное «Invalid request.». Логируем
+            // текст и кладём тело запроса в faildump для разбора (19.12.2026).
+            const errText = buf.toString('utf8');
+            log(`${req.method} ${reqPath} exact route: отказ ${status} (${errText.length}Б): ${errText.slice(0, 500)}`);
+            if (status >= 400) dumpFailBody('exact', reqBody);
             forwardBuffered(buf, headers);
             return;
           }
@@ -4384,21 +4498,39 @@ const server = http.createServer((req, res) => {
     // `messages[]`: конвертация обязана работать на любом пути.
     if (!/(^|\.)anthropic\.com$/i.test(upstream.hostname)) {
       try {
-        const hoisted = hoistMidConversationSystem(reqBody);
+        // В exact-режиме источник — замороженная `exactBody` (в ней уже стоят
+        // stream:false для gemini и model-инвариант); `reqBody` там сырой rawBody
+        // и правки поверх него до апстрима не доезжают/сбивают NOSTREAM.
+        const hoisted = hoistMidConversationSystem(exactMode ? exactBody : reqBody);
         if (hoisted) {
           log(`${req.method} ${reqPath} mid-conversation system: вынул ${hoisted.lifted} блок(ов) `
             + `из messages[] в top-level system (${reqBody.length}Б → ${hoisted.body.length}Б)`);
           reqBody = hoisted.body;
-          // 🪤 В exact-режиме (front door на локальный бэкенд) отправляется НЕ `reqBody`,
-          // а замороженная копия `exactBody` (см. `const body = exactMode ? exactBody :
-          // reqBody` перед forward). Правка одного `reqBody` там не доезжает до апстрима:
-          // живой symptom — `inBytes === outBytes` в снимке заголовков, то есть тело ушло
-          // байт в байт. Держим копию в синхроне; модель не трогаем, поэтому проверка
-          // `assertExactAttemptModel`, уже прошедшая выше, остаётся в силе.
           if (exactMode) exactBody = reqBody;
           stats.remaps += 1;
         }
       } catch (e) { /* не-JSON — вынимать нечего */ }
+    }
+    // Потолки вендора на нативном /v1/messages (~6 МБ и окно 1M токенов): длинная
+    // сессия deepseek в exact-режиме уходит мимо конвертера (там обрезка только для
+    // gemini), и вендор отвечает `500 Upstream rejected the request as invalid`.
+    // Режем старые ходы по байтам И токенам, как trimGeminiHistory режет для gemini
+    // (19.12.2026). В exact-режиме режем `exactBody` — там уже stream:false для gemini
+    // и model-инвариант; `reqBody` сырой и сбил бы NOSTREAM (карбон ловил пустой поток).
+    if (AGENTROUTER_UPSTREAM && req.method === 'POST' && /^\/v1\/messages(\?|$)/.test(reqPath)) {
+      try {
+        const trimSrc = exactMode ? exactBody : reqBody;
+        if (trimSrc) {
+          const trimmed = trimNativeHistory(trimSrc);
+          if (trimmed) {
+            log(`${req.method} ${reqPath} история длиннее потолка вендора: выброшено старых сообщений ${trimmed.dropped} `
+              + `(${trimSrc.length}Б → ${trimmed.body.length}Б)`);
+            reqBody = trimmed.body;
+            if (exactMode) exactBody = reqBody;
+            stats.remaps += 1;
+          }
+        }
+      } catch (e) { /* не-JSON — резать нечего */ }
     }
     // Блоки рассуждений с поддельной подписью — вон из истории, но ТОЛЬКО на claude-цель (21.09).
     // 🪤 Срезать всем целям нельзя, и это поймано пробой сразу после первой выкатки: сервер
@@ -5652,6 +5784,71 @@ if (process.argv[2] === 'selftest') {
   const liveCode = thSrc.split("if (process.argv[2] === 'selftest')")[0];
   const callSites = liveCode.split('stripFakeThinking(reqBody').length - 1;
   assert.strictEqual(callSites, 2, 'вызовов stripFakeThinking на пути запроса должно быть ровно два');
+
+  // ── Потолки нативного /v1/messages: ~6 МБ тела И окно 1M токенов ────────────
+  // 19.12.2026: живой дамп exact-запроса deepseek (17.3 МБ, 2822 сообщения) отвергнут
+  // вендором `500 Upstream rejected the request as invalid`; бисект — порог ~5 994 5xx Б,
+  // а при теле < 6 МБ отказывает с 1.2М токенов (tiktoken-оценка), значит лимитов два.
+  {
+    const mk = (n, bodySize) => {
+      const msgs = [{ role: 'user', content: [{ type: 'text', text: 'старт' }] }];
+      for (let i = 0; i < n; i += 1) {
+        msgs.push({ role: 'assistant', content: [{ type: 'tool_use', id: `c${i}`, name: 'read', input: { p: 'f.js' } }] });
+        msgs.push({ role: 'user', content: [{ type: 'tool_result', tool_use_id: `c${i}`, content: 'x'.repeat(bodySize) }] });
+      }
+      msgs.push({ role: 'assistant', content: [{ type: 'text', text: 'готово' }] });
+      msgs.push({ role: 'user', content: [{ type: 'text', text: 'Reply with one word: ok' }] });
+      return Buffer.from(JSON.stringify({ model: 'deepseek-v4.1-flash', system: 's', tools: [{ name: 'read' }], messages: msgs }), 'utf8');
+    };
+    const small = mk(10, 10);
+    assert.strictEqual(trimNativeHistory(small), null, 'тело под потолками не трогаем');
+    const big = mk(60, 200_000);
+    const r = trimNativeHistory(big);
+    assert.ok(r && r.body.length <= NATIVE_BODY_MAX_BYTES, 'тело над потолком ужато до бюджета байт');
+    const j = JSON.parse(r.body.toString('utf8'));
+    assert.strictEqual(j.system, 's', 'system не потерян');
+    assert.strictEqual(j.tools.length, 1, 'tools не потеряны');
+    assert.strictEqual(j.messages[0].role, 'user', 'хвост начинается с пользователя');
+    assert.ok(j.messages.some(m => m.role === 'user' && Array.isArray(m.content)
+      && m.content.some(b => b.type === 'text' && b.text === 'Reply with one word: ok')),
+      'последний пользовательский ход не потерян');
+    // Сироты tool_result выкинуты: у каждого tool_result есть свой tool_use.
+    const ids = new Set();
+    for (const m of j.messages) if (m.role === 'assistant') for (const b of m.content || []) if (b.type === 'tool_use') ids.add(b.id);
+    const orphans = [];
+    for (const m of j.messages) {
+      if (m.role !== 'user' || !Array.isArray(m.content)) continue;
+      for (const b of m.content) if (b.type === 'tool_result' && !ids.has(b.tool_use_id)) orphans.push(b.tool_use_id);
+    }
+    assert.strictEqual(orphans.length, 0, 'сирот tool_result в обрезанном хвосте нет');
+    // Токенный бюджет: тело мелкое по байтам (английская проза), но > 1M токенов —
+    // должно резаться по токенам. ~15000 слов × 30 ≈ 4.5М символов ≈ 1.2M токенов.
+    const wordMsgs = [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }];
+    for (let i = 0; i < 30; i += 1) {
+      wordMsgs.push({ role: 'assistant', content: [{ type: 'text', text: 'a' }] });
+      wordMsgs.push({ role: 'user', content: [{ type: 'text', text: Array.from({ length: 15000 }, (_, k) => `word${k}`).join(' ') }] });
+    }
+    const tokBody = Buffer.from(JSON.stringify({ model: 'deepseek-v4.1-flash', system: 's', messages: wordMsgs }), 'utf8');
+    assert.ok(tokBody.length < NATIVE_BODY_MAX_BYTES, 'токенная фикстура должна быть меньше байтового потолка');
+    const rt = trimNativeHistory(tokBody);
+    assert.ok(rt, 'тело над токенным потолком при малых байтах обязано резаться');
+    let keptTokens = 0;
+    for (const m of JSON.parse(rt.body.toString('utf8')).messages) keptTokens += nativeMessageCost(m).tokens;
+    assert.ok(keptTokens <= NATIVE_TOKEN_MAX, `после обрезки токенов ${keptTokens} <= ${NATIVE_TOKEN_MAX}`);
+    // Картинки считаются константой, а не base64-объёмом.
+    const imgMsg = { role: 'user', content: [{ type: 'image', source: { type: 'base64', data: 'A'.repeat(1_000_000) } }] };
+    assert.ok(nativeMessageCost(imgMsg).tokens < IMAGE_TOKENS + 100, 'base64 картинки не раздувает оценку токенов');
+    // не-JSON — null, без падения
+    assert.strictEqual(trimNativeHistory(Buffer.from('not json')), null, 'не-JSON → null');
+  }
+  // Сторож на проводку: обрезка стоит в пути запроса до отправки и режет exact-копию
+  // (в ней уже stream:false для gemini), а не сырой reqBody.
+  assert.ok(/if \(AGENTROUTER_UPSTREAM && req\.method === 'POST' && \/\^\\\/v1\\\/messages\(\\\?\|\$\)\/\.test\(reqPath\)\)/.test(thSrc),
+    'обрезка длинной истории не подключена к пути запроса');
+  assert.ok(/const trimSrc = exactMode \? exactBody : reqBody;/.test(thSrc),
+    'обрезка в exact-режиме обязана идти от exactBody: reqBody там сырой и сбивает NOSTREAM gemini');
+  assert.ok(/reqBody = trimmed\.body;[\s\S]{0,80}?if \(exactMode\) exactBody = reqBody;/.test(thSrc),
+    'exact-режим не получает обрезанное тело (отправилась бы замороженная копия)');
 
   // ВОССТАНОВЛЕНИЕ — строго последним: любой applyPatch выше пишет в CONFIG_FILE,
   // и если восстановить раньше, прогон затрёт живую настройку дашборда.

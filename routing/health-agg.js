@@ -303,6 +303,17 @@ function newPair(bk, m) {
 // у agentrouter, aipm и hcnsec. Отличаем одно от другого счётчиками на шлюзе и
 // говорим об этом в warnings.
 
+// gemini на AgentRouter отвечает не-стримом: `d` включает префилл всего промпта
+// (сотни тысяч токенов входа). Скорость считаем по времени генерации: вычитаем
+// оценку префилла (~15000 ток/с) из `d`; если остаток < 300мс — обычная формула.
+const GEMINI_PREFILL_TOK_S = 15000;
+const GEMINI_MIN_GEN_MS = 300;
+function pairRateMs(p, rec) {
+  if (!p || !String(p.m || '').includes('gemini')) return rec.d;
+  const gen = rec.d - ((rec.i || 0) / GEMINI_PREFILL_TOK_S) * 1000;
+  return gen >= GEMINI_MIN_GEN_MS ? gen : rec.d;
+}
+
 function feed(p, rec) {
   p.ok_responses++;
   if (rec.t < p._tMin) p._tMin = rec.t;
@@ -315,7 +326,7 @@ function feed(p, rec) {
     if (rec.d > TAIL_MS) p._tail++;
   }
   if (rec.o >= TOKPS_MIN_OUT && rec.d > 0) {
-    const v = rec.o / (rec.d / 1000);
+    const v = rec.o / (pairRateMs(p, rec) / 1000);
     if (v > TOKPS_CAP) p.tokps_dropped++;         // обрезанный `ms` (🪤 п.4)
     else p._tokps.push(v);
   }

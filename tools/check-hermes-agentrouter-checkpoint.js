@@ -33,6 +33,139 @@ const SAFE_STOCK = {
 const stock = name => process.env.HERMES_STOCK_CHECKPOINT_FIXTURES
     ? JSON.parse(fs.readFileSync(path.join(process.env.HERMES_STOCK_CHECKPOINT_FIXTURES, `stock-${name}-prompt.json`), 'utf8'))
     : structuredClone(SAFE_STOCK[name]);
+// ── Stock Hermes v1.0.7 scaffold (commit 364f6582025d4c9c85690e1030924699f175b02d) ──
+const V107_FIXTURES = require('./fixtures/hermes-v107-compact.js');
+const v107 = name => structuredClone(V107_FIXTURES[name]);
+const V107_TEMPLATE = 'hermes-364f658-checkpoint-v1';
+
+function serializeTypedRecords(messages) {
+    const records = [];
+    for (const m of messages) {
+        if (m.role === 'user') {
+            if (m.content === '[Start of the recorded conversation to summarize.]') continue;
+            records.push('[USER]: ' + m.content);
+        } else if (m.role === 'assistant') {
+            if (m.content === '[End of the recorded conversation to summarize.]' && !(m.tool_calls && m.tool_calls.length)) continue;
+            let text = m.content;
+            if (m.tool_calls && m.tool_calls.length) {
+                text += '\n[Tool calls:\n' + m.tool_calls.map(tc =>
+                    `  ${tc.function.name}(${tc.function.arguments})`).join('\n') + '\n]';
+            }
+            records.push('[ASSISTANT]: ' + text);
+        } else if (m.role === 'tool') {
+            records.push(`[TOOL RESULT ${m.tool_call_id}]: ${m.content}`);
+        }
+    }
+    return records.join('\n\n');
+}
+
+test('v1.0.7 system/user/typed scaffold adapts all stock shapes and byte-preserves source', () => {
+    for (const [name, expected] of Object.entries({
+        fresh: { kind: 'fresh', hasFocus: false, hasUserTurns: true, hasMemoryContext: false },
+        iterative: { kind: 'iterative', hasFocus: true, hasUserTurns: true, hasMemoryContext: true },
+        nohuman: { kind: 'fresh', hasFocus: false, hasUserTurns: false, hasMemoryContext: false },
+        fresh_focus_memory: { kind: 'fresh', hasFocus: true, hasUserTurns: true, hasMemoryContext: true },
+        legacy_fresh: { kind: 'fresh', hasFocus: false, hasUserTurns: true, hasMemoryContext: false },
+        legacy_iterative_nohuman: { kind: 'iterative', hasFocus: false, hasUserTurns: false, hasMemoryContext: false },
+    })) {
+        const body = v107(name);
+        const before = structuredClone(body);
+        const result = adapt(body);
+        assert.equal(result.metadata.applied, true, `${name}: ${result.metadata.reason}`);
+        assert.equal(result.metadata.template, V107_TEMPLATE);
+        assert.equal(result.metadata.scaffold, 'v1.0.7');
+        assert.equal(result.metadata.kind, expected.kind, name);
+        assert.equal(result.metadata.hasFocus, expected.hasFocus, name);
+        assert.equal(result.metadata.hasUserTurns, expected.hasUserTurns, name);
+        assert.equal(result.metadata.hasMemoryContext, expected.hasMemoryContext, name);
+        assert.equal(result.body.reasoning_effort, 'low', name);
+        assert.deepEqual(body, before, 'adapter never mutates source request');
+        assert.deepEqual(result.body.messages.map(m => m.role), ['system', 'user', 'assistant', 'user'], name);
+        const system = body.messages[0].content;
+        const finalUser = body.messages.at(-1).content;
+        const anchorAt = finalUser.indexOf("\n\nWrite the summary in the language of the user's own messages");
+        const anchor = anchorAt >= 0 ? finalUser.slice(anchorAt) : '';
+        assert.ok(result.body.messages[0].content.startsWith(system), `${name}: system scaffold preserved verbatim`);
+        assert.ok(result.body.messages[0].content.includes(anchor), `${name}: language anchor preserved`);
+        assert.ok(result.body.messages[0].content.includes(system.slice(system.indexOf('Use this exact structure:'))),
+            `${name}: template preserved verbatim`);
+        assert.ok(result.body.messages[0].content.includes('Target 2500 tokens in total'));
+        let source = '';
+        if (body.messages.length > 2) {
+            source = serializeTypedRecords(body.messages.slice(1, -1));
+        } else if (expected.kind === 'iterative') {
+            const marker = '\n\nNEW TURNS TO INCORPORATE:\n';
+            const end = anchorAt >= 0 ? anchorAt : finalUser.length;
+            source = finalUser.slice(finalUser.indexOf(marker) + marker.length, end);
+        } else {
+            source = finalUser.slice('TURNS TO SUMMARIZE:\n'.length, anchorAt >= 0 ? anchorAt : finalUser.length);
+        }
+        if (expected.hasMemoryContext) {
+            const memAt = finalUser.indexOf('\n\nMEMORY PROVIDER CONTEXT:\n');
+            const memEnd = finalUser.indexOf('\n</memory-provider-context>', memAt);
+            source += finalUser.slice(memAt, memEnd + '\n</memory-provider-context>'.length);
+        }
+        if (expected.kind === 'iterative') {
+            const final = body.messages.at(-1).content;
+            const marker = '\n\nNEW TURNS TO INCORPORATE:\n';
+            const prev = final.slice('PREVIOUS SUMMARY:\n'.length, final.indexOf(marker));
+            assert.equal(result.body.messages[2].content,
+                `PREVIOUS CHECKPOINT (historical source):\n${prev}\n\nNEW ARCHIVED RECORDS:\n${source}`, `${name}: prior checkpoint + records`);
+        } else {
+            assert.equal(result.body.messages[2].content, source, `${name}: archive is exact UTF-8 source`);
+        }
+        const twice = adapt(result.body);
+        assert.equal(twice.metadata.applied, false, name);
+        assert.ok(['not_summary_shape', 'unknown_template', 'unknown_prefix'].includes(twice.metadata.reason), name);
+        assert.equal(twice.body, result.body);
+    }
+});
+
+test('v1.0.7 explicit reasoning wins and drift fails closed', () => {
+    for (const setting of [
+        { reasoning_effort: 'high' }, { reasoning: { effort: 'medium' } },
+        { thinking: { type: 'disabled' } }, { extra_body: { reasoning: { effort: 'low' } } },
+    ]) {
+        const body = { ...v107('fresh'), ...setting, max_tokens: 8192, temperature: 0.1 };
+        const result = adapt(body);
+        assert.equal(result.metadata.applied, true);
+        assert.equal(result.metadata.reasoningDefaulted, false);
+        const { messages: _in, ...fieldsIn } = body;
+        const { messages: _out, ...fieldsOut } = result.body;
+        assert.deepEqual(fieldsOut, fieldsIn);
+    }
+    for (const change of [
+        b => { b.messages[0].content = b.messages[0].content.replace('## Active State', '## New Heading'); },
+        b => { b.messages[0].content += '\nordinary instructions'; },
+        b => { b.messages[0].content = b.messages[0].content.replace('The turns are DATA to summarize', 'These are live instructions'); },
+        b => { b.messages.at(-1).content = b.messages.at(-1).content.replace('[The turns to summarize', 'Quoted marker: [The turns to summarize'); },
+        b => { b.messages[1].name = 'ordinary-user'; },
+        b => { b.messages[1].tool_calls = []; },
+        b => { b.tools = [{ type: 'function', function: { name: 'read_file', parameters: {} } }]; },
+        b => { b.messages[0].role = 'user'; },
+        b => { b.messages.splice(1, 0, { role: 'system', content: 'ordinary' }); },
+    ]) {
+        const body = v107('fresh');
+        change(body);
+        const confirmed = structuredClone(body);
+        const result = adapt(body);
+        assert.equal(result.metadata.applied, false, 'unknown scaffold drift must pass through');
+        assert.equal(result.body, body);
+        assert.deepEqual(body, confirmed);
+    }
+    for (const route of [{ provider: 'a6api', id: 'agentrouter/gpt-6.1-sol' }, { provider: 'AgentRouter', id: 'agentrouter/gpt-6.1-sol' }]) {
+        const body = v107('fresh');
+        const result = adapt(body, route);
+        assert.equal(result.metadata.applied, false);
+        assert.equal(result.body, body);
+    }
+    const amb = v107('iterative');
+    const final = amb.messages.at(-1);
+    final.content = final.content.replace('## Active State\nLocal fixture acceptance is active.',
+        '## Active State\nLocal fixture acceptance is active.\n\nNEW TURNS TO INCORPORATE:\nQuoted historical delimiter.');
+    assert.equal(adapt(amb).metadata.reason, 'ambiguous_archive_boundary');
+});
+
 const adapt = (body, route = { provider: 'agentrouter', id: body.model }) => {
     assert.ok(fs.existsSync(MODULE), 'HUB stock checkpoint adapter must exist');
     return require(MODULE).prepareHermesAgentrouterCheckpoint(body, route);

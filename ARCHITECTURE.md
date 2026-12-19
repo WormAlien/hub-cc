@@ -64,7 +64,18 @@ retains prior checkpoint/memory/focus/provenance/redaction rules, and requests a
 concise checkpoint on the same model. Explicit reasoning settings still win.
 It does not change credentials, route identity, response status, or usage accounting.
 
-Checks: `node tools/check-hermes-agentrouter-checkpoint.js` (9 cases),
+v1.0.7 scaffold (added 2026-12-19): stock Hermes commit
+`364f6582025d4c9c85690e1030924699f175b02d` sends the instructions in the `system`
+slot, the recorded turns in their real roles (`user`/`assistant`/`tool`) and the
+pointer + language anchor in the final `user` message. The adapter rebuilds the
+byte-exact flat archive from those typed roles (its template is byte-identical to
+v0.23.1 when the lean session-log section is inlined), handles fresh/iterative,
+with/without real user turns, focus/memory context and legacy flat mode, and returns
+`template: hermes-364f658-checkpoint-v1`. Template drift, mixed provenance and
+unknown revisions stay fail-closed NOOP. Synthetic fixtures live in
+`tools/fixtures/hermes-v107-compact.js`.
+
+Checks: `node tools/check-hermes-agentrouter-checkpoint.js` (11 cases),
 `node tools/check-stock-hermes-checkpoint-stack.js` (10 cases with real pinned
 Bifrost), Front Door selftest and API integration regressions. A clean Hermes
 git-archive snapshot passed manual and automatic core compression through this

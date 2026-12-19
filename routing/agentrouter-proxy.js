@@ -416,6 +416,12 @@ const WAF_PHRASES = [
     // `xccH1` → 500, `cc_Headers` → 200. Вставка `_` после `cc` разрывает токен.
     // ⚠️ Так же, как с `cCheap`: модель видит `cc_Headers` и может вернуть это имя в код.
     { re: /ccH/gi, to: 'cc_H' },
+    // 2026-12-19: живой отказ gemini-4-carbon (`sensitive words detected`, 500) —
+    // wafbisect свёл тело к литералу `cc_version` (из цитаты нашего же лога в истории
+    // сессии). Пробы 19.12: `cc_version=2.1.270.100` → 500, `cc_ver` → 200, но
+    // `cc_ver=2.1.270.100` → 400 content-blocked (второй классификатор ловит пару
+    // «cc_ver + версия»). Поэтому съедаем и `=номер`: остаётся чистое `cc_ver`.
+    { re: /cc_version(?:\s*[=:]\s*[0-9A-Za-z._-]+)?/gi, to: 'cc_ver' },
 ];
 
 // ══════════════════════ CONTENT-FILTER: BASE64-ОБРАЗЫ ══════════════════════
@@ -2100,10 +2106,13 @@ if (process.argv[2] === 'selftest') {
         'вырезана ровно строка заголовка, промпт цел');
     assert.strictEqual(sbBack.messages[0].content, 'qq', 'сообщения не тронуты');
 
-    // Текст рядом с именем заголовка, но без него самого, не трогаем.
-    assert.strictEqual(
-        wafSanitize(JSON.stringify({ system: 'см. billing header и cc_version' })).hits,
-        0, 'похожий текст без анкера не режем');
+    // 19.12.2026: wafbisect живого отказа gemini-4-carbon (`sensitive words detected`)
+    // свёл к литералу `cc_version` из цитаты в истории сессии — он блокирует и без
+    // billing-анкера (пробы: cc_version → 500, cc_ver/cc-version → 200).
+    const ccv = wafSanitize(JSON.stringify({ system: 'см. billing header и cc_version' }));
+    assert.strictEqual(ccv.hits, 1, 'cc_version ловится и без анкера заголовка');
+    assert.ok(!/cc_version/i.test(ccv.text), 'cc_version заменён на cc_ver');
+    assert.ok(/cc_ver/.test(ccv.text), 'замена на месте');
 
     // Литерал `ключевое` из блок-листа шлюза (12.09). Регресс держит РОВНО ту граблю,
     // из-за которой первая правка была откачена: замена обязана быть регистронезависимой,

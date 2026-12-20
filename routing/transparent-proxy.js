@@ -21050,6 +21050,188 @@ async function handleJvPerksClaim(req, res) {
     } catch (e) { jsonRes(res, e.statusCode || 500, { error: e.message }); }
 }
 
+// ── Подарки JarvisAI по канону сбора ─────────────────────────────────────────
+// Канон один на площадки: ячейка 🎁/📦, карточка с границей суток, пачка, стоп-кран,
+// добор, предохранитель, журнал и очередь, переживающая рестарт. Отличия Jarvis:
+// сумма 300→420 (кап 1500), граница суток 00:00 Asia/Shanghai, забор - REST по
+// панельной сессии (перелогин уже встроен в `jvPerksCall`), прокси не нужен.
+const { createJarvisCheckin } = require('./lib/jarvis-checkin');
+const {
+    createJarvisCheckinRunner,
+    jarvisCheckinWindowStartMs,
+    jarvisBeijingToday,
+} = require('./lib/jarvis-checkin-runner');
+const jvCheckin = createJarvisCheckin({
+    accounts: jvLoad,
+    perksCall: (account, apiPath, method) => jvPerksCall(account, apiPath, method),
+    saveAccounts: jvSave,
+    stateFile: path.join(__dirname, 'runtime', 'jarvis-checkin.json'),
+    // Подарок зачислен - баланс перечитываем сразу: иначе в таблице висит старая
+    // цифра и это читается как «сбор был, а балансы не обновились».
+    refreshBalance: async account => {
+        const bal = await jvBalance(account, { force: true });
+        if (bal && bal.status === 'live') jvApplyBalance(account, bal);
+        return null;
+    },
+    log: event => logLine(`jarvis check-in ${event.kind}: ${event.text}`),
+});
+const jvCheckinRunner = createJarvisCheckinRunner({
+    checkin: jvCheckin,
+    accounts: jvLoad,
+    stateFile: path.join(__dirname, 'runtime', 'jarvis-checkin-runner.json'),
+    log: event => logLine(`jarvis check-in queue ${event.kind}: ${event.text}`),
+});
+const JV_CHECKIN_SCHEDULER = setInterval(() => {
+    try { jvCheckinRunner.scheduleTick(); } catch (e) { logLine(`jarvis check-in schedule: ${e.message}`); }
+}, 30_000);
+if (JV_CHECKIN_SCHEDULER.unref) JV_CHECKIN_SCHEDULER.unref();
+try {
+    const restored = jvCheckinRunner.restore();
+    if (restored && restored.jobs) logLine(`jarvis check-in queue: поднято ${restored.jobs} заданий, ждут кнопки «Продолжить»`);
+} catch (e) { logLine(`jarvis check-in queue restore: ${e.message}`); }
+
+function jvCheckinCfgReset() {
+    const cfg = (jvCheckinRunner.snapshot().config || {});
+    return /^\d{1,2}:\d{2}$/.test(String(cfg.resetHhmmMsk || '')) ? String(cfg.resetHhmmMsk) : '00:00';
+}
+// Готовность по диску - для «Забрать у всех». Ответ площадки главнее локальной
+// отметки, но только когда `today` про текущие пекинские сутки (YYYYMMDD).
+function jvCheckinReadyOnDisk(s) {
+    if (!s || s.status === 'dead' || s.status === 'no_key' || !isRealKey(s.api_key)) return false;
+    const at = s.checkinAt ? Date.parse(s.checkinAt) : 0;
+    // Ручная отметка внутри окна - явное «забрал вне дашборда»: кеш `done:false`,
+    // снятый до ручного забора, ей не указ.
+    if (s.checkinFrom === 'manual' && at && at >= jarvisCheckinWindowStartMs(jvCheckinCfgReset())) return false;
+    const status = s.checkinStatus;
+    const today = jarvisBeijingToday();
+    const fresh = !!status && (!status.today || String(status.today) === today);
+    if (fresh && typeof status.done === 'boolean') return status.done === false;
+    return !(at && at >= jarvisCheckinWindowStartMs(jvCheckinCfgReset()));
+}
+
+async function handleJvCheckinStatus(req, res) {
+    try {
+        const url = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
+        const id = url.searchParams.get('id');
+        const probe = url.searchParams.get('probe') === '1';
+        let sessions = jvLoad();
+        const targets = id ? sessions.filter(s => String(s.id) === String(id)) : sessions;
+        if (id && !targets.length) return jsonRes(res, 404, { ok: false, error: 'аккаунт не найден' });
+        if (probe || id) {
+            for (const target of targets) {
+                if (!isRealKey(target.api_key) || target.status === 'dead' || target.status === 'no_key') continue;
+                try {
+                    await jvCheckin.getStatus(target.id);
+                } catch (e) {
+                    const all = jvLoad();
+                    const t = all.find(s => String(s.id) === String(target.id));
+                    if (t) {
+                        t.checkinStatus = null;
+                        t.checkinCheckedAt = new Date().toISOString();
+                        t.checkinError = String(e.message || 'ошибка статуса').slice(0, 240);
+                        jvSave(all);
+                    }
+                }
+            }
+            sessions = jvLoad();
+        }
+        const snapshot = jvCheckinRunner.snapshot();
+        return jsonRes(res, 200, {
+            ok: true,
+            config: snapshot.config,
+            runs: snapshot.runs,
+            batch: snapshot.batch,
+            limit: snapshot.limit,
+            gapSec: snapshot.gapSec,
+            events: snapshot.events,
+            scheduleLastRun: snapshot.scheduleLastRun,
+            accounts: sessions.map(s => ({
+                id: s.id,
+                status: s.checkinStatus || null,
+                checkedAt: s.checkinCheckedAt || null,
+                error: s.checkinError || null,
+                checkinAt: s.checkinAt || null,
+                checkinFrom: s.checkinFrom || null,
+                marked: s.checkinFrom === 'manual' && !!s.checkinAt,
+            })),
+        });
+    } catch (e) { return jsonRes(res, e.statusCode || 500, { ok: false, error: e.message }); }
+}
+
+async function handleJvCheckinClaim(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { ok: false, error: 'id обязателен' });
+        const before = jvCheckinRunner.snapshot();
+        const result = jvCheckinRunner.enqueue([id], 'manual');
+        const after = jvCheckinRunner.snapshot();
+        const position = (after.runs || []).filter(r => r.state === 'queued').length;
+        const gapSec = Number(after.gapSec) || 3;
+        return jsonRes(res, 200, {
+            ok: true, ...result,
+            position, etaSec: Math.max(0, (position - 1) * gapSec),
+            queued: result.queued, before: before.batch || null,
+        });
+    } catch (e) { return jsonRes(res, e.statusCode || 500, { ok: false, error: e.message }); }
+}
+
+async function handleJvCheckinAll(req, res) {
+    try {
+        const sessions = jvLoad();
+        const readyList = sessions.filter(jvCheckinReadyOnDisk);
+        const result = jvCheckinRunner.enqueue(readyList.map(s => s.id), 'manual-all', { collectAll: true });
+        const snapshot = jvCheckinRunner.snapshot();
+        return jsonRes(res, 200, {
+            ok: true, ...result,
+            ready: readyList.length,
+            limit: snapshot.limit,
+            skippedWhy: (result.skipped || []).map(x => `${x.id}: ${x.reason}`),
+            snapshot,
+        });
+    } catch (e) { return jsonRes(res, e.statusCode || 500, { ok: false, error: e.message }); }
+}
+
+async function handleJvCheckinCancel(req, res) {
+    try { return jsonRes(res, 200, { ok: true, ...jvCheckinRunner.cancel(), snapshot: jvCheckinRunner.snapshot() }); }
+    catch (e) { return jsonRes(res, e.statusCode || 500, { ok: false, error: e.message }); }
+}
+
+async function handleJvCheckinConfig(req, res) {
+    try {
+        if (req.method === 'POST') {
+            const body = await readJsonBody(req);
+            return jsonRes(res, 200, { ok: true, config: jvCheckinRunner.configure(body) });
+        }
+        return jsonRes(res, 200, { ok: true, config: jvCheckinRunner.snapshot().config });
+    } catch (e) { return jsonRes(res, e.statusCode || 400, { ok: false, error: e.message }); }
+}
+
+async function handleJvCheckinMark(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { ok: false, error: 'id обязателен' });
+        return jsonRes(res, 200, { ok: true, ...jvCheckin.mark(id, body.on !== false) });
+    } catch (e) { return jsonRes(res, e.statusCode || 500, { ok: false, error: e.message }); }
+}
+
+async function handleJvCheckinEvents(req, res) {
+    try {
+        const url = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
+        const since = Number(url.searchParams.get('since') || 0);
+        const snapshot = jvCheckinRunner.snapshot();
+        return jsonRes(res, 200, {
+            ok: true,
+            events: snapshot.events.filter(event => Number(event.seq || 0) > since),
+            runs: snapshot.runs,
+            batch: snapshot.batch,
+            config: snapshot.config,
+            scheduleLastRun: snapshot.scheduleLastRun,
+        });
+    } catch (e) { return jsonRes(res, 500, { ok: false, error: e.message }); }
+}
+
 // Баланс официального DeepSeek. Не через `newapiBalance`: у площадки нет ни
 // `/v1/dashboard/billing/usage`, ни `/api/user/self` — там своя ручка
 // `GET /user/balance`, и ответ в ЮАНЯХ. Читалка живёт отдельным модулем
@@ -47053,7 +47235,14 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/sessions')) return handleKkSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/jv/sessions')) return handleJvSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/jv/perks-status')) return handleJvPerksStatus(req, res);
-    if (req.method === 'POST' && req.url === '/__switch/api/jv/checkin-claim')          return handleJvPerksClaim(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/jv/checkin-status')) return handleJvCheckinStatus(req, res);
+    if (req.method === 'GET'  && req.url === '/__switch/api/jv/checkin-events') return handleJvCheckinEvents(req, res);
+    if (req.method === 'GET'  && req.url === '/__switch/api/jv/checkin-config') return handleJvCheckinConfig(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/jv/checkin-claim') return handleJvCheckinClaim(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/jv/checkin-all') return handleJvCheckinAll(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/jv/checkin-cancel') return handleJvCheckinCancel(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/jv/checkin-config') return handleJvCheckinConfig(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/jv/checkin-mark') return handleJvCheckinMark(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/ds/sessions')) return handleDsSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/opm/sessions')) return handleOpmSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/ns/sessions')) return handleNsSessions(req, res);

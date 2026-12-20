@@ -8091,6 +8091,9 @@ window.finNavCount = async () => {
 
         <div id="jv-energy" class="rounded-xl bg-surface border border-line-soft p-4"></div>
 
+        <div id="jv-checkin" class="rounded-xl bg-surface border border-line-soft p-4"></div>
+        <div id="jv-checkin-journal" class="rounded-xl bg-surface border border-line-soft p-4"></div>
+
 
         <!-- Model map (настраиваемый, как в Custom). У jarvis все три тира смотрят в Opus:
              opus → claude-opus-5, sonnet и haiku → claude-opus-4-8. Ставить сюда sonnet/gpt
@@ -8176,7 +8179,6 @@ window.finNavCount = async () => {
           <button onclick="jvMapProfiles()" title="Связать записи с браузерными профилями — без этого точный баланс недоступен. Сверяет по ключу аккаунта." class="text-xs px-3 py-2 bg-sky/10 border border-sky/50 text-sky rounded-lg hover:bg-sky/20 font-medium">🔗 Профили</button>
           <button onclick="jvShowAdd()" class="text-xs px-3 py-2 bg-amber/10 border border-amber/50 text-amber rounded-lg hover:bg-amber/20 font-medium">➕ Добавить</button>
           <button onclick="jvShowImport()" class="text-xs px-3 py-2 bg-violet/10 border border-violet/50 text-violet rounded-lg hover:bg-violet/20 font-medium" title="Вставить share-код от друга">📥 Вставить аккаунт</button>
-          <button onclick="jvClaimAll()" id="jv-claim-btn" title="Ежедневный подарок на jarvisai.to: страница /perks/ со своим API. Кнопка спрашивает статус и забирает только те аккаунты, где подарок ещё не взят" class="text-xs px-3 py-2 bg-amber/10 border border-amber/50 text-amber rounded-lg hover:bg-amber/20 font-medium">🎁 Забрать подарки</button>
           <!-- 🤖 Авторега: Camoufox + smailpro. Цепочка: ящик → регистрация → код из письма
                → панельный токен → подарок +$300 → группа → ключ → проверка → пул. -->
           <button id="jv-autoreg-start" onclick="jvAutoregStart()" class="text-xs px-3 py-2 bg-amber/10 border border-amber/50 text-amber rounded-lg hover:bg-amber/20 font-medium" title="Авторега JarvisAI: smailpro-ящик → регистрация → код из письма → подарок → ключ с группой → пул. Письмо приходит не всегда, поэтому аккаунт пишется в журнал сразу">🤖 Авторег</button>
@@ -8191,8 +8193,7 @@ window.finNavCount = async () => {
           <span id="jv-autoreg-status" class="text-[10px] font-mono text-faint"></span>
           <!-- Обратный ход к «скрыть»: без него скрытый лог не вернуть до конца прогона. -->
           <button id="jv-autoreg-log-show" onclick="jvAutoregLogShow()" class="hidden text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line" title="Показать лог последнего прогона автореги">📜 Лог</button>
-          <!-- Фильтр и порядок — см. пояснение на вкладке AgentRouter. Пункта «🎁 подарок»
-               здесь нет: колонка чек-ина есть только у AgentRouter. -->
+          <!-- Фильтр и порядок — см. пояснение на вкладке AgentRouter. -->
           <input id="jv-filter" oninput="newapiFilterChange('jv')" placeholder="фильтр…" title="Матч по email, подписи и API-ключу" class="text-xs bg-surface border border-line-soft rounded-lg px-3 py-2 w-32 focus:outline-none focus:border-amber/60">
           <select id="jv-sort" onchange="newapiSortChange('jv')" title="Порядок строк в таблице · запоминается между перезагрузками · аккаунты без API-ключа всегда сверху, в любом режиме" class="text-xs bg-surface border border-line-soft rounded-lg px-3 py-2 focus:outline-none focus:border-amber/60">
             <option value="date-desc">📅 дата ↓ (новые)</option>
@@ -8201,6 +8202,7 @@ window.finNavCount = async () => {
             <option value="bal-asc">💰 баланс ↑ (кто на нуле)</option>
             <option value="status">⚡ статус</option>
             <option value="email">📧 email A→Z</option>
+            <option value="gift">🎁 подарок</option>
           </select>
         </div>
 
@@ -14415,7 +14417,8 @@ function showTab(name) {
     // Опрос тоже перезапускаем: таймер живёт в памяти страницы и после F5 пропадал.
     jvAutoregStatus({ quiet: true }).then(running => { if (running) jvAutoregWatch(); });
     // Статус подарков - свежий: вчерашний `done:true` после пекинской полуночи врёт.
-    jvRefreshPerks({ quiet: true });
+    jvCheckinLoad(false);
+    jvJournalKick();
   }
   if (name === 'deepseek') { if (!state.loaded.deepseek) { state.loaded.deepseek = true; loadDsSessions(false); } dsLoadKeepalive(); }
   if (name === 'openmo') { if (!state.loaded.openmo) { state.loaded.openmo = true; loadOpmSessions(false); } opmLoadKeepalive(); }
@@ -19838,11 +19841,13 @@ const NEWAPI_SORT_FNS = {
 };
 
 // Готовность подарка по провайдеру. Одна точка правды для сортировки, подвала и колонки:
-// у AgentRouter подарок - суточные +$25 по MSK, у Xingchi - 300 кредитов по Шанхаю.
+// у AgentRouter подарок - суточные +$25 по MSK, у Xingchi - 300 кредитов по Шанхаю,
+// у JarvisAI - 300→420 по Пекину (Asia/Shanghai).
 // Порядок сортировки спрашивает ту же функцию, что и вид, иначе они бы разъезжались.
 function newapiGiftReady(s, prov) {
   if (prov === 'ar') return !!arCheckinState(s).ready;
   if (prov === 'xc') return !!xcAccountCheckinState(s).ready;
+  if (prov === 'jv') return !!jvAccountCheckinState(s).ready;
   return false;
 }
 
@@ -19987,9 +19992,9 @@ function newapiFooter(list, total, prov, q, keyOk = isRealKey) {
   if (live) parts.push(`🟢 ${n(live)} live`);
   if (dead) parts.push(`🔴 ${n(dead)} dead`);
   if (noKey) parts.push(`⚪ ${n(noKey)} без ключа`);
-  // 🎁 у двух вкладок: AgentRouter (+$25) и Xingchi (300 кредитов). Одна функция на обе,
-  // потому что колонка и подвал обязаны считать одно и то же.
-  if (prov === 'ar' || prov === 'xc') {
+  // 🎁 у трёх вкладок: AgentRouter (+$25), Xingchi (300 кредитов) и JarvisAI (300→420).
+  // Одна функция на все, потому что колонка и подвал обязаны считать одно и то же.
+  if (prov === 'ar' || prov === 'xc' || prov === 'jv') {
     const gift = list.filter((s) => newapiGiftReady(s, prov)).length;
     if (gift) parts.push(`🎁 ${n(gift)} ${plural(gift, 'подарок', 'подарка', 'подарков')}`);
   }
@@ -22916,12 +22921,13 @@ async function loadJvSessions(probe) {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error);
     state.jarvis = data.sessions || [];
-    if ($('nav-count-jarvis')) $('nav-count-jarvis').textContent = state.jarvis.length;
+    jvSetNavCount();
     await newapiEnsureGhNames(state.jarvis);
     renderJv();
     renderJvGauge();
     loadJvModels();
     loadJvModelMap();
+    jvCheckinLoad(false);
     if (probe) toast('✓ JarvisAI: статусы обновлены', 'success');
   } catch (e) {
     $('jv-list').innerHTML = `<div class="p-6 text-crimson text-xs">${esc(e.message)}</div>`;
@@ -22968,47 +22974,573 @@ async function jvRelogin(id) {
 }
 
 
-// ── Подарки JarvisAI ─────────────────────────────────────────────────────────
-// 🔴 Подарки живут не в SPA-роуте, а на отдельной странице `jarvisai.to/perks/` со своим
-// API: `GET /perks/api/status` и `POST /perks/api/checkin`, авторизация - панельный
-// Bearer. Поэтому в дашборде это не колонка чек-ина провайдера, а кнопка: она спрашивает
-// статус по всем аккаунтам и забирает только те, где `checkin.done === false`.
-// 🪤 Пачка останавливается на первом отказе сессии: дальше долбить бессмысленно, а
-// владельцу нужен внятный итог, а не двадцать одинаковых ошибок.
-async function jvClaimAll() {
-  const btn = $('jv-claim-btn');
-  if (btn) btn.disabled = true;
+// ── Подарки JarvisAI (ежедневный 签到) по канону сбора ────────────────────────
+// Та же схема, что у AgentRouter и Xingchi: одна ячейка 🎁/📦 в строке, карточка с
+// границей суток и пачкой, журнал, предохранитель, стоп-кран, добор и очередь,
+// переживающая рестарт. Отличия площадки: сумма 300→420 (кап 1500), граница суток
+// 00:00 Asia/Shanghai (поле `today` в статусе - пекинское YYYYMMDD), забор - REST
+// по панельной сессии (`GET /perks/api/status`, `POST /perks/api/checkin`); прокси
+// для забора не нужен.
+let jvCheckinState = {
+  config: { enabled: false, time: '09:00', timezone: 'Asia/Shanghai', resetHhmmMsk: '00:00' },
+  accounts: [], runs: [], events: [], batch: null, limit: 6, gapSec: 3,
+};
+let jvCheckinPollTimer = null;
+const JV_CHECKIN_TZ = 'Asia/Shanghai';
+const JV_CHECKIN_DEFAULT_HHMM = '00:00';
+const JV_CHECKIN_DEFAULT_BONUS = 300;
+
+function jvCheckinCfg() {
+  const c = jvCheckinState.config || {};
+  return {
+    enabled: c.enabled === true,
+    time: c.time || '09:00',
+    timezone: JV_CHECKIN_TZ,
+    resetHhmmMsk: /^\d{1,2}:\d{2}$/.test(c.resetHhmmMsk || '') ? c.resetHhmmMsk : JV_CHECKIN_DEFAULT_HHMM,
+    bonus: Number(c.bonus) > 0 ? Number(c.bonus) : JV_CHECKIN_DEFAULT_BONUS,
+  };
+}
+
+// Пекинская дата площадки в формате YYYYMMDD - так её отдаёт `checkin.today`.
+// Вчерашний `done:true` не значит «сегодня забрано»: без сверки строка весь день
+// показывала бы «✓ забрано», хотя подарок уже лежит.
+function jvBeijingToday(now = new Date()) {
+  const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: JV_CHECKIN_TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
+  const p = Object.fromEntries(fmt.formatToParts(now).map(x => [x.type, x.value]));
+  return `${p.year}${p.month}${p.day}`;
+}
+
+// Начало текущего суточного окна в Asia/Shanghai по границе суток из конфига.
+function jvCheckinWindowStart(hhmm) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || JV_CHECKIN_DEFAULT_HHMM));
+  const hour = m ? Math.min(23, Number(m[1])) : 0;
+  const minute = m ? Math.min(59, Number(m[2])) : 0;
+  const now = new Date();
+  const fmt = new Intl.DateTimeFormat('en-CA', {
+    timeZone: JV_CHECKIN_TZ, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  });
+  const parts = Object.fromEntries(fmt.formatToParts(now).map(p => [p.type, p.value]));
+  const todayStart = Date.parse(`${parts.year}-${parts.month}-${parts.day}T00:00:00+08:00`);
+  const boundary = todayStart + hour * 3600_000 + minute * 60_000;
+  return boundary <= now.getTime() ? boundary : boundary - 86_400_000;
+}
+
+// Состояние аккаунта. Мёртвый или без живого ключа вне зачёта. Ответ площадки
+// `checkin.done` главнее локальной отметки - но только когда `today` про текущие
+// пекинские сутки.
+function jvAccountCheckinState(s) {
+  if (!s || s.status === 'dead' || s.status === 'no_key' || !isRealKey(s.api_key)) return { skip: true };
+  const cfg = jvCheckinCfg();
+  const start = jvCheckinWindowStart(cfg.resetHhmmMsk);
+  const at = s.checkinAt ? Date.parse(s.checkinAt) : 0;
+  const status = s.checkinStatus || null;
+  const today = jvBeijingToday();
+  const statusFresh = !!status && (!status.today || String(status.today) === today);
+  const hasApi = statusFresh && typeof status.done === 'boolean';
+  const claimedApi = !!(hasApi && status.done === true);
+  // Ручная отметка внутри окна - явное «забрал вне дашборда»: она важнее кеша
+  // `done:false`, который площадка отдала до ручного забора.
+  const manual = s.checkinFrom === 'manual' && !!at && at >= start;
+  const collected = manual || (hasApi ? claimedApi : (!!at && at >= start));
+  return { skip: false, collected, ready: !collected, at, deadline: start + 86_400_000, claimedApi, statusStale: !!(status && !statusFresh) };
+}
+
+function jvCheckinReadyCount(sessions) {
+  let ready = 0, waiting = 0, nextDeadline = 0;
+  for (const s of (sessions || [])) {
+    const st = jvAccountCheckinState(s);
+    if (st.skip) continue;
+    if (st.ready) { ready++; continue; }
+    waiting++;
+    if (!nextDeadline || st.deadline < nextDeadline) nextDeadline = st.deadline;
+  }
+  return { ready, waiting, nextDeadline };
+}
+
+function jvLeftFmt(msLeft) {
+  if (!isFinite(msLeft) || msLeft <= 0) return 'вот-вот';
+  const total = Math.floor(msLeft / 1000);
+  const h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), s = total % 60;
+  if (h > 0) return `${h}ч ${String(m).padStart(2, '0')}м`;
+  if (m > 0) return `${m}м ${String(s).padStart(2, '0')}с`;
+  return `${s}с`;
+}
+
+function jvCheckinRunOf(id) {
+  return (jvCheckinState.runs || []).find(r => String(r.label ?? r.id) === String(id)) || null;
+}
+
+const jvAutoRunning = new Set();
+
+// Ячейка колонки «🎁 300» - единственная кнопка подарка в строке, как у AgentRouter:
+// 🎁 = подарок лежит (меню из трёх пунктов), 📦 = уже забрали, тикает до новой границы.
+function jvCheckinCell(s) {
+  const st = jvAccountCheckinState(s);
+  if (st.skip) return '<span class="text-faint text-[11px]">—</span>';
+  const bonus = jvCheckinCfg().bonus;
+  const status = s.checkinStatus || null;
+  const statusFresh = !!status && (!status.today || String(status.today) === jvBeijingToday());
+  const amount = statusFresh && Number(status.amount) > 0 ? Number(status.amount) : bonus;
+  const idJ = JSON.stringify(s.id || '');
+  const run = jvCheckinRunOf(s.id);
+  if (jvAutoRunning.has(String(s.id)) || (run && (run.state === 'running' || run.state === 'queued'))) {
+    return `<span class="text-[11px] text-amber whitespace-nowrap" title="Подарок JarvisAI: запрос статуса, затем POST /perks/api/checkin. При мёртвой сессии - автоматический вход по паролю (~20 с).">⏳ идёт…</span>`;
+  }
+  if (run && run.state === 'error' && run.failureKind === 'rate_limit') {
+    const retry = run.retryAt ? ` · повтор ${jvLeftFmt(Date.parse(run.retryAt) - Date.now())}` : ' · повтор вручную';
+    return `<button onclick='jvCheckinClaim(${idJ}, true)' title="${esc(run.message || 'рейт-лимит')}. Нажми для ручного повтора"
+      class="text-[11px] text-amber whitespace-nowrap hover:opacity-70 transition">⚠️ лимит${esc(retry)}</button>`;
+  }
+  if (st.ready) {
+    const tip = (st.at
+      ? `+$${amount} можно забирать: забирали ${agoShort(st.at)} назад, но сутки сменились`
+      : `+$${amount} можно забирать - ещё не отмечался, значит подарок на месте`)
+      + ' · клик = меню: забрать автоматически, открыть браузер руками или отметить забранным';
+    const items = [
+      { icon: '⚡', label: 'забрать автоматически', run: `jvCheckinClaim(${idJ})`,
+        hint: 'GET /perks/api/status, затем POST /perks/api/checkin по панельной сессии. Окно не открывается, прокси не нужен; при мёртвой сессии вход по паролю' },
+      { icon: '🌐', label: 'открыть браузер руками', run: `jvOpenLk(${idJ})`,
+        hint: 'Фолбэк: страница подарков откроется в браузере аккаунта, подарок можно забрать кликом' },
+      { icon: '📦', label: 'отметить забранным', run: `jvCheckinMark(${idJ}, true)`,
+        hint: 'Подарок уже взят вне дашборда, а колонка об этом не знает' },
+    ];
+    return `<button onclick='popMenu(event, ${esc(JSON.stringify(items)).replace(/'/g, '&#39;')})' title="${esc(tip)}"
+      class="text-[15px] leading-none hover:opacity-70 transition">🎁<span class="text-faint text-[9px] ml-0.5">▾</span></button>`;
+  }
+  const from = s.checkinFrom === 'manual' ? 'отмечено вручную'
+    : s.checkinFrom === 'api' ? 'забрано автоматически ⚡ (площадка подтвердила)'
+    : 'по статусу площадки';
+  const tip = `$${amount} уже забрали ${agoShort(st.at)} назад (${from}) · новый подарок после ${jvCheckinCfg().resetHhmmMsk} ${JV_CHECKIN_TZ}`
+    + ' · клик = снять отметку';
+  return `<button onclick='jvCheckinMark(${idJ}, false)' data-jv-checkin="${st.deadline}" title="${esc(tip)}"
+    class="text-faint text-[11px] whitespace-nowrap opacity-60 hover:opacity-100 transition">📦 ${jvLeftFmt(st.deadline - Date.now())}</button>`;
+}
+
+// Ручная отметка - та же ручка, что у AgentRouter и Xingchi, но со своим состоянием.
+async function jvCheckinMark(id, on) {
   try {
-    const st = await (await fetch('/__switch/api/jv/perks-status')).json();
-    const rows = st.accounts || [];
-    const ready = rows.filter(a => a.ok && a.checkin && !a.checkin.done);
-    const broken = rows.filter(a => !a.ok);
-    if (!ready.length) {
-      toast(broken.length
-        ? `Забирать нечего: у ${broken.length} акк. нет сессии панели`
-        : 'Подарки уже забраны сегодня', broken.length ? 'warn' : 'info');
-      return;
-    }
-    let ok = 0, sum = 0, fail = 0, already = 0, lastErr = '';
-    for (const a of ready) {
-      const r = await fetch('/__switch/api/jv/checkin-claim', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: a.id }),
-      });
-      const d = await r.json();
-      if (r.ok && d.ok) {
-        if (d.already) already++;
-        else { ok++; sum += Number(d.amount) || 0; }
+    const r = await fetch('/__switch/api/jv/checkin-mark', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, on }),
+    });
+    const d = await r.json();
+    if (!r.ok || d.error) throw new Error(d.error || 'ошибка');
+    const s = (state.jarvis || []).find(x => String(x.id) === String(id));
+    if (s) {
+      if (d.checkinAt) { s.checkinAt = d.checkinAt; s.checkinFrom = d.checkinFrom; }
+      else {
+        delete s.checkinAt; delete s.checkinFrom;
+        delete s.checkinStatus; delete s.checkinCheckedAt;
       }
-      else { fail++; lastErr = d.error || ''; if (!r.ok) break; }
     }
-    toast(`🎁 забрано ${ok}${sum ? ` · +$${sum}` : ''}${already ? ` · уже было ${already}` : ''}${fail ? ` · ошибок ${fail}${lastErr ? ': ' + lastErr : ''}` : ''}`,
-      (ok || already) ? 'success' : 'error', 8000);
+    renderJv(); jvRenderCheckinCard(); jvSetNavCount();
+    toast(on ? `📦 отмечено вручную: подарок забран, следующий после ${jvCheckinCfg().resetHhmmMsk} ${JV_CHECKIN_TZ}`
+             : '🎁 отметка снята - подарок снова считается доступным', 'success', 4000);
+  } catch (e) { toast('отметка подарка: ' + e.message, 'error', 8000); }
+}
+
+// Карточка в шапке - калька с arRenderCheckinCard и xcRenderCheckinCard. Тикающую
+// цифру держим в отдельном span с data-атрибутом, чтобы общий тикер обновлял её,
+// не перерисовывая поле ввода. Если в поле идёт правка - не затираем innerHTML.
+function jvRenderCheckinCard() {
+  const el = $('jv-checkin');
+  if (!el) return;
+  const cfg = jvCheckinCfg();
+  const st = jvCheckinReadyCount(state.jarvis);
+  const summary = st.ready > 0
+    ? `<span class="text-emerald font-semibold">🎁 ${st.ready} ${st.ready === 1 ? 'подарок ждёт' : 'подарков ждут'}</span>`
+    : st.waiting > 0
+    ? `<span class="text-faint">📦 все подарки уже забраны</span>`
+    : `<span class="text-faint">нет живых ключей</span>`;
+  const next = st.nextDeadline
+    ? ` · <span class="text-faint">новый через <span data-jv-checkin="${st.nextDeadline}" data-jv-checkin-bare="1">${jvLeftFmt(st.nextDeadline - Date.now())}</span></span>`
+    : '';
+  const active = document.activeElement;
+  const focusedInside = !!(active && el.contains(active) && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA'));
+  const hhmmEl = $('jv-checkin-hhmm'), timeEl = $('jv-checkin-time');
+  const dirty = !!((hhmmEl && hhmmEl.value.trim() !== cfg.resetHhmmMsk)
+                || (timeEl && timeEl.value.trim() !== cfg.time));
+  const sum = $('jv-checkin-summary');
+  if ((focusedInside || dirty) && sum) {
+    sum.innerHTML = `${summary}${next} · ${JV_CHECKIN_TZ}`;
+    jvBatchPaint();
+    return;
+  }
+  el.innerHTML = `
+    <div class="flex items-center justify-between gap-4 flex-wrap">
+      <div class="text-sm">
+        <span class="font-semibold tracking-tight">🎁 Подарок JarvisAI · 300→420, кап 1500</span>
+        <span id="jv-checkin-summary" class="text-muted ml-2 text-xs">${summary}${next} · ${JV_CHECKIN_TZ}</span>
+      </div>
+      <div class="flex items-center gap-2 text-xs">
+        <button id="jv-batch-go" onclick="jvCheckinAll()"
+          class="px-2.5 py-1 bg-emerald/10 border border-emerald/50 text-emerald rounded hover:bg-emerald/20 disabled:opacity-35 disabled:cursor-not-allowed font-medium">⚡ Забрать у всех</button>
+        <button id="jv-batch-stop" onclick="jvCheckinCancel()"
+          class="hidden px-2.5 py-1 bg-rose/10 border border-rose/50 text-rose rounded hover:bg-rose/20 font-medium">⏹ Стоп</button>
+        <span id="jv-batch-progress" class="text-faint font-mono"></span>
+      </div>
+      <div class="flex items-center gap-2 text-xs">
+        <span class="text-faint" title="После этого времени по Шанхаю дневной подарок снова доступен независимо от того, во сколько забирали вчера.">граница суток</span>
+        <input id="jv-checkin-hhmm" value="${esc(cfg.resetHhmmMsk)}" size="5" maxlength="5" placeholder="00:00"
+          class="w-16 bg-elevated border border-line-soft rounded px-2 py-1 font-mono text-center text-ink focus:border-sky/60 outline-none">
+        <span class="text-faint">Asia/Shanghai</span>
+        <button onclick="jvCheckinSaveConfig()" class="px-2 py-1 bg-sky/10 border border-sky/50 text-sky rounded hover:bg-sky/20">💾</button>
+      </div>
+    </div>
+    <p class="text-[10px] text-faint mt-2">Забрать: 🎁 в колонке «🎁 300» → <span class="text-emerald">⚡ забрать автоматически</span> (REST по панельной сессии, прокси не нужен). Не вышло - в том же меню 🌐 «открыть браузер руками». Расписание: <label class="inline-flex items-center gap-1"><input id="jv-checkin-enabled" type="checkbox" ${cfg.enabled ? 'checked' : ''}> авто в</label> <input id="jv-checkin-time" value="${esc(cfg.time)}" maxlength="5" placeholder="09:00" class="w-14 bg-elevated border border-line-soft rounded px-1.5 py-0.5 font-mono text-center text-ink"> ${JV_CHECKIN_TZ} <button onclick="jvCheckinSaveConfig()" class="px-1.5 py-0.5 bg-sky/10 border border-sky/50 text-sky rounded">💾</button> <span class="text-amber/80">Пачка идёт по ${jvCheckinState.limit} за раз с паузой ${jvCheckinState.gapSec}с, а дальше я поднимаю следующие сам, пока есть готовые - остановить можно ⏹ Стоп. Залпом площадка отвечает рейт-лимитом.</span></p>`;
+  jvBatchPaint();
+  jvBatchSync();
+}
+
+// Расписание и граница суток едут одной ручкой, как у AgentRouter и Xingchi.
+async function jvCheckinSaveConfig() {
+  const raw = ($('jv-checkin-hhmm')?.value || '').trim();
+  if (!/^\d{1,2}:\d{2}$/.test(raw)) return toast('время границы в формате ЧЧ:ММ', 'warn');
+  const time = ($('jv-checkin-time')?.value || jvCheckinCfg().time).trim();
+  if (!/^\d{1,2}:\d{2}$/.test(time)) return toast('время расписания в формате ЧЧ:ММ', 'warn');
+  const enabled = !!$('jv-checkin-enabled')?.checked;
+  try {
+    const r = await fetch('/__switch/api/jv/checkin-config', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled, time, timezone: JV_CHECKIN_TZ, resetHhmmMsk: raw }),
+    });
+    const d = await r.json();
+    if (!r.ok || d.error) throw new Error(d.error || 'ошибка');
+    if (d.config) jvCheckinState.config = { ...jvCheckinState.config, ...d.config };
+    jvRenderCheckinCard(); renderJv(); jvSetNavCount();
+    toast(`✓ граница подарка ${raw} ${JV_CHECKIN_TZ}${enabled ? ` · авто в ${time}` : ''}`, 'success');
+  } catch (e) { toast('Расписание подарка: ' + e.message, 'error'); }
+}
+
+// ⚡ Забрать один подарок. POST отвечает сразу, итог добираем поллингом статуса.
+const JV_AUTO_POLL_MS = 3000;
+const JV_AUTO_MAX_MS = 3 * 60 * 1000;
+
+async function jvCheckinClaim(id, forceRetry = false) {
+  if (jvAutoRunning.has(String(id))) return toast('⚡ по этому аккаунту подарок уже собирается', 'warn');
+  const prior = jvCheckinRunOf(id);
+  if (!forceRetry && prior && prior.state === 'error' && prior.failureKind === 'rate_limit' && prior.retryAt) {
+    const left = Date.parse(prior.retryAt) - Date.now();
+    if (left > 0) return toast(`⚡ ${prior.name || id}: рейт-лимит, повтор через ${jvLeftFmt(left)}`, 'warn', 10000);
+  }
+  jvAutoRunning.add(String(id));
+  renderJv(); jvRenderCheckinCard();
+  try {
+    const r = await fetch('/__switch/api/jv/checkin-claim', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    const d = await r.json();
+    if (!r.ok || d.error) throw new Error(d.error || 'ошибка');
+    toast(d.queued
+      ? `⚡ ${d.position || 1} в очереди - старт примерно через ${d.etaSec || 0}с`
+      : '⚡ Подарок: проверяю статус и отправляю запрос на площадку', 'info', 8000);
+    await jvCheckinWatch(id, String(id), JV_AUTO_MAX_MS, '⚡');
+  } catch (e) { toast('Подарок: ' + e.message, 'error', 12000); }
+  finally {
+    jvAutoRunning.delete(String(id));
+    renderJv(); jvRenderCheckinCard();
+  }
+}
+
+async function jvCheckinWatch(id, label, maxMs, icon) {
+  let until = Date.now() + maxMs;
+  let misses = 0;
+  let toldQueued = false;
+  while (Date.now() < until) {
+    await new Promise(r => setTimeout(r, JV_AUTO_POLL_MS));
+    let run = null;
+    try {
+      const res = await fetch('/__switch/api/jv/checkin-status');
+      const data = await res.json();
+      if (data && data.accounts) jvCheckinState.accounts = data.accounts;
+      if (data && Array.isArray(data.runs)) jvCheckinState.runs = data.runs;
+      run = (jvCheckinState.runs || []).find(r => String(r.label ?? r.id) === String(label));
+    } catch { continue; }
+    if (!run) {
+      if (++misses > 8) {
+        return toast(`${icon} прогон пропал из статуса - похоже, дашборд перезапустили. Глянь Server Logs`, 'warn', 10000);
+      }
+      continue;
+    }
+    misses = 0;
+    if (run.state === 'queued') {
+      until = Date.now() + maxMs;
+      if (!toldQueued) {
+        toldQueued = true;
+        toast(`${icon} ${run.name || ''} ${run.message || 'в очереди'}`.trim(), 'info', 7000);
+      }
+      continue;
+    }
+    if (run.state === 'running') continue;
+    if (run.state === 'cancelled') return toast(`${icon} ${run.message || 'отменено'}`, 'warn', 10000);
+    if (run.state === 'error') {
+      renderJv();
+      return toast(icon + ' ' + (run.message || 'не получилось'), 'error', 14000);
+    }
     await loadJvSessionsLight();
+    toast(run.checkedIn === false
+      ? icon + ' ' + (run.message || 'уже получен сегодня')
+      : icon + ' ' + (run.message || 'готово'), run.checkedIn === false ? 'warn' : 'success', 9000);
+    return;
+  }
+  toast(icon + ' Подарок: результат так и не пришёл - глянь Server Logs', 'warn', 12000);
+}
+
+// ───── Пачка «Забрать у всех» и стоп-кран ⏹ ────────────────────────────────
+let jvBatchLive = { queued: 0, running: 0, batch: null, now: null };
+let jvBatchTimer = null;
+let jvBatchSyncedAt = 0;
+let jvBatchToldReason = '';
+
+function jvBatchPaint() {
+  const go = $('jv-batch-go'), stop = $('jv-batch-stop'), prog = $('jv-batch-progress');
+  if (!go || !stop || !prog) return;
+  const ready = jvCheckinReadyCount(state.jarvis).ready;
+  const b = jvBatchLive.batch;
+  const busy = jvBatchLive.queued + jvBatchLive.running > 0;
+  const take = Math.min(ready, jvCheckinState.limit || 6);
+  const rst = b && b.restored && b.restored.jobs > 0 ? b.restored : null;
+  go.textContent = rst ? `▶ Продолжить (${rst.jobs})` : `⚡ Забрать у всех (${ready})`;
+  go.disabled = (ready === 0 && !rst) || busy;
+  go.title = rst
+    ? `Продолжить пачку, прерванную перезапуском дашборда: ${rst.jobs} заданий лежат в очереди`
+    : ready === 0
+    ? 'Готовых подарков нет - все забраны в этом суточном окне'
+    : busy
+    ? 'Прогоны ещё идут - дождись конца или нажми ⏹ Стоп'
+    : `Поставит в очередь ${take}${ready > take ? ` из ${ready} готовых (предел пачки - ${jvCheckinState.limit})` : ''}.`
+      + ` Пойдут по одному с паузой ${jvCheckinState.gapSec}с; остановить - кнопкой ⏹ Стоп`;
+  stop.classList.toggle('hidden', !busy);
+  stop.title = 'Снимает с очереди всё, что ещё не стартовало. Текущий запрос доигрывает: он уже отправлен площадке.';
+  const now = jvBatchLive.now;
+  const nowTxt = now ? `⚡ ${now.name}${now.message ? ' - ' + now.message : ''} · ` : '';
+  prog.textContent = nowTxt + (b && b.total
+    ? (b.active ? `${b.done}/${b.total}` : `✓ ${b.ok}/${b.total}`)
+      + (b.failed ? ` ✗${b.failed}` : '') + (b.cancelled ? ` ⏹${b.cancelled}` : '')
+      : busy ? `${jvBatchLive.running} идёт, ${jvBatchLive.queued} в очереди` : '');
+  if (b && b.collectAll) prog.textContent += ` · добираю до конца (пачка ${(b.batches || 0) + 1})`;
+}
+
+async function jvBatchSync(force) {
+  if (jvBatchTimer) return;
+  if (!force && Date.now() - jvBatchSyncedAt < 2000) return;
+  jvBatchSyncedAt = Date.now();
+  const prevDone = (jvBatchLive.batch && jvBatchLive.batch.done) || 0;
+  try {
+    const res = await fetch('/__switch/api/jv/checkin-status');
+    const data = await res.json();
+    const runs = data.runs || [];
+    jvCheckinState.runs = runs;
+    jvBatchLive = {
+      queued: runs.filter(r => r.state === 'queued').length,
+      running: runs.filter(r => r.state === 'running').length,
+      batch: data.batch || null,
+      now: (() => {
+        const r = runs.find(x => x.state === 'running');
+        return r ? { name: r.name || r.label || '?', message: r.message || '' } : null;
+      })(),
+    };
+    if (Number(data.limit) > 0) {
+      jvCheckinState.limit = Number(data.limit);
+      jvCheckinState.gapSec = Number(data.gapSec) || jvCheckinState.gapSec;
+    }
+    const reason = jvBatchLive.batch && jvBatchLive.batch.reason;
+    if (reason && reason !== jvBatchToldReason) {
+      jvBatchToldReason = reason;
+      toast('⚡ пачка ' + reason, 'warn', 15000);
+    }
+    if (jvBatchLive.batch && jvBatchLive.batch.done > prevDone) loadJvSessionsLight().catch(() => {});
+  } catch { /* дашборд дёрнулся - следующий тик повторит */ }
+  jvBatchPaint();
+  if (jvBatchLive.queued + jvBatchLive.running > 0) {
+    jvJournalKick();
+    jvBatchTimer = setTimeout(() => { jvBatchTimer = null; jvBatchSync(true); }, JV_AUTO_POLL_MS);
+  }
+}
+
+async function jvCheckinAll() {
+  const ready = jvCheckinReadyCount(state.jarvis).ready;
+  const rst = jvBatchLive.batch && jvBatchLive.batch.restored;
+  if (!ready && !(rst && rst.jobs > 0)) {
+    return toast('🎁 готовых подарков нет - все забраны в этом суточном окне', 'info', 6000);
+  }
+  const go = $('jv-batch-go');
+  if (go) go.disabled = true;
+  try {
+    const res = await fetch('/__switch/api/jv/checkin-all', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    if (data.resumed) {
+      toast(`▶ продолжаю прерванную пачку: ${data.queued} в очереди. Остановить - кнопкой ⏹ Стоп`, 'success', 11000);
+    } else if (!data.queued) {
+      const why = (data.skippedWhy || []).join('; ');
+      toast('⚡ ставить некого' + (why ? ': ' + why : ''), 'warn', 9000);
+    } else {
+      jvBatchToldReason = '';
+      toast(`⚡ пачка: ${data.queued} в очереди`
+        + (data.ready > data.queued
+          ? ` из ${data.ready} готовых - дальше подниму следующие сам, пачками по ${data.limit || jvCheckinState.limit}`
+          : '')
+        + `. Остановить в любой момент - кнопкой ⏹ Стоп`,
+        'success', 11000);
+    }
+  } catch (e) { toast('Подарок у всех: ' + e.message, 'error', 12000); }
+  finally { jvBatchSync(true); jvJournalPoll(); }
+}
+
+async function jvCheckinCancel() {
+  try {
+    const r = await fetch('/__switch/api/jv/checkin-cancel', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+    });
+    const d = await r.json();
+    if (!r.ok || d.error) throw new Error(d.error || 'ошибка');
+    toast(d.cancelled ? `⏹ снято с очереди: ${d.cancelled}` : '⏹ очередь уже пуста', 'info');
+  } catch (e) { toast('Стоп подарка: ' + e.message, 'error'); }
+  finally { jvBatchSync(true); jvJournalPoll(); }
+}
+
+// ───── Журнал сбора: кольцо событий по номеру, как у AgentRouter и Xingchi ───
+let jvJournal = { seq: 0, lines: [], restored: null, timer: null, polledAt: 0 };
+const JV_JOURNAL_LS = 'jv_journal_open';
+const JV_JOURNAL_MAX = 150;
+const JV_JOURNAL_STYLE = {
+  ok: 'text-emerald',
+  claimed: 'text-emerald font-semibold',
+  claimed_boot: 'text-emerald font-semibold',
+  failed: 'text-rose',
+  cancelled: 'text-amber',
+  restore: 'text-amber font-semibold',
+  queued: 'text-ink',
+  batch: 'text-ink',
+  started: 'text-faint',
+  config: 'text-faint',
+  scheduled: 'text-sky',
+};
+
+function jvJournalIsOpen() { return _lsGet(JV_JOURNAL_LS) !== '0'; }
+function jvJournalToggle() { _lsSet(JV_JOURNAL_LS, jvJournalIsOpen() ? '0' : '1'); jvJournalRender(); }
+function jvJournalKick() { if (Date.now() - jvJournal.polledAt > 2000) jvJournalPoll(); }
+
+async function jvJournalPoll() {
+  jvJournal.polledAt = Date.now();
+  try {
+    const res = await fetch(`/__switch/api/jv/checkin-events?since=${jvJournal.seq}`);
+    const data = await res.json();
+    (data.events || []).forEach(e => {
+      const seq = Number(e.seq || 0);
+      if (seq > jvJournal.seq) jvJournal.seq = seq;
+      jvJournal.lines.push({ t: e.at, kind: e.kind, text: e.text });
+    });
+    if (jvJournal.lines.length > JV_JOURNAL_MAX) jvJournal.lines = jvJournal.lines.slice(-JV_JOURNAL_MAX);
+    if (data.batch) jvBatchLive.batch = data.batch;
+    jvJournalRender();
+    jvBatchPaint();
+  } catch { /* дашборд дёрнулся - следующий тик повторит */ }
+  jvJournalSchedule();
+}
+
+function jvJournalSchedule() {
+  if (jvJournal.timer) { clearTimeout(jvJournal.timer); jvJournal.timer = null; }
+  if (document.hidden) return;
+  const b = jvBatchLive.batch || {};
+  const busy = (jvBatchLive.queued + jvBatchLive.running) > 0
+    || (b.total > 0 && (b.active || b.collectAll))
+    || !!(b.restored && b.restored.jobs > 0);
+  jvJournal.timer = setTimeout(jvJournalPoll, busy ? 3000 : 15000);
+}
+
+function jvJournalLine(e) {
+  const t = new Date(e.t).toLocaleTimeString('ru-RU', { hour12: false });
+  return `<div class="${JV_JOURNAL_STYLE[e.kind] || 'text-muted'}"><span class="text-faint">${t}</span> ${esc(e.text)}</div>`;
+}
+
+function jvJournalRender() {
+  const el = $('jv-checkin-journal');
+  if (!el) return;
+  const open = jvJournalIsOpen();
+  const lines = jvJournal.lines;
+  const b = jvBatchLive.batch;
+  const r = b && b.restored && b.restored.jobs > 0 ? b.restored : null;
+  const head = `<div class="flex items-center justify-between gap-3 flex-wrap">
+      <h2 class="text-sm font-semibold tracking-tight">🎁 Журнал сбора JarvisAI
+        <span class="text-faint font-normal text-xs ml-2">${lines.length ? lines.length + ' строк' : 'пока тихо'}</span></h2>
+      <div class="flex items-center gap-2 text-xs">
+        <button onclick="jvJournalToggle()" class="px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">${open ? 'свернуть' : 'развернуть'}</button>
+      </div>
+    </div>`;
+  let banner = '';
+  if (r) {
+    const parts = [
+      r.interrupted ? `${r.interrupted} стояли на середине - их сессия могла протухнуть, повтор проверит заново` : '',
+      r.taken ? `${r.taken} уже забраны, пока нас не было` : '',
+      `прошлый заход отработал ${r.wasDone || 0}`,
+    ].filter(Boolean).join(' · ');
+    banner = `<div class="mt-3 rounded-lg border border-amber/50 bg-amber/10 p-3 text-xs">
+      <div class="text-amber font-semibold">🔴 Пачка прервана перезапуском дашборда: ${r.jobs} ${r.jobs === 1 ? 'аккаунт ждёт' : 'аккаунтов ждут'}</div>
+      <div class="text-muted mt-1">Очередь лежит на диске и поднимается обратно - но сама не стартует: ${parts}.</div>
+      <button onclick="jvCheckinAll()" class="mt-2 px-3 py-1.5 bg-amber/20 border border-amber/60 text-amber rounded font-medium hover:bg-amber/30">▶ Продолжить с этого места</button>
+    </div>`;
+  }
+  const batchLine = (b && b.total) ? `<div class="mt-2 text-[11px] font-mono text-faint">пачка: ${b.done}/${b.total} отработано`
+    + `${b.ok ? ` · ✓${b.ok}` : ''}${b.failed ? ` · ✗${b.failed}` : ''}${b.cancelled ? ` · ⏹${b.cancelled}` : ''}`
+    + `${b.collectAll ? ' · добор до конца' : ''}${b.reason ? ` · ${b.reason}` : ''}</div>` : '';
+  const body = !open ? '' : (lines.length
+    ? `<div id="jv-journal-box" class="mt-3 max-h-72 overflow-y-auto bg-bg rounded-lg border border-line-soft p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">${lines.map(jvJournalLine).join('')}</div>`
+    : `<div class="mt-3 text-[11px] text-faint">Пока тихо. Нажми ⚡ «Забрать у всех» - сюда польётся то, что делает бэкенд: очередь, проверка статуса и итог по каждому аккаунту.</div>`);
+  const prev = $('jv-journal-box');
+  const atBottom = !prev || (prev.scrollHeight - prev.scrollTop - prev.clientHeight < 24);
+  el.innerHTML = head + banner + batchLine + body;
+  const box = $('jv-journal-box');
+  if (box && atBottom) box.scrollTop = box.scrollHeight;
+}
+
+// Счётчик сайдбара: 🎁N, как у AgentRouter и Xingchi.
+function jvSetNavCount() {
+  const el = $('nav-count-jarvis');
+  if (!el) return;
+  const total = (state.jarvis || []).length;
+  const ready = jvCheckinReadyCount(state.jarvis).ready;
+  el.textContent = ready > 0 ? '🎁' + ready : String(total);
+  el.className = ready > 0 ? 'text-[10px] font-mono text-amber' : 'text-[10px] font-mono text-faint';
+  el.title = ready > 0 ? `${ready} аккаунт(ов) готовы забрать подарок JarvisAI` : '';
+}
+
+// Полный статус: аккаунты обновляем из ответа, чтобы колонка не отставала от бэкенда.
+async function jvCheckinLoad(probe = false) {
+  try {
+    const res = await fetch('/__switch/api/jv/checkin-status' + (probe ? '?probe=1' : ''));
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    jvCheckinState = { ...jvCheckinState, ...data };
+    if (Array.isArray(data.accounts)) {
+      const byId = new Map(data.accounts.map(a => [String(a.id), a]));
+      (state.jarvis || []).forEach(s => {
+        const a = byId.get(String(s.id));
+        if (!a) return;
+        s.checkinStatus = a.status || null;
+        if (a.error) s.checkinError = a.error; else delete s.checkinError;
+        if (a.marked || a.checkinAt) { s.checkinAt = a.checkinAt || null; s.checkinFrom = a.checkinFrom || null; }
+        else { delete s.checkinAt; delete s.checkinFrom; }
+      });
+      renderJv();
+    }
+    if (data.batch) jvBatchLive.batch = data.batch;
+    if (Number(data.limit) > 0) { jvCheckinState.limit = Number(data.limit); }
+    jvRenderCheckinCard();
+    jvJournalKick();
+    jvSetNavCount();
   } catch (e) {
-    toast('Подарки JarvisAI: ' + e.message, 'error');
+    const box = $('jv-checkin');
+    if (box) box.innerHTML = `<span class="text-xs text-crimson">Подарок: ${esc(e.message)}</span>`;
   } finally {
-    if (btn) btn.disabled = false;
+    if (jvCheckinPollTimer) clearTimeout(jvCheckinPollTimer);
+    const busy = (jvBatchLive.queued || 0) + (jvBatchLive.running || 0) > 0;
+    jvCheckinPollTimer = setTimeout(() => jvCheckinLoad(false), busy ? 1500 : 15000);
   }
 }
 
@@ -23019,10 +23551,11 @@ async function loadJvSessionsLight() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error);
     state.jarvis = data.sessions || [];
-    if ($('nav-count-jarvis')) $('nav-count-jarvis').textContent = state.jarvis.length;
+    jvSetNavCount();
     renderJv();
     renderJvGauge();
     paintSideBalance();   // сайдбар: цифра активного аккаунта и пул — из тех же данных
+    jvCheckinLoad(false);
   } catch (e) { /* молча — следующий тик повторит */ }
 }
 async function loadJvModels(force) {
@@ -23128,7 +23661,7 @@ function renderJv() {
     const rowClass = s.status === 'dead' ? 'bg-crimson/5' : active ? 'bg-amber/5' : '';
     const activeTag = active ? '<span class="text-amber mr-1" title="активный">🌟</span>' : '';
     const balanceCell = jvBalanceCell(s, kJ);
-    const giftCell = jvGiftCell(s);
+    const giftCell = jvCheckinCell(s);
     // Неактивный ключ нейтральный, а не в акценте вкладки — см. пояснение в renderJvModels.
     const keyCell = noKey ? noKeyCell(`jvSetKey(${idJ})`) : `<button onclick='jvActivate(${kJ})' title="Сделать активным (keepalive :20201 → jarvisai.to)"
           class="font-mono text-[11px] px-2 py-1 rounded border ${active ? 'bg-amber/10 border-amber/50 text-amber' : 'bg-surface border-line-soft text-muted hover:border-line'} transition">${esc(keyMask)}</button>`;    return `<tr data-acct-id="${esc(s.id || '')}" class="hover:bg-elevated/40 transition ${rowClass}">
@@ -23165,7 +23698,7 @@ function renderJv() {
       { label: 'API Key' },
       { label: 'Status', align: 'center', w: 'w-16', sort: 'status' },
       { label: 'Баланс', align: 'center', w: 'w-24', sort: 'bal-desc' },
-      { label: '🎁 300', align: 'center', w: 'w-24' },
+      { label: '🎁 300', align: 'center', w: 'w-24', sort: 'gift' },
       { label: 'GitHub', align: 'center', w: 'w-28' },
       { label: 'Добавлен', align: 'center', w: 'w-24', sort: 'date-desc' },
       { label: 'Actions', align: 'right' },
@@ -23177,71 +23710,6 @@ function renderJv() {
 }
 
 function jvBalanceCell(s, kJ) { return newapiBalanceCell(s, kJ, 'jv'); }
-
-// Колонка подарка: сколько забрано сегодня и сколько ждёт.
-// 🔴 Источник - `checkinStatus` в записи пула, его пишет `jv/perks-status`. Отдельной
-// ручки на строку нет: подарок один в сутки, и дёргать площадку на каждый рендер незачем.
-// 🪤 Сутки у площадки ПЕКИНСКИЕ (UTC+8), а `today` в статусе - строка `YYYYMMDD`.
-// Вчерашний `done:true` в записи не значит «сегодня забрано»: без сверки с текущей
-// пекинской датой строка весь день показывала «✓ забрано», хотя подарок уже лежал.
-function jvBeijingToday(now = new Date()) {
-  const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' });
-  const p = Object.fromEntries(fmt.formatToParts(now).map(x => [x.type, x.value]));
-  return `${p.year}${p.month}${p.day}`;
-}
-
-function jvGiftCell(s) {
-  const st0 = s.checkinStatus || null;
-  // Статус вчерашний → считаем неизвестным: пусть кнопка спросит площадку заново.
-  const st = st0 && (!st0.today || String(st0.today) === jvBeijingToday()) ? st0 : null;
-  const idJ = JSON.stringify(s.id || '');
-  if (!st) {
-    return `<button onclick='jvClaimOne(${idJ})' title="Спрошу статус и заберу подарок, если он готов"
-      class="text-[11px] px-2 py-1 rounded border border-line-soft text-faint hover:border-amber/60 hover:text-amber transition">🎁 проверить</button>`;
-  }
-  if (st.done === false) {
-    return `<button onclick='jvClaimOne(${idJ})' title="Забрать подарок сейчас (+$${st.amount || 300})"
-      class="text-[11px] px-2 py-1 rounded border border-amber/50 text-amber bg-amber/10 hover:bg-amber/20 transition">🎁 +$${st.amount || 300}</button>`;
-  }
-  const amt = Number(s.checkinAmount) || Number(st.amount) || 300;
-  return `<span class="text-[11px] text-emerald" title="уже забран сегодня${st.streak ? ` · серия ${st.streak}` : ''}">✓ $${amt}${st.streak ? ` · серия ${st.streak}д` : ''}</span>`;
-}
-
-// Освежить статус подарков при открытии вкладки. Без этого после смены пекинских суток
-// вкладка показывала вчерашнее «✓ забрано» и «Забрать подарки» отвечало «нечего».
-let jvPerksRefreshedAt = 0;
-async function jvRefreshPerks({ quiet = true } = {}) {
-  const now = Date.now();
-  if (now - jvPerksRefreshedAt < 60_000) return;
-  jvPerksRefreshedAt = now;
-  try {
-    const r = await fetch('/__switch/api/jv/perks-status');
-    const d = await r.json();
-    if (!r.ok || !d.ok) throw new Error(d.error || 'status ' + r.status);
-    if (!quiet) toast(d.ready ? `🎁 готово к сбору: ${d.ready}` : 'подарки уже забраны', d.ready ? 'success' : 'info');
-    await loadJvSessionsLight();
-  } catch (e) {
-    if (!quiet) toast('Подарки JarvisAI: ' + e.message, 'error');
-  }
-}
-
-async function jvClaimOne(id) {
-  try {
-    const r = await fetch('/__switch/api/jv/checkin-claim', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id }),
-    });
-    const d = await r.json();
-    if (!r.ok || d.error) throw new Error(d.error || 'ошибка');
-    toast(d.already
-      ? `🎁 уже забрано сегодня${d.amount != null ? ` (+$${d.amount})` : ''} · следующий после полуночи по Пекину`
-      : `🎁 забрано +$${d.amount != null ? d.amount : '?'}`, d.already ? 'info' : 'success');
-    try { await fetch('/__switch/api/jv/perks-status'); } catch (e) { /* статус обновим молча */ }
-    await loadJvSessionsLight();
-  } catch (e) {
-    toast('Подарок: ' + e.message, 'error');
-  }
-}
 
 function jvShowAdd(show = true) {
   $('jv-add-form').classList.toggle('hidden', !show);
@@ -52387,6 +52855,8 @@ setInterval(loadStatus, 5000);
 try { arJournalRender(); } catch (e) { console.warn('[ar-journal] init fail', e); }
 // То же для Xingchi: карточка и журнал рисуются из состояния, которое приезжает статусом.
 try { xcRenderCheckinCard(); xcJournalRender(); } catch (e) { console.warn('[xc-journal] init fail', e); }
+// И для JarvisAI: своя карточка подарка и свой журнал сбора.
+try { jvRenderCheckinCard(); jvJournalRender(); } catch (e) { console.warn('[jv-journal] init fail', e); }
 
 // Баланс в бейдже ACTIVE — свой тик, независимый от вкладок и от тумблера
 // «Автообновление» (см. sideBalanceTick). Читает локальный JSON, в апстрим не ходит.
@@ -54257,16 +54727,17 @@ setInterval(() => {
   if (expired) grokRenderSaved().catch(() => {});
 }, 1000);
 
-// Живой таймер подарка - общий для AgentRouter и Xingchi. Правила те же, что у
+// Живой таймер подарка - общий для AgentRouter, Xingchi и JarvisAI. Правила те же, что у
 // грок-кулдауна: раз в секунду переписываем ТЕКСТ бейджей по дедлайну из data-атрибута,
 // строку и карточку заново не рендерим. Когда таймер дотикал, разово перерисовываем
 // таблицу, карточку и счётчик сайдбара: 📦 должен стать 🎁 без ручного F5.
 setInterval(() => {
   const arOpen = document.querySelector('[data-tab-content="agentrouter"]')?.offsetParent !== null;
   const xcOpen = document.querySelector('[data-tab-content="xingchi"]')?.offsetParent !== null;
-  if (!arOpen && !xcOpen) return;
+  const jvOpen = document.querySelector('[data-tab-content="jarvis"]')?.offsetParent !== null;
+  if (!arOpen && !xcOpen && !jvOpen) return;
   const now = Date.now();
-  let arExpired = false, xcExpired = false;
+  let arExpired = false, xcExpired = false, jvExpired = false;
   if (arOpen) {
     document.querySelectorAll('[data-ar-checkin]').forEach(el => {
       const left = Number(el.getAttribute('data-ar-checkin')) - now;
@@ -54281,8 +54752,16 @@ setInterval(() => {
       el.textContent = (el.hasAttribute('data-xc-checkin-bare') ? '' : '📦 ') + xcLeftFmt(left);
     });
   }
+  if (jvOpen) {
+    document.querySelectorAll('[data-jv-checkin]').forEach(el => {
+      const left = Number(el.getAttribute('data-jv-checkin')) - now;
+      if (left <= 0) { jvExpired = true; return; }
+      el.textContent = (el.hasAttribute('data-jv-checkin-bare') ? '' : '📦 ') + jvLeftFmt(left);
+    });
+  }
   if (arExpired) { renderAr(); arRenderCheckinCard(); arSetNavCount(); }
   if (xcExpired) { renderXc(); xcRenderCheckinCard(); xcSetNavCount(); }
+  if (jvExpired) { renderJv(); jvRenderCheckinCard(); jvSetNavCount(); }
 }, 1000);
 
 // ═══════════════════ ЛИГА ══════════════════════════════════════════════════

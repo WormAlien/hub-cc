@@ -187,6 +187,19 @@ ok('G: апстримный файл на месте', fs.readFileSync(path.join
 ok('G: страховочный тег поставлен', /backup\/pre-update-/.test(run(work, 'tag', '-l', 'backup/pre-update-*')));
 ok('G: в ответе есть пометка о переезде', /переехали наверх апстрима/.test(g.out));
 
+// G3: локальный НОВЫЙ (untracked) файл не исчезает после переезда своих коммитов.
+// Раньше он прятался в стэш и оставался там — на диске файла не было.
+fs.writeFileSync(path.join(work, 'extra-local.js'), 'MY EXTRA LOCAL\n');
+fs.writeFileSync(path.join(seed, 'code.js'), 'v7\n');
+run(seed, 'add', '-A'); run(seed, 'commit', '-m', 'up9'); run(seed, 'push', 'origin', 'master');
+const g3 = cli(work, '--stash');
+ok('G3: код выхода 0 (rebase прошёл)', g3.code === 0);
+ok('G3: новый локальный файл вернулся на место',
+   fs.existsSync(path.join(work, 'extra-local.js')) &&
+   fs.readFileSync(path.join(work, 'extra-local.js'), 'utf8').includes('MY EXTRA LOCAL'));
+ok('G3: в ответе сказал о возврате файла', /возвращены на место/.test(g3.out));
+ok('G3: пустой pre-rebase стэш убран', !/pre-rebase stash/.test(run(work, 'stash', 'list')));
+
 // G2: конфликт при переезде — откат ЦЕЛИКОМ, свои коммиты и файлы на месте,
 // код 4 (хаб тогда по-прежнему останавливается и спрашивает, а не ресетит).
 fs.writeFileSync(path.join(work, 'code.js'), 'local version\n');

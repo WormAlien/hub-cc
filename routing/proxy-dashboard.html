@@ -10424,6 +10424,7 @@ window.finNavCount = async () => {
           <button onclick="loadPmModels(true); loadPmSessions(false)" title="Обновить аккаунты и каталог Premier" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">↻ Обновить</button>
           <button onclick="loadPmSessions(true)" class="text-xs px-3 py-2 bg-sky/10 border border-sky/50 text-sky rounded-lg hover:bg-sky/20 font-medium">📡 Пинг статусов</button>
           <button onclick="pmCheckAllBalances()" class="text-xs px-3 py-2 bg-amber/10 border border-amber/50 text-amber rounded-lg hover:bg-amber/20 font-medium">💬 Квоты всех</button>
+          <button id="pm-tg-verify-all" onclick="pmTgVerifyAll()" title="Подтвердить Telegram-подписку у всех аккаунтов с 403 telegram_subscription_required (использует живые TG из пула, один TG на аккаунт)" class="text-xs px-3 py-2 bg-amber/10 border border-amber/50 text-amber rounded-lg hover:bg-amber/20 font-medium">📲 TG-подписка всем</button>
           <button onclick="pmMapProfiles()" title="Проверить сохранённый вход Premier в профиле каждого аккаунта" class="text-xs px-3 py-2 bg-sky/10 border border-sky/50 text-sky rounded-lg hover:bg-sky/20 font-medium">🔗 Профили</button>
           <button onclick="pmShowAdd()" class="text-xs px-3 py-2 bg-amber/10 border border-amber/50 text-amber rounded-lg hover:bg-amber/20 font-medium">➕ Добавить</button>
           <button onclick="pmShowImport()" class="text-xs px-3 py-2 bg-violet/10 border border-violet/50 text-violet rounded-lg hover:bg-violet/20 font-medium" title="Вставить share-код от друга">📥 Вставить аккаунт</button>
@@ -32415,6 +32416,7 @@ function renderPm() {
         ${noKey ? '' : actBtn(`pmActivate(${kJ})`, 'Сделать активным', '🤝', 'amber')}
         ${noKey ? '' : actBtn(`pmPing(${kJ})`,     'Проверить ключ',   '🩺', 'sky')}
         ${ghCredBtn(s, 'pm', idJ)}
+        ${actBtn(`pmTgVerify(${idJ})`,  'Подтвердить Telegram-подписку через TG из пула', '📲', 'amber')}
         ${actBtn(`pmOpenLk(${idJ})`,    'Открыть Premier: вход, ключи и дневная квота', '🌐', 'violet')}
         ${actBtn(`pmDelete(${idJ})`,    'Удалить аккаунт',        '🗑', 'crimson')}
       </td>
@@ -32440,6 +32442,7 @@ function renderPm() {
 function pmBalanceCell(s, kJ) {
   if (!isRealKey(s.api_key)) return '<span class="text-xs text-muted">нужен ключ</span>';
   if (s.status === 'dead') return '<span class="text-xs text-muted">🔴 ключ отозван</span>';
+  if (s.tgRequired) return `<span class="inline-flex items-center text-xs text-amber" title="${esc(s.quotaError || 'API требует подтверждённую Telegram-подписку')}">📲 нужна TG-подписка</span>`;
   const q = s.quota;
   const check = `<button onclick='pmCheckBalance(${kJ})' title="Обновить дневную квоту" aria-label="Обновить квоту" class="px-2 py-1 text-muted hover:text-ink">↻</button>`;
   const stamp = q && q.checkedAt ? new Date(q.checkedAt).toLocaleString('ru-RU') : '';
@@ -32774,6 +32777,61 @@ async function pmCheckAllBalances() {
 }
 
 function pmSetBalance(api_key) { return pmCheckBalance(api_key); }
+
+async function pmTgVerify(id) {
+  if (!id) return;
+  const row = (state.premier || []).find(s => s.id === id);
+  const label = row ? (row.email || row.name || id) : id;
+  toast(`📲 подтверждаю Telegram-подписку ${label}…`, 'info', 4000);
+  try {
+    const res = await fetch('/__switch/api/pm/tg-verify', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    const d = await res.json();
+    if (!res.ok || d.error) throw new Error(d.error || ('HTTP ' + res.status));
+    if (d.ok) toast(`✓ ${label}: Telegram-подписка подтверждена (${d.tgPhone || 'TG'})`, 'success', 6000);
+    else toast(`✗ ${label}: ${d.error || d.reason || 'не вышло'}`, 'error', 8000);
+    loadPmSessions(false);
+  } catch (e) { toast('TG-подписка: ' + e.message, 'error', 7000); }
+}
+
+async function pmTgVerifyAll() {
+  try {
+    const res = await fetch('/__switch/api/pm/tg-verify-all', { method: 'POST' });
+    const d = await res.json();
+    if (res.status === 409) return toast(`📲 ${d.error}`, 'warn', 5000);
+    if (!res.ok || !d.ok) throw new Error(d.error || ('HTTP ' + res.status));
+    if (!d.started) return toast('📲 Нечего подтверждать — нет аккаунтов с telegram_subscription_required', 'info', 4000);
+    toast(`📲 Запущено подтверждение: ${d.total} акк. (в фоне)`, 'success', 5000);
+    pmTgVerifyPoll();
+  } catch (e) { toast('TG-подписка: ' + e.message, 'error', 7000); }
+}
+
+let pmTgVerifyTimer = null, pmTgVerifySaw = false;
+function pmTgVerifyPoll() {
+  if (pmTgVerifyTimer) return;
+  const stop = () => { if (pmTgVerifyTimer) { clearInterval(pmTgVerifyTimer); pmTgVerifyTimer = null; } pmTgVerifySaw = false; };
+  const tick = async () => {
+    let d;
+    try {
+      const res = await fetch('/__switch/api/pm/tg-verify-progress');
+      d = await res.json();
+      if (!res.ok) throw new Error(d.error || 'fail');
+    } catch { return stop(); }
+    const job = d.job || {};
+    const btn = $('pm-tg-verify-all');
+    if (btn) { btn.disabled = !!job.running; btn.textContent = job.running ? `📲 TG-подписка… ${job.done}/${job.total}` : '📲 TG-подписка всем'; }
+    if (job.running) { pmTgVerifySaw = true; return; }
+    if (pmTgVerifySaw) {
+      toast(`📲 Готово: ✓ ${job.ok} · ✗ ${job.failed}`, job.failed ? 'warn' : 'success', 7000);
+      loadPmSessions(false);
+    }
+    stop();
+  };
+  pmTgVerifyTimer = setInterval(tick, 2000);
+  tick();
+}
 
 function pmMapProfiles() {
   return newapiMapProfilesUI('pm', () => loadPmSessions(false));

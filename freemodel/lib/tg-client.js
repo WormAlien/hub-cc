@@ -9,6 +9,17 @@
 // Зависимость: npm i telegram  (gramjs, pure JS, ~3 MB).
 
 const config = require('../config');
+const { Logger, LogLevel } = require('telegram/extensions/Logger');
+
+// Один вызов gramjs не должен вешать весь прогон/health-чек: без таймаута
+// зависший getMe держал фоновый health job бесконечно (21.12 tg_76f77877).
+function withTimeout(promise, ms, label) {
+    let timer;
+    const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label || 'operation'} timeout ${ms}мс`)), ms);
+    });
+    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
 
 let _telegram = null;
 function tg() {
@@ -53,13 +64,16 @@ async function createClient(entry, { logger = () => {} } = {}) {
     // Пустая StringSession + ручная установка auth_key. gramjs допускает это
     // через session.setAuthKey + session.setDC после создания клиента.
     const session = new StringSession('');
+    // baseLogger обязан быть настоящим Logger: gramjs зовёт _log.canSend() в
+    // reconnect/warn ветках, и пустышка-объект роняла unhandledRejection.
     const client = new TelegramClient(session, apiId, apiHash, {
         connectionRetries: 3,
         retryDelay: 1000,
         useWSS: false,
         autoReconnect: true,
-        baseLogger: { log: () => {}, info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
+        baseLogger: new Logger(LogLevel.NONE),
     });
+    const timeoutMs = Number(process.env.TG_CALL_TIMEOUT_MS) > 0 ? Number(process.env.TG_CALL_TIMEOUT_MS) : 15000;
 
     // Кладём auth_key + DC ДО connect().
     const authKey = new AuthKey();
@@ -71,10 +85,10 @@ async function createClient(entry, { logger = () => {} } = {}) {
     }
 
     logger(`[tg] connect dc${entry.dc_id} ${dc.ip}:${dc.port} as ${entry.phone}`);
-    await client.connect();
+    await withTimeout(client.connect(), timeoutMs, 'connect');
 
     // Проверяем что мы действительно залогинены.
-    const me = await client.getMe().catch((e) => {
+    const me = await withTimeout(client.getMe(), timeoutMs, 'getMe').catch((e) => {
         throw new Error(`getMe упал: ${e.message}`);
     });
     logger(`[tg] me: id=${me.id} username=@${me.username || '-'} phone=${me.phone || '-'}`);

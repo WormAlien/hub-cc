@@ -108,6 +108,8 @@ function applyResult(target, result, now = Date.now()) {
     target.balanceSource = target.quota?.unit || 'messages';
     if (result.error) target.quotaError = result.error; else delete target.quotaError;
     target.authRequired = !!result.authRequired;
+    // Telegram-подписка: отдельный флаг, не authRequired и не dead-ключ.
+    if (result.telegramRequired) target.tgRequired = true; else if (result.ok || result.quota) delete target.tgRequired;
 }
 function siteCookieHeader(cookies, now = Date.now()) {
     // Premier browser cookies may still live on either domain. A Cookie header is
@@ -166,6 +168,17 @@ async function fetchQuota(cookie, { fetchImpl = fetch, now = Date.now(), apiKey 
                 redirect: 'error', signal: AbortSignal.timeout(15000),
             });
             if (r.status === 401) { remember({ authRequired: true, error: 'Сессия Premier истекла, войди заново' }); continue; }
+            if (r.status === 403) {
+                // 21.12.2026: API отдаёт 403 telegram_subscription_required без подтверждённой
+                // Telegram-подписки. Это не «нет ключа» и не отозванный ключ - отдельное состояние.
+                let code = '';
+                try { const j = await r.json(); code = j && (j.code || (j.error && j.error.code)) || ''; } catch {}
+                if (code === 'telegram_subscription_required') {
+                    remember({ telegramRequired: true, status: 'tg_required', error: 'Нужна Telegram-подписка: подтверди в кабинете eide.pro' });
+                    continue;
+                }
+                remember({ error: 'Квота недоступна: HTTP ' + r.status }); continue;
+            }
             if (!r.ok) { remember({ error: 'Квота недоступна: HTTP ' + r.status }); continue; }
             const data = await r.json();
             const quota = normalizeState(data, now);

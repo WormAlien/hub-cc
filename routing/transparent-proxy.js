@@ -17567,6 +17567,7 @@ const TR_DEFAULT_GRANT = 5;
 const TR_MODELS_CACHE = { data: null, ts: 0, TTL: 300_000 };
 
 const premierApi = require('./lib/premier-api');
+const premierTgVerify = require('./lib/premier-tg-verify');
 const PM_SESSIONS_FILE = premierApi.POOL_FILE;
 const PM_ACTIVE_KEY_FILE = path.join(os.homedir(), '.secrets', 'premier-active-key.txt');
 const PM_ACTIVE_MODEL_FILE = path.join(os.homedir(), '.claude', 'premier-active-model.txt');
@@ -23778,6 +23779,140 @@ async function handleTrPing(req, res) {
         jsonRes(res, 200, { status });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+// ── Premier: автоподтверждение Telegram-подписки через ТГ-пул (21.12.2026) ──
+// API площадки (21.12) отвечает 403 telegram_subscription_required, пока аккаунт не
+// привязал Telegram и не подписался на каналы в @EideAiBot. Флоу бота повторяет
+// premier-tg-verify.js: /start <token> → bind → join каналов → check.
+// Один TG = один Premier-аккаунт, поэтому занятые TG помечаем полем tgPhone в пуле.
+const pmTgVerifyJob = { running: false, total: 0, done: 0, ok: 0, failed: 0, current: null, results: [], startedAt: null, finishedAt: null };
+function pmSessionNeedsTg(s) {
+    return !!s && isRealKey(s.api_key) && (s.tgRequired || /telegram_subscription_required|Telegram-подписка/i.test(String(s.quotaError || '')));
+}
+function pmPickFreeTgPhone(sessions, exclude = new Set()) {
+    const used = new Set(exclude);
+    for (const s of sessions) if (s && s.tgPhone) used.add(String(s.tgPhone));
+    const list = premierTgVerify.availableTgEntries(sessions, { excludedPhones: [...used] });
+    return list.length ? String(list[0].phone) : null;
+}
+async function handlePmTgVerify(req, res) {
+    const stopKeepalive = jsonKeepalive(res);
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = pmLoad();
+        const target = sessions.find(s => s.id === id);
+        if (!target) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        let tgPhone = String(body.tgPhone || '').trim() || (target.tgPhone ? String(target.tgPhone) : '');
+        if (!tgPhone) tgPhone = pmPickFreeTgPhone(sessions) || '';
+        if (!tgPhone) return jsonRes(res, 400, { error: 'нет свободного живого TG в пуле' });
+        const tgEntry = tgPool.list().find(e => String(e.phone) === String(tgPhone));
+        if (!tgEntry) return jsonRes(res, 404, { error: 'TG ' + tgPhone + ' не найден в пуле' });
+        const r = await premierTgVerify.verifyWithTg(target, tgEntry, {
+            log: msg => logLine(`premier tg-verify [${target.email || id}]: ${msg}`),
+            onLinked: () => {
+                const latest = pmLoad();
+                const cur = latest.find(s => s.id === id);
+                if (cur) { cur.tgPhone = String(tgPhone); pmSave(latest); }
+            },
+        });
+        // На успехе снимаем флаг tgRequired и обновляем квоту свежим чтением.
+        const latest = pmLoad();
+        const cur = latest.find(s => s.id === id);
+        if (cur && r.ok) {
+            cur.tgPhone = String(tgPhone);
+            delete cur.tgRequired;
+            pmSave(latest);
+            try {
+                const bal = await pmBalance(cur, { force: true });
+                const latest2 = pmLoad();
+                const cur2 = latest2.find(s => s.id === id);
+                if (cur2) { pmApplyBalance(cur2, bal); pmSave(latest2); }
+            } catch {}
+        }
+        logLine(`premier tg-verify [${target.email || id}]: ${r.ok ? 'ok' : 'fail'} ${r.reason || ''} tg=${tgPhone}`);
+        jsonRes(res, 200, { ok: !!r.ok, ...r, tgPhone });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+    finally { stopKeepalive(); }
+}
+async function pmTgVerifyAllRun() {
+    const startedAt = new Date().toISOString();
+    pmTgVerifyJob.running = true; pmTgVerifyJob.startedAt = startedAt; pmTgVerifyJob.finishedAt = null;
+    pmTgVerifyJob.done = 0; pmTgVerifyJob.ok = 0; pmTgVerifyJob.failed = 0; pmTgVerifyJob.results = []; pmTgVerifyJob.current = null;
+    const sessions = pmLoad();
+    const targets = sessions.filter(pmSessionNeedsTg);
+    pmTgVerifyJob.total = targets.length;
+    logLine(`premier tg-verify-all: старт — ${targets.length} акк.`);
+    const usedTg = new Set();
+    try {
+        for (const target of targets) {
+            pmTgVerifyJob.current = target.email || target.id;
+            let tgPhone = target.tgPhone ? String(target.tgPhone) : '';
+            if (tgPhone) usedTg.add(tgPhone);
+            if (!tgPhone) tgPhone = pmPickFreeTgPhone(pmLoad(), usedTg) || '';
+            if (!tgPhone) {
+                pmTgVerifyJob.failed++;
+                pmTgVerifyJob.results.push({ id: target.id, email: target.email, ok: false, reason: 'no_free_tg' });
+                pmTgVerifyJob.done++;
+                continue;
+            }
+            usedTg.add(tgPhone);
+            const tgEntry = tgPool.list().find(e => String(e.phone) === String(tgPhone));
+            let r;
+            if (!tgEntry) r = { ok: false, reason: 'tg_not_found' };
+            else {
+                r = await premierTgVerify.verifyWithTg(target, tgEntry, {
+                    log: msg => logLine(`premier tg-verify [${target.email || target.id}]: ${msg}`),
+                    onLinked: () => {
+                        const latest = pmLoad();
+                        const cur = latest.find(s => s.id === target.id);
+                        if (cur) { cur.tgPhone = String(tgPhone); pmSave(latest); }
+                    },
+                });
+            }
+            if (r.ok) {
+                pmTgVerifyJob.ok++;
+                const latest = pmLoad();
+                const cur = latest.find(s => s.id === target.id);
+                if (cur) {
+                    cur.tgPhone = String(tgPhone);
+                    delete cur.tgRequired;
+                    pmSave(latest);
+                    try {
+                        const bal = await pmBalance(cur, { force: true });
+                        const latest2 = pmLoad();
+                        const cur2 = latest2.find(s => s.id === target.id);
+                        if (cur2) { pmApplyBalance(cur2, bal); pmSave(latest2); }
+                    } catch {}
+                }
+            } else {
+                pmTgVerifyJob.failed++;
+            }
+            pmTgVerifyJob.results.push({ id: target.id, email: target.email, ok: !!r.ok, reason: r.reason || '', error: r.error || '', tgPhone });
+            logLine(`premier tg-verify [${target.email || target.id}]: ${r.ok ? 'ok' : 'fail'} ${r.reason || ''} tg=${tgPhone}`);
+            pmTgVerifyJob.done++;
+        }
+    } finally {
+        pmTgVerifyJob.running = false;
+        pmTgVerifyJob.current = null;
+        pmTgVerifyJob.finishedAt = new Date().toISOString();
+        logLine(`premier tg-verify-all: готово ok=${pmTgVerifyJob.ok} fail=${pmTgVerifyJob.failed}`);
+    }
+}
+async function handlePmTgVerifyAll(req, res) {
+    try {
+        if (pmTgVerifyJob.running) return jsonRes(res, 409, { error: 'уже идёт', job: pmTgVerifyJob });
+        const targets = pmLoad().filter(pmSessionNeedsTg);
+        if (!targets.length) return jsonRes(res, 200, { ok: true, started: false, total: 0 });
+        pmTgVerifyJob.total = targets.length;
+        pmTgVerifyAllRun().catch(e => logLine(`premier tg-verify-all упал: ${e.message}`));
+        jsonRes(res, 200, { ok: true, started: true, total: targets.length });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+function handlePmTgVerifyProgress(req, res) {
+    jsonRes(res, 200, { ok: true, job: pmTgVerifyJob, pending: pmLoad().filter(pmSessionNeedsTg).length });
+}
+
 async function handlePmPing(req, res) {
     try {
         const q = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
@@ -47639,6 +47774,9 @@ const server = http.createServer((req, res) => {
     // Отдельный роут, а не строка таблицы: цифра обновляется только открытием окна
     // (`/api/billing` требует cookie кабинета, Bearer-ключ там 401).
     if (req.method === 'POST' && req.url === '/__switch/api/pm/ref') return handlePmRef(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/pm/tg-verify') return handlePmTgVerify(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/pm/tg-verify-all') return handlePmTgVerifyAll(req, res);
+    if (req.method === 'GET'  && req.url === '/__switch/api/pm/tg-verify-progress') return handlePmTgVerifyProgress(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/vn/session/open') return handleVnSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/dc/session/open') return handleDcSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/cp/session/open') return handleCpSessionOpen(req, res);

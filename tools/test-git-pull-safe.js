@@ -20,6 +20,8 @@ function copyPullSafeRuntime(destRoot) {
     path.join(destRoot, 'routing', 'lib', 'durable-write.js'));
   fs.copyFileSync(path.resolve(__dirname, '..', 'routing', 'lib', 'api-gateway.js'),
     path.join(destRoot, 'routing', 'lib', 'api-gateway.js'));
+  fs.copyFileSync(path.resolve(__dirname, '..', 'routing', 'lib', 'picker-visibility.js'),
+    path.join(destRoot, 'routing', 'lib', 'picker-visibility.js'));
 }
 
 execFileSync('git', ['init', '--bare', '-b', 'master', origin]);
@@ -164,26 +166,53 @@ ok('F: untracked чужой файл в стэше',
    /MY OWN EXTRA/.test(run(work, 'stash', 'show', '-p', '--include-untracked', 'stash@{0}')));
 ok('F: апстримная версия файла на месте', fs.readFileSync(path.join(work, 'extra.js'), 'utf8').includes('upstream extra'));
 
-// G: свои коммиты, разошедшиеся с master. `--ff-only` даёт «Not possible to
-// fast-forward», а regex про «local changes» его не ловил — уходил сырой текст.
-// Требуем: понятное объяснение, счёт своих коммитов, команда, и НИ ОДИН свой
-// коммит не потерян (auto-reset здесь запрещён).
+// G: свои коммиты, разошедшиеся с master (16.12.2026: владелец попросил, чтобы
+// кнопка обновления не спрашивала, а сама довозила свои коммиты наверх апстрима).
+// Требуем: код 0, свой коммит переехал (не потерян и не срезан), апстрим на месте,
+// файл состояния цел, страховочный тег поставлен.
 fs.writeFileSync(path.join(seed, 'code.js'), 'v6\n');
 run(seed, 'add', '-A'); run(seed, 'commit', '-m', 'up7'); run(seed, 'push', 'origin', 'master');
 fs.writeFileSync(path.join(work, 'mine.js'), 'my own commit\n');
 run(work, 'add', '-A'); run(work, 'commit', '-m', 'my local commit');
-const head = run(work, 'rev-parse', 'HEAD').trim();
 
-const g = cli(work, '--stash');   // даже в «умном» режиме не имеет права ресетить
-// Код 4, а не 1: по нему update.sh/fix.sh обязаны НЕ доезжать до
-// `reset --hard origin/master` — он выбросил бы ровно эти коммиты.
-ok('G: код выхода 4 (diverged)', g.code === 4);
-ok('G: объяснил расхождение', /История разошлась/.test(g.out));
-ok('G: посчитал свои коммиты', /у тебя 1 своих коммит/.test(g.out));
-ok('G: подсказал команду', /git pull --rebase/.test(g.out));
-ok('G: свой коммит на месте', run(work, 'rev-parse', 'HEAD').trim() === head);
-ok('G: свой файл цел', fs.existsSync(path.join(work, 'mine.js')));
-ok('G: diverged в структуре ответа', require(path.join(work, 'tools/git-pull-safe.js')).pullSafe().diverged === true);
+const isAncestor = (cwd, a, b) => {
+  try { run(cwd, 'merge-base', '--is-ancestor', a, b); return true; } catch { return false; }
+};
+const g = cli(work, '--stash');
+ok('G: код выхода 0 (rebase прошёл)', g.code === 0);
+ok('G: апстрим доехал', isAncestor(work, 'origin/master', 'HEAD'));
+ok('G: свой коммит наверху', run(work, 'log', '-1', '--format=%s').trim() === 'my local commit');
+ok('G: свой файл цел', fs.readFileSync(path.join(work, 'mine.js'), 'utf8').includes('my own commit'));
+ok('G: апстримный файл на месте', fs.readFileSync(path.join(work, 'code.js'), 'utf8').trim() === 'v6');
+ok('G: страховочный тег поставлен', /backup\/pre-update-/.test(run(work, 'tag', '-l', 'backup/pre-update-*')));
+ok('G: в ответе есть пометка о переезде', /переехали наверх апстрима/.test(g.out));
+
+// G3: локальный НОВЫЙ (untracked) файл не исчезает после переезда своих коммитов.
+// Раньше он прятался в стэш и оставался там — на диске файла не было.
+fs.writeFileSync(path.join(work, 'extra-local.js'), 'MY EXTRA LOCAL\n');
+fs.writeFileSync(path.join(seed, 'code.js'), 'v7\n');
+run(seed, 'add', '-A'); run(seed, 'commit', '-m', 'up9'); run(seed, 'push', 'origin', 'master');
+const g3 = cli(work, '--stash');
+ok('G3: код выхода 0 (rebase прошёл)', g3.code === 0);
+ok('G3: новый локальный файл вернулся на место',
+   fs.existsSync(path.join(work, 'extra-local.js')) &&
+   fs.readFileSync(path.join(work, 'extra-local.js'), 'utf8').includes('MY EXTRA LOCAL'));
+ok('G3: в ответе сказал о возврате файла', /возвращены на место/.test(g3.out));
+ok('G3: пустой pre-rebase стэш убран', !/pre-rebase stash/.test(run(work, 'stash', 'list')));
+
+// G2: конфликт при переезде — откат ЦЕЛИКОМ, свои коммиты и файлы на месте,
+// код 4 (хаб тогда по-прежнему останавливается и спрашивает, а не ресетит).
+fs.writeFileSync(path.join(work, 'code.js'), 'local version\n');
+run(work, 'add', '-A'); run(work, 'commit', '-m', 'my conflicting commit');
+const headG2 = run(work, 'rev-parse', 'HEAD').trim();
+fs.writeFileSync(path.join(seed, 'code.js'), 'upstream version\n');
+run(seed, 'add', '-A'); run(seed, 'commit', '-m', 'up8'); run(seed, 'push', 'origin', 'master');
+const g2 = cli(work, '--stash');
+ok('G2: код 4 при конфликте', g2.code === 4);
+ok('G2: объяснил конфликт', /конфликт/i.test(g2.out));
+ok('G2: свой коммит не потерян', run(work, 'rev-parse', 'HEAD').trim() === headG2);
+ok('G2: rebase не остался незавершённым', !fs.existsSync(path.join(work, '.git', 'rebase-merge')));
+ok('G2: свой файл цел', fs.readFileSync(path.join(work, 'code.js'), 'utf8').trim() === 'local version');
 
 // H: вызывающий не имеет права на грубую починку.
 //

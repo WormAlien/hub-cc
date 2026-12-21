@@ -1446,7 +1446,21 @@ async function doVersions() {
 // смысла и не имело.
 function gitHead() {
     const r = spawnSync('git', ['log', '--oneline', '-1'], { cwd: L.ROOT, encoding: 'utf8' });
-    return String(r.stdout || '').trim() || '(не git-репо?)';
+    const local = String(r.stdout || '').trim();
+    if (!local) return '(не git-репо?)';
+    // Свои локальные коммиты (например SOCKS-мост) после авто-rebase лежат поверх
+    // апстрима. Показываем коммит апстрима — именно он меняется при обновлении, — а
+    // свои правки сверху помечаем числом, чтобы «было/стало» не выглядело одинаково.
+    try {
+        const count = spawnSync('git', ['rev-list', '--count', 'origin/master..HEAD'], { cwd: L.ROOT, encoding: 'utf8' });
+        const ahead = parseInt(String(count.stdout || '').trim(), 10);
+        if (ahead > 0) {
+            const up = spawnSync('git', ['log', '--oneline', '-1', 'origin/master'], { cwd: L.ROOT, encoding: 'utf8' });
+            const upLine = String(up.stdout || '').trim();
+            if (upLine) return `${upLine}  ${dim(`(+${ahead} своих поверх)`)}`;
+        }
+    } catch { /* нет origin/master — показываем обычный HEAD */ }
+    return local;
 }
 
 // Есть ли git И это git-репо. Без .git даже установленный git бесполезен для

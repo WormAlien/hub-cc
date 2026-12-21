@@ -437,6 +437,138 @@ function isDiverged(msg) {
     return /not possible to fast-forward|divergent branches/i.test(msg);
 }
 
+// ─── Свои коммиты: переезд наверх апстрима вместо тупика ─────────────────────
+//
+// До 16.12.2026 разошедшаяся история означала «обновление не пройдёт»: `--ff-only`
+// падает, `reset --hard` выбросил бы свои коммиты, и кнопка честно останавливалась с
+// вопросом «продолжить на старом коде?». Пока коммит живёт только локально, каждый
+// следующий pull упирается в него снова: локальная правка чек-ина против десятков
+// коммитов апстрима — живой пример.
+//
+// Запушить её из этой копии может быть нельзя: у рабочей учётки нет прав на запись
+// в апстрим, а GitHub отвечает 403. Поэтому решение от 16.12.2026: свои коммиты
+// МОЛЧА переезжают наверх апстрима rebase'ом. Это не слияние и не reset: работа
+// сохраняется, история линейная, а на конфликте всё откатывается целиком
+// (`rebase --abort`) и наружу уходит понятная причина — тогда кнопка по-прежнему
+// останавливается.
+//
+// Файлы состояния (тир-карты, front-door) rebase не пропустит: он требует чистое
+// дерево. Поэтому их, как и в основном пути, снимаем в память, откатываем к HEAD и
+// вписываем назад после операции. Грязный КОД без `--stash` по-прежнему блокер.
+function untrackedFiles() {
+    try {
+        return git('ls-files', '--others', '--exclude-standard').split('\n').map(s => s.trim()).filter(Boolean);
+    } catch { return []; }
+}
+
+function rebaseOntoUpstream(msg, opts = {}) {
+    const stashBlocking = !!opts.stashBlocking;
+    const empty = { ok: false, output: '', preserved: [], blocking: [], stashed: [] };
+    let ahead = '?', behind = '?';
+    try {
+        const c = git('rev-list', '--left-right', '--count', 'HEAD...@{u}').split(/\s+/);
+        if (c.length >= 2) { ahead = c[0]; behind = c[1]; }
+    } catch { }
+
+    // Грязь делим так же, как в основном пути: состояние спасаем, код — блокер
+    // (или stash, если вызывающий разрешил).
+    const dirty = dirtyFiles();
+    const untracked = untrackedFiles();
+    const hidden = skipWorktreeStateFiles();
+    const stateDirty = [...new Set(dirty.filter(f => isStateFile(f) && !PROACTIVE_STATE_SET.has(f)).concat(hidden))];
+    const untrackedState = untracked.filter(isStateFile);
+    const dirtyBlocking = dirty.filter(f => !isStateFile(f));
+    const untrackedBlocking = untracked.filter(f => !isStateFile(f));
+    const blocking = dirtyBlocking.concat(untrackedBlocking);
+
+    let stashed = [], stashRef = '';
+    if (blocking.length) {
+        if (!stashBlocking) {
+            return { ...empty, diverged: true, blocking, untracked: untrackedBlocking, error: divergedMessage(msg) };
+        }
+        const label = `git-pull-safe pre-rebase stash ${new Date().toISOString().replace(/\.\d+Z$/, 'Z')}`;
+        const st = stashPaths(blocking, label, untrackedBlocking.length > 0);
+        if (!st.ok) return { ...empty, diverged: true, blocking, error: st.error || 'git stash не удался' };
+        stashed = blocking.slice();
+        stashRef = st.ref;
+    }
+
+    // Страховка до операции: свои коммиты существуют в единственной копии, а rebase
+    // их переписывает (новые SHA). Тег — то, что переживёт и чистку reflog.
+    let backupRef = '';
+    try {
+        const headSha = git('rev-parse', 'HEAD');
+        for (const tag of git('tag', '-l', 'backup/pre-update-*').split('\n').map(s => s.trim()).filter(Boolean)) {
+            try { if (git('rev-parse', `${tag}^{commit}`) === headSha) { backupRef = tag; break; } } catch { }
+        }
+        if (!backupRef) {
+            const ts = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15).replace('T', '-');
+            backupRef = `backup/pre-update-${ts}`;
+            git('tag', '-f', backupRef, 'HEAD');
+        }
+    } catch { /* тег — страховка, без него операция не отменяется */ }
+
+    const backup = new Map();
+    for (const f of stateDirty.concat(untrackedState)) {
+        try { backup.set(f, fs.readFileSync(path.join(REPO, f), 'utf8')); } catch { }
+    }
+    const restoreState = () => {
+        const restored = [];
+        for (const [f, content] of backup) {
+            try { fs.writeFileSync(path.join(REPO, f), content, 'utf8'); restored.push(f); } catch { }
+        }
+        return restored;
+    };
+
+    let output = '';
+    try {
+        if (stateDirty.length) { clearSkipWorktree(stateDirty); checkoutFiles(stateDirty); }
+        for (const f of untrackedState) {
+            if (backup.has(f)) { try { fs.unlinkSync(path.join(REPO, f)); } catch { } }
+        }
+        output = git('rebase', '@{u}');
+    } catch (e) {
+        // Конфликт: откат целиком — свои коммиты и файлы возвращаются к состоянию
+        // до операции. Файлы конфликта читаем ДО abort, после него их уже нет.
+        let conflicted = [];
+        try {
+            conflicted = git('diff', '--name-only', '--diff-filter=U').split('\n').map(s => s.trim()).filter(Boolean);
+        } catch { }
+        try { git('rebase', '--abort'); } catch { }
+        const preserved = restoreState();
+        const restoredUntracked = restoreStashedUntracked(stashRef, untrackedBlocking);
+        const leftStashed = stashed.filter(f => !restoredUntracked.includes(f));
+        if (restoredUntracked.length && !leftStashed.length) dropStash(stashRef);
+        const m = (e.stderr || e.stdout || e.message || '').toString().trim();
+        const what = conflicted.slice(0, 6).join(', ') + (conflicted.length > 6 ? ` и ещё ${conflicted.length - 6}` : '');
+        return {
+            ...empty, diverged: true, rebaseConflict: true, backupRef, stashed: leftStashed,
+            stashRef: leftStashed.length ? stashRef : '', preserved, restoredUntracked,
+            error: [
+                `История разошлась: у тебя ${ahead} своих коммит(ов), в апстриме ${behind} новых.`,
+                'Переезд своих коммитов наверх апстрима упёрся в конфликт — откатил целиком, ничего не потеряно.',
+                what ? `Файлы в конфликте (${conflicted.length}): ${what}` : '',
+                backupRef ? `Свои коммиты закреплены тегом: ${backupRef}` : '',
+                'Разрешить руками:  git pull --rebase   (конфликт правится в этих файлах, затем git rebase --continue)',
+                m,
+            ].filter(Boolean).join('\n'),
+        };
+    }
+    const preserved = restoreState();
+    const restoredUntracked = restoreStashedUntracked(stashRef, untrackedBlocking);
+    const leftStashed = stashed.filter(f => !restoredUntracked.includes(f));
+    if (restoredUntracked.length && !leftStashed.length) dropStash(stashRef);
+    return {
+        ok: true, preserved, blocking: [], stashed: leftStashed,
+        stashRef: leftStashed.length ? stashRef : '', backupRef, rebased: true, restoredUntracked,
+        output: [
+            output,
+            `свои коммиты (${ahead}) переехали наверх апстрима${backupRef ? `, страховка: ${backupRef}` : ''}`,
+            restoredUntracked.length ? `локальные новые файлы возвращены на место: ${restoredUntracked.join(', ')}` : '',
+        ].filter(Boolean).join('\n'),
+    };
+}
+
 // Спрятать ИМЕННО мешающие файлы, а не всё дерево: `git stash push -- <пути>`.
 // Без ограничения путями stash уносит и то, что pull'у не мешало (в т.ч. файлы
 // состояния, которые мы бережём отдельно) — человек потом ищет, куда делись
@@ -498,6 +630,38 @@ function skipWorktreeStateFiles() {
     return out;
 }
 
+function stashRefToken(ref) {
+    return String(ref || '').trim().split(/\s+/)[0] || '';
+}
+
+// Вернуть на место НЕОТСЛЕЖИВАЕМЫЕ файлы, которые `--stash` спрятал перед операцией.
+// Они лежат в третьем родителе стэша (`-u`), поэтому `git show <ref>^3:<путь>` достаёт
+// ровно байты владельца. Существующий файл не перезаписываем: если апстрим завёл свой
+// файл с тем же путём, копия владельца остаётся в стэше.
+function restoreStashedUntracked(ref, paths) {
+    const restored = [];
+    const token = stashRefToken(ref);
+    if (!token || !Array.isArray(paths) || !paths.length) return restored;
+    for (const rel of paths) {
+        const abs = path.join(REPO, rel);
+        if (fs.existsSync(abs)) continue;
+        try {
+            const bytes = execFileSync('git', ['show', `${token}^3:${rel}`],
+                { cwd: REPO, maxBuffer: 16 * 1024 * 1024 });
+            fs.mkdirSync(path.dirname(abs), { recursive: true });
+            fs.writeFileSync(abs, bytes);
+            restored.push(rel);
+        } catch { /* в этом стэше пути нет — оставляем как есть */ }
+    }
+    return restored;
+}
+
+function dropStash(ref) {
+    const token = stashRefToken(ref);
+    if (!token) return false;
+    try { git('stash', 'drop', token); return true; } catch { return false; }
+}
+
 function stashPaths(paths, label, includeUntracked) {
     try {
         const args = ['stash', 'push', '-m', label];
@@ -544,8 +708,9 @@ function pullSafeInner(opts = {}) {
         return { ok: true, output: pull(), preserved: [], blocking: [], stashed: [] };
     } catch (e1) {
         const msg = (e1.stderr || e1.stdout || e1.message || '').toString();
-        // Свои коммиты — не «грязное дерево», ниже их лечить нечем.
-        if (isDiverged(msg)) return { ...empty, diverged: true, error: divergedMessage(msg) };
+        // Свои коммиты — не «грязное дерево»: переезжают наверх апстрима, см.
+        // rebaseOntoUpstream. Конфликт откатывается целиком и уходит кодом 4.
+        if (isDiverged(msg)) return rebaseOntoUpstream(msg, opts);
         if (!/would be overwritten|local changes/i.test(msg)) {
             return { ...empty, error: msg.trim() };
         }
@@ -560,9 +725,9 @@ function pullSafeInner(opts = {}) {
         // файла не было в репо). Это ровно тот же случай, что грязная трекаемая карта:
         // содержимое в память → убрать с пути → pull → вписать назад.
         const untrackedState = untracked.filter(isStateFile);
-        const blocking = dirty.filter(f => !isStateFile(f))
-            .concat(untracked.filter(f => !isStateFile(f)));
+        const blockingDirty = dirty.filter(f => !isStateFile(f));
         const blockingUntracked = untracked.filter(f => !isStateFile(f));
+        const blocking = blockingDirty.concat(blockingUntracked);
 
         let stashed = [], stashRef = '';
         if (blocking.length) {
@@ -596,24 +761,46 @@ function pullSafeInner(opts = {}) {
             output = pull();
         } catch (e2) {
             const m2 = (e2.stderr || e2.stdout || e2.message || '').toString().trim();
-            // Настройки уже сняты с пути — вернуть их обязаны в любом случае, иначе
-            // упавший pull выглядит как «дашборд сбросил мои тиры».
+            // Грязь уже снята — если под ней была разошедшаяся история, переезд
+            // своих коммитов пойдёт по чистой ветке (состояние вернём ниже).
+            const rebased = isDiverged(m2) ? rebaseOntoUpstream(m2, opts) : null;
             const restored = [];
             for (const [f, content] of backup) {
                 try { fs.writeFileSync(path.join(REPO, f), content, 'utf8'); restored.push(f); } catch { }
             }
             // Правки уже в стэше — обязаны сказать, где они, иначе выглядит как потеря.
+            if (rebased) {
+                const outerRestored = (rebased.ok || rebased.rebaseConflict) && stashRef
+                    ? restoreStashedUntracked(stashRef, blockingUntracked) : [];
+                const rebasedStashed = Array.isArray(rebased.stashed) && rebased.stashed.length
+                    ? rebased.stashed : stashed;
+                const leftStashed = rebasedStashed.filter(f => !outerRestored.includes(f));
+                if (outerRestored.length && !leftStashed.length) dropStash(stashRef);
+                return {
+                    ...rebased,
+                    preserved: [...new Set(restored.concat(rebased.preserved || []))],
+                    stashed: leftStashed,
+                    stashRef: leftStashed.length ? (rebased.stashRef || stashRef) : '',
+                    restoredUntracked: [...new Set((rebased.restoredUntracked || []).concat(outerRestored))],
+                };
+            }
             return {
                 ...empty, preserved: restored, stashed, stashRef,
                 diverged: isDiverged(m2) || undefined,
-                error: isDiverged(m2) ? divergedMessage(m2) : m2,
+                error: m2,
             };
         }
         const preserved = [];
         for (const [f, content] of backup) {
             try { fs.writeFileSync(path.join(REPO, f), content, 'utf8'); preserved.push(f); } catch { }
         }
-        return { ok: true, output, preserved, blocking: [], stashed, stashRef };
+        const restoredUntracked = restoreStashedUntracked(stashRef, blockingUntracked);
+        const leftStashed = stashed.filter(f => !restoredUntracked.includes(f));
+        if (restoredUntracked.length && !leftStashed.length) dropStash(stashRef);
+        return {
+            ok: true, output, preserved, blocking: [], stashed: leftStashed,
+            stashRef: leftStashed.length ? stashRef : '', restoredUntracked,
+        };
     }
 }
 

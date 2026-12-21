@@ -10,8 +10,9 @@
 // Что обязано быть правдой, и каждый пункт ломается МОЛЧА:
 //   1. ребёнок читает разовый адрес и отдаёт его в launchPersistentContext;
 //   2. разовый файл съедается - иначе следующий прогон поедет старым адресом;
-//   3. SOCKS с логином и паролем - отказ ДО запуска: Chromium такое молча игнорирует
-//      и уходит напрямую, то есть ровно туда, откуда мы уходим;
+//   3. SOCKS с логином и паролем НЕ роняет прогон: для него поднимается локальный мост
+//      (routing/lib/socks-bridge.js), потому что Chromium такое молча игнорирует и уходит
+//      напрямую, то есть ровно туда, откуда мы уходим;
 //   4. родитель берёт адрес ДО спавна (нет адреса - окно не поднимается) и пишет расход
 //      адреса на выходе, числом от ребёнка, а не «примерно»;
 //   5. все адреса в отстое - очередь ЖДЁТ ближайший и показывает таймер.
@@ -56,15 +57,23 @@ const launchAt = main.indexOf('chromium.launchPersistentContext');
 const launchEnd = main.indexOf('});', launchAt);
 const launch = launchAt >= 0 && launchEnd >= 0 ? main.slice(launchAt, launchEnd + 3) : '';
 check(launchAt >= 0, 'launchPersistentContext найден');
-check(/proxy:\s*proxySeed/.test(launch), 'адрес передан в launchPersistentContext');
+check(/proxy:\s*(proxySeed|browserProxy)/.test(launch), 'адрес передан в launchPersistentContext');
 check(/accountUserAgent\(/.test(main) && /userAgent:\s*ua/.test(launch), 'липкий UA аккаунта на месте');
 check(/Network\.setUserAgentOverride/.test(sessionSrc) && /userAgentMetadata:\s*uaMetadata\(ua\)/.test(sessionSrc)
     && /applyUserAgentOverride\(context, page, ua\)/.test(main),
     'парный CDP userAgentMetadata на месте');
 
-console.log('\n2. SOCKS с паролем - отказ до запуска браузера');
-check(/\^socks/i.test(sessionSrc) && /process\.exit\(7\)/.test(sessionSrc),
-    'SOCKS с логином и паролем роняет прогон кодом 7, а не уходит напрямую');
+console.log('\n2. SOCKS с паролем - локальный мост, а не отказ и не прямой выход');
+// 🔴 Решение 03.12.2026: отказ кодом 7 мешал чек-ину, хотя прокси был жив. Для SOCKS с
+// авторизацией поднимается локальный HTTP-мост (routing/lib/socks-bridge.js) - браузер
+// видит http://127.0.0.1:<port>, наружу уходит SOCKS5 с кредами. Проверяем МОСТ, а не отказ.
+check(/socks-bridge/.test(sessionSrc) && /browserProxyFor\(/.test(sessionSrc),
+    'для SOCKS с логином поднимается локальный мост');
+check(!/SOCKS с логином и паролем: Chromium такое игнорирует/.test(sessionSrc),
+    'отказа «SOCKS + пароль → код 7» больше нет');
+check(/proxy:\s*browserProxy/.test(launch), 'мост (а не сырой SOCKS) уходит в launchPersistentContext');
+check(/if \(!\/\^socks\/i\.test\(seed\.server\) \|\| !seed\.username\) return seed/.test(sessionSrc),
+    'SOCKS без логина и прочие схемы идут в браузер как есть');
 
 console.log('\n3. запросы ручки логина считаются в браузере и уезжают родителю');
 const watchFn = cutFn(sessionSrc, 'function watchLoginRequests(');

@@ -720,5 +720,29 @@
     "hedgesTuned": false,
     "nonSkKey": false,
     "_REF_NOTE": "реф-кода нет намеренно: та же причина, что у xingchi - цепочка приглашений от одного корня приводит к блокировке аккаунта."
+  },
+  "hollow": {
+    "p": "hl",
+    "P": "HL",
+    "full": "hollow",
+    "NAME": "Hollow",
+    "HOST": "hollow.kz.ci",
+    "PORT": 20203,
+    "FOLDER": "hollow",
+    "ICON": "🕳",
+    "COLOR": "azure",
+    "github": false,
+    "ref": false,
+    "flatRate": false,
+    "anthropic": true,
+    "pool": true,
+    "shareScript": false,
+    "autoreg": false,
+    "customPanel": false,
+    "paidHedge": true,
+    "hedgesTuned": false,
+    "nonSkKey": false,
+    "balanceSource": "key",
+    "_NOTE": "New API, ключ sk-. Баланс читается ключом: GET /api/usage/token/ -> user_quota.total_available / 500000 (quota_per_unit=500000). Чек-ин на площадке выключен (checkin_enabled:false): +500 в день это автосброс в 00:00 UTC, не кнопка. Ключи групп default и vip."
   }
 }

@@ -1229,6 +1229,11 @@ function randomThemeId() {
         <span class="flex-1">KKtoken</span>
         <span class="text-[10px] font-mono text-faint" id="nav-count-kktoken">—</span>
       </button>
+      <button class="nav-btn group w-full text-left px-3 py-2 rounded-md text-sm flex items-center gap-2.5 text-muted hover:text-ink hover:bg-elevated transition" data-tab="hollow" title="Hollow API (New API): пул sk-ключей групп default/vip, keepalive :20203. Чек-ин на площадке выключен: +$500 в день - автосброс баланса в 00:00 UTC">
+        <span class="w-5 text-center text-[14px]">🕳</span>
+        <span class="flex-1">Hollow</span>
+        <span class="text-[10px] font-mono text-faint" id="nav-count-hollow">—</span>
+      </button>
       <button class="nav-btn group w-full text-left px-3 py-2 rounded-md text-sm flex items-center gap-2.5 text-muted hover:text-ink hover:bg-elevated transition" data-tab="jarvis" title="New API поверх Amazon Kiro. Каталог — РОВНО четыре модели, все Opus: claude-sonnet-5 и gpt-5 отдают 403, поэтому тир-карта opus-only во всех трёх тирах">
         <span class="w-5 text-center text-[14px]">🦾</span>
         <span class="flex-1">JarvisAI</span>
@@ -7383,8 +7388,7 @@ window.finNavCount = async () => {
           <button onclick="goMapProfiles()" title="Связать записи с браузерными профилями — без этого точный баланс недоступен. Сверяет по ключу аккаунта." class="text-xs px-3 py-2 bg-sky/10 border border-sky/50 text-sky rounded-lg hover:bg-sky/20 font-medium">🔗 Профили</button>
           <button onclick="goShowAdd()" class="text-xs px-3 py-2 bg-emerald/10 border border-emerald/50 text-emerald rounded-lg hover:bg-emerald/20 font-medium">➕ Добавить</button>
           <button onclick="goShowImport()" class="text-xs px-3 py-2 bg-violet/10 border border-violet/50 text-violet rounded-lg hover:bg-violet/20 font-medium" title="Вставить share-код от друга">📥 Вставить аккаунт</button>
-          <!-- Фильтр и порядок — см. пояснение на вкладке AgentRouter. Пункта «🎁 подарок»
-               здесь нет: колонка чек-ина есть только у AgentRouter. -->
+          <!-- Фильтр и порядок — см. пояснение на вкладке AgentRouter. -->
           <input id="go-filter" oninput="newapiFilterChange('go')" placeholder="фильтр…" title="Матч по email, подписи и API-ключу" class="text-xs bg-surface border border-line-soft rounded-lg px-3 py-2 w-32 focus:outline-none focus:border-teal/60">
           <select id="go-sort" onchange="newapiSortChange('go')" title="Порядок строк в таблице · запоминается между перезагрузками · аккаунты без API-ключа всегда сверху, в любом режиме" class="text-xs bg-surface border border-line-soft rounded-lg px-3 py-2 focus:outline-none focus:border-teal/60">
             <option value="date-desc">📅 дата ↓ (новые)</option>
@@ -8075,6 +8079,163 @@ window.finNavCount = async () => {
           <span>🪤 <code class="text-ink">tool_choice</code> шлюз молча выбрасывает, <code class="text-ink">max_tokens</code> игнорирует</span>
           <span class="mx-2 opacity-40">·</span>
           <a href="https://kktoken.cc/sign-up?aff=Sog2" data-ref-link="kktoken" target="_blank" class="text-emerald hover:underline">регистрация по рефке</a>
+        </div>
+      </div>
+    </div>
+    <div data-tab-content="hollow">
+      <div class="px-6 py-8 space-y-4">
+        <header class="flex items-end justify-between gap-4 flex-wrap">
+          <div>
+            <h1 class="text-2xl font-semibold tracking-tight flex items-center gap-2.5">
+              <span class="text-azure">🕳</span> <a href="https://hollow.kz.ci/sign-up" data-ref-link="hollow" target="_blank" rel="noopener" title="регистрация на площадке" class="text-ink underline underline-offset-4 hover:text-azure">Hollow</a>
+            </h1>
+            <p class="text-sm text-muted mt-1">ключи <code class="font-mono text-azure text-xs">hollow.kz.ci</code> · клик по ключу = активный (через keepalive <code class="font-mono text-azure text-xs">:20203</code>) · New API: нативные <code class="font-mono text-xs">/v1/messages</code>, <code class="font-mono text-xs">/v1/chat/completions</code>, <code class="font-mono text-xs">/v1/responses</code> · каталог — <b>44 модели</b> в группах default/vip · <b>$500 в день</b> — автосброс баланса в 00:00 UTC (чек-ин на площадке выключен) · баланс читается ключом: <code class="font-mono text-xs">GET /api/usage/token/</code></p>
+          </div>
+        </header>
+
+        <div id="hl-energy" class="rounded-xl bg-surface border border-line-soft p-4"></div>
+
+        <div id="hl-checkin" class="rounded-xl bg-surface border border-line-soft p-4"></div>
+        <div id="hl-checkin-journal" class="rounded-xl bg-surface border border-line-soft p-4"></div>
+
+
+        <!-- Model map: по умолчанию пустая («как есть»), цели выбираются из каталога площадки. -->
+        <details id="hl-modelmap" class="rounded-xl bg-surface border border-line-soft p-4">
+          <summary class="text-sm font-semibold tracking-tight cursor-pointer break-words">Дополнительно - маппинг тиров</summary>
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold tracking-tight">Маппинг тиров — необязательно; по умолчанию «как есть» (клиент присылает свою модель)</h2>
+            <button onclick="loadHlModels(false)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
+          </div>
+          <div id="hl-modelmap-sel" class="flex gap-2 items-end flex-wrap">
+            <span class="text-[10px] text-faint">загрузка…</span>
+          </div>
+        </details>
+
+        <!-- Keepalive конфиг мульти-запроса (runtime, без рестарта :20203). Новый шлюз
+             стартует без дублей (maxHedges 0); дубли включаются осознанно. -->
+        <div id="hl-keepalive" class="rounded-xl bg-surface border border-line-soft p-4">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold tracking-tight">⚡ Keepalive :20203 — мульти-запрос (второй запрос при тишине) · применяется БЕЗ рестарта</h2>
+            <button onclick="hlLoadKeepalive()" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
+          </div>
+          <div class="flex gap-2 items-end flex-wrap" id="hl-keepalive-sel">
+            <label class="flex flex-col gap-1 w-32">
+              <span class="text-[10px] text-faint leading-tight">мульти-запрос через (сек) · 0 = выкл</span>
+              <input id="hl-keepalive-hedge" type="number" min="0" step="1" placeholder="20" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-sky/60 font-mono">
+            </label>
+            <label class="flex flex-col gap-1 w-32">
+              <span class="text-[10px] text-faint leading-tight">дублей максимум · 0 = выкл</span>
+              <input id="hl-keepalive-maxhedges" type="number" min="0" max="5" step="1" placeholder="0" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-sky/60 font-mono">
+            </label>
+            <label class="flex flex-col gap-1 w-40">
+              <span class="text-[10px] text-faint leading-tight">попыток на запрос (ретраи + мульти-запрос)</span>
+              <input id="hl-keepalive-attempts" type="number" min="1" max="10" placeholder="3" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-sky/60 font-mono">
+            </label>
+            <label class="flex flex-col gap-1 w-32">
+              <span class="text-[10px] text-faint leading-tight">пре-коммит (сек) · 0 = выкл</span>
+              <input id="hl-keepalive-precommit" type="number" min="0" step="1" placeholder="10" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-sky/60 font-mono">
+            </label>
+            <div class="flex items-center gap-2">
+              <button onclick="hlApplyKeepalive()" class="text-xs px-4 py-2 bg-sky/10 border border-sky/50 text-sky rounded-lg hover:bg-sky/20 font-medium">Применить</button>
+              <button onclick="hlResetKeepalive()" title="Поставить обкатанные настройки, которые прокси поставляет из коробки" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">Рекомендованные</button>
+              <span id="hl-keepalive-status" class="text-xs text-faint font-mono">—</span>
+            </div>
+          </div>
+          <div class="mt-3 flex gap-3 items-start" id="hl-lat-box">
+            <div class="flex-1 min-w-0">
+              <div id="hl-lat-chart" class="w-full"></div>
+              <div id="hl-lat-legend" class="mt-1 text-[10px] text-faint font-mono">—</div>
+            </div>
+            <div class="flex flex-col gap-1 shrink-0" id="hl-lat-windows"></div>
+          </div>
+          <div id="hl-keepalive-stats" class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-mono text-faint border-t border-line-soft pt-2.5">
+            <span>запросов: <b id="hl-stat-requests" class="text-ink">—</b></span>
+            <span>ремапов: <b id="hl-stat-remaps" class="text-ink">—</b></span>
+            <span>keepalive: <b id="hl-stat-keepalives" class="text-ink">—</b></span>
+            <span>мульти-запросов: <b id="hl-stat-hedges" class="text-ink">—</b></span>
+            <span>ретраев: <b id="hl-stat-retries" class="text-ink">—</b></span>
+            <span>ошибок: <b id="hl-stat-errors" class="text-ink">—</b></span>
+            <span>ответ: <b id="hl-stat-last" class="text-ink">—</b></span>
+          </div>
+        </div>
+
+        <!-- Models list -->
+        <div id="hl-models" class="rounded-xl bg-surface border border-line-soft p-4">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
+            <div class="flex items-center gap-2"><code id="hl-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model hollow[1m]</code><button onclick='copyToClipboard("/model hollow[1m]", "команда /model hollow[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadHlModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
+          </div>
+          <div data-auto-add-slot></div>
+          <div id="hl-models-list" class="flex flex-wrap gap-1.5">
+            <span class="text-[10px] text-faint">загрузка…</span>
+          </div>
+        </div>
+
+        <!-- Тулбар вплотную над таблицей — см. пояснение на вкладке AgentRouter. -->
+        <div class="flex gap-2 items-center flex-wrap">
+          <button onclick="loadHlSessions(false)" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">↻ Обновить</button>
+          <button onclick="loadHlSessions(true)" class="text-xs px-3 py-2 bg-sky/10 border border-sky/50 text-sky rounded-lg hover:bg-sky/20 font-medium">📡 Пинг статусов</button>
+          <button onclick="hlCheckAllBalances()" class="text-xs px-3 py-2 bg-amber/10 border border-amber/50 text-amber rounded-lg hover:bg-amber/20 font-medium">💳 Балансы всех</button>
+          <button onclick="hlMapProfiles()" title="Связать записи с браузерными профилями — без этого точный баланс недоступен. Сверяет по ключу аккаунта." class="text-xs px-3 py-2 bg-sky/10 border border-sky/50 text-sky rounded-lg hover:bg-sky/20 font-medium">🔗 Профили</button>
+          <button onclick="hlShowAdd()" class="text-xs px-3 py-2 bg-azure/10 border border-azure/50 text-azure rounded-lg hover:bg-azure/20 font-medium">➕ Добавить</button>
+          <button onclick="hlShowImport()" class="text-xs px-3 py-2 bg-violet/10 border border-violet/50 text-violet rounded-lg hover:bg-violet/20 font-medium" title="Вставить share-код от друга">📥 Вставить аккаунт</button>
+          <!-- Фильтр и порядок — см. пояснение на вкладке AgentRouter. Пункта «🎁 подарок»
+               здесь нет: колонка чек-ина есть только у AgentRouter. -->
+          <input id="hl-filter" oninput="newapiFilterChange('hl')" placeholder="фильтр…" title="Матч по email, подписи и API-ключу" class="text-xs bg-surface border border-line-soft rounded-lg px-3 py-2 w-32 focus:outline-none focus:border-azure/60">
+          <select id="hl-sort" onchange="newapiSortChange('hl')" title="Порядок строк в таблице · запоминается между перезагрузками · аккаунты без API-ключа всегда сверху, в любом режиме" class="text-xs bg-surface border border-line-soft rounded-lg px-3 py-2 focus:outline-none focus:border-azure/60">
+            <option value="date-desc">📅 дата ↓ (новые)</option>
+            <option value="date-asc">📅 дата ↑ (старые)</option>
+            <option value="bal-desc">💰 баланс ↓ (где деньги)</option>
+            <option value="bal-asc">💰 баланс ↑ (кто на нуле)</option>
+            <option value="status">⚡ статус</option>
+            <option value="email">📧 email A→Z</option>
+            <option value="gift">🎁 сброс</option>
+          </select>
+        </div>
+
+        <!-- Add form (скрыта по умолчанию) -->
+        <div id="hl-add-form" class="hidden rounded-xl bg-surface border border-azure/40 p-4">
+          <div class="flex gap-2 items-end flex-wrap">
+            <label class="flex flex-col gap-1">
+              <span class="text-[10px] text-faint">email (логин)</span>
+              <input id="hl-add-email" placeholder="default / vip" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-56 focus:outline-none focus:border-azure/60">
+            </label>
+            <label class="flex flex-col gap-1 flex-1 max-w-[420px]">
+              <span class="text-[10px] text-faint">api_key — можно пустым</span>
+              <input id="hl-add-key" placeholder="sk-… (ключ из консоли Hollow)" class="text-xs font-mono bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-azure/60">
+            </label>
+            <button onclick="hlAdd()" class="text-xs px-4 py-2 bg-azure/10 border border-azure/50 text-azure rounded-lg hover:bg-azure/20 font-medium">Сохранить</button>
+            <button onclick="hlShowAdd(false)" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">Отмена</button>
+          </div>
+        </div>
+
+        <!-- Import form (скрыта по умолчанию) -->
+        <div id="hl-import-form" class="hidden rounded-xl bg-surface border border-violet/40 p-4">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-sm font-semibold">📥 Вставить аккаунт от друга</h3>
+            <button onclick="hlShowImport(false)" class="text-faint hover:text-crimson text-lg leading-none">&times;</button>
+          </div>
+          <p class="text-xs text-muted mb-2">Вставь сюда share-код (base64-строка, что дал друг кнопкой 🔗 «Поделиться») — аккаунт появится с email, API-ключом и его сессией (профиль hollow уже залогинен).</p>
+          <textarea id="hl-import-text" rows="3" placeholder="вставь base64-код здесь…" class="text-xs font-mono bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-violet/60"></textarea>
+          <div id="hl-import-preview" class="text-xs text-faint mt-1.5"></div>
+          <div class="flex gap-2 mt-3">
+            <button onclick="hlImport()" class="text-xs px-4 py-2 bg-violet/10 border border-violet/50 text-violet rounded-lg hover:bg-violet/20 font-medium">Импортировать</button>
+            <button onclick="hlShowImport(false)" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">Отмена</button>
+          </div>
+        </div>
+
+        <div id="hl-list" class="rounded-xl bg-surface border border-line-soft overflow-x-auto">
+          <div class="p-12 text-center text-faint text-xs">загрузка…</div>
+        </div>
+
+        <div class="text-xs text-faint">
+          <span>base → <code class="text-ink">http://localhost:20203</code> keepalive → <code class="text-ink">hollow.kz.ci</code> (корень, БЕЗ <code class="text-ink">/v1</code>)</span>
+          <span class="mx-2 opacity-40">·</span>
+          <span>ключи <code class="text-ink">sk-…</code> — из консоли Hollow (Console → API Keys)</span>
+          <span class="mx-2 opacity-40">·</span>
+          <span>баланс ключом: <code class="text-ink">GET /api/usage/token/</code> → <code class="text-ink">user_quota.total_available / 500000</code></span>
+          <span class="mx-2 opacity-40">·</span>
+          <span>🪤 <code class="text-ink">+$500 в день</code> — автосброс в 00:00 UTC, не кнопка; чек-ин на площадке выключен</span>
         </div>
       </div>
     </div>
@@ -14153,7 +14314,7 @@ const state = {
   tokenrouterUsage: {},
   activeFm: { name: null, key: null },
   toastLog: [],
-  loaded:  { devin: false, freemodel: false, notion: false, tokenrouter: false, aerolink: false, cun: false, evomap: false, ourtoken: false, 'omniroute-pool': false, plugins: false, conduit: false, anymodel: false, svrtr: false, agentrouter: false, gorouter: false, justwoker: false, seekai: false, truesota: false, kktoken: false, jarvis: false, deepseek: false, openmo: false, nous: false, inferway: false, malibu: false, talos: false, uncensoredlabs: false, xingchi: false, freegg: false, apinex: false, kvotum: false, threerouter: false, premier: false, vani: false, dacall: false, cleanapis: false, artbloom: false, fxqidian: false, lsapi: false, budsin: false, odyssey: false, bai: false, nova: false, getunikey: false, aipm: false, hcnsec: false, aikeysapi: false, rumeng: false, tabi: false, xpeach: false, custom: false, helpcoder: false, github: false, outlook: false },
+  loaded:  { devin: false, freemodel: false, notion: false, tokenrouter: false, aerolink: false, cun: false, evomap: false, ourtoken: false, 'omniroute-pool': false, plugins: false, conduit: false, anymodel: false, svrtr: false, agentrouter: false, gorouter: false, justwoker: false, seekai: false, truesota: false, kktoken: false, hollow: false, jarvis: false, deepseek: false, openmo: false, nous: false, inferway: false, malibu: false, talos: false, uncensoredlabs: false, xingchi: false, freegg: false, apinex: false, kvotum: false, threerouter: false, premier: false, vani: false, dacall: false, cleanapis: false, artbloom: false, fxqidian: false, lsapi: false, budsin: false, odyssey: false, bai: false, nova: false, getunikey: false, aipm: false, hcnsec: false, aikeysapi: false, rumeng: false, tabi: false, xpeach: false, custom: false, helpcoder: false, github: false, outlook: false },
   tg: [],
   aerolink: [],
   cun: [],
@@ -14186,7 +14347,7 @@ const state = {
   skModels: [],
   skActiveModel: '',
   skModelMap: {},
-  kktoken: [], jarvis: [], deepseek: [], openmo: [], nous: [], inferway: [], malibu: [], talos: [], uncensoredlabs: [], xingchi: [], freegg: [], apinex: [], kvotum: [], threerouter: [], premier: [], vani: [], dacall: [], cleanapis: [], artbloom: [], fxqidian: [], lsapi: [], budsin: [], nova: [], odyssey: [], bai: [],
+  kktoken: [], hollow: [], jarvis: [], deepseek: [], openmo: [], nous: [], inferway: [], malibu: [], talos: [], uncensoredlabs: [], xingchi: [], freegg: [], apinex: [], kvotum: [], threerouter: [], premier: [], vani: [], dacall: [], cleanapis: [], artbloom: [], fxqidian: [], lsapi: [], budsin: [], nova: [], odyssey: [], bai: [],
   getunikey: [],
   aipm: [],
   kkModels: [],
@@ -14410,6 +14571,12 @@ function showTab(name) {
   if (name === 'seekai') { if (!state.loaded.seekai) { state.loaded.seekai = true; loadSkSessions(false); } skLoadKeepalive(); }
   if (name === 'truesota') { if (!state.loaded.truesota) { state.loaded.truesota = true; loadTsSessions(false); } tsLoadKeepalive(); }
   if (name === 'kktoken') { if (!state.loaded.kktoken) { state.loaded.kktoken = true; loadKkSessions(false); } kkLoadKeepalive(); }
+  if (name === 'hollow') {
+    if (!state.loaded.hollow) { state.loaded.hollow = true; loadHlSessions(false); }
+    hlLoadKeepalive();
+    hlCheckinLoad(false);
+    hlJournalKick();
+  }
   if (name === 'jarvis') {
     if (!state.loaded.jarvis) { state.loaded.jarvis = true; loadJvSessions(false); }
     jvLoadKeepalive();
@@ -14529,9 +14696,9 @@ function jumpTo(id) {
 }
 
 // ═══════════════════ SWITCHER STATUS ═════════════════════════════════
-const LABELS = { a6api: 'a6api', gazai: 'GAZAI', apihelper: 'FreeModel', omniroute: 'OmniRoute', notion: 'Notion (cheap)', freemodel_rotator: 'FreeModel', fm_openai: 'FreeModel GPT', vyce_openai: 'VyceAI', aerolink: 'Aerolink', cun: 'Cun', evomap: 'Evomap', ourtoken: 'Ourtoken', conduit: 'Conduit', svrtr: 'Svrtr', helpcoder: 'HelpCoder', agentrouter: 'AgentRouter', tabi: 'Tabi Token', gorouter: 'GoRouter', justwoker: 'JustWoker', seekai: 'SeekAi', truesota: 'TrueSOTA', kktoken: 'KKtoken', jarvis: 'JarvisAI', deepseek: 'DeepSeek', openmo: 'OpenMo', nous: 'Nous', inferway: 'Inferway', malibu: 'Malibu', talos: 'TalosAPI', uncensoredlabs: 'UncensoredLabs', xingchi: 'Xingchi', freegg: 'FreeGG', apinex: 'APINEX', kvotum: 'KVOTUM', threerouter: 'ThreeRouter', premier: 'Premier', vani: 'Vani', dacall: 'dacall.AI', cleanapis: 'Clean APIs', artbloom: 'Artbloom', fxqidian: 'Fxqidian', lsapi: 'Lingshu', budsin: 'BudsAI', nova: 'Nova', odyssey: 'Odyssey', bai: 'B.AI', getunikey: 'UniKey',
+const LABELS = { a6api: 'a6api', gazai: 'GAZAI', apihelper: 'FreeModel', omniroute: 'OmniRoute', notion: 'Notion (cheap)', freemodel_rotator: 'FreeModel', fm_openai: 'FreeModel GPT', vyce_openai: 'VyceAI', aerolink: 'Aerolink', cun: 'Cun', evomap: 'Evomap', ourtoken: 'Ourtoken', conduit: 'Conduit', svrtr: 'Svrtr', helpcoder: 'HelpCoder', agentrouter: 'AgentRouter', tabi: 'Tabi Token', gorouter: 'GoRouter', justwoker: 'JustWoker', seekai: 'SeekAi', truesota: 'TrueSOTA', kktoken: 'KKtoken', hollow: 'Hollow', jarvis: 'JarvisAI', deepseek: 'DeepSeek', openmo: 'OpenMo', nous: 'Nous', inferway: 'Inferway', malibu: 'Malibu', talos: 'TalosAPI', uncensoredlabs: 'UncensoredLabs', xingchi: 'Xingchi', freegg: 'FreeGG', apinex: 'APINEX', kvotum: 'KVOTUM', threerouter: 'ThreeRouter', premier: 'Premier', vani: 'Vani', dacall: 'dacall.AI', cleanapis: 'Clean APIs', artbloom: 'Artbloom', fxqidian: 'Fxqidian', lsapi: 'Lingshu', budsin: 'BudsAI', nova: 'Nova', odyssey: 'Odyssey', bai: 'B.AI', getunikey: 'UniKey',
       aipm: 'AIPM', hcnsec: 'HCNsec', aikeysapi: 'AIKeysAPI', rumeng: '如梦AI', xpeach: 'XPeach', custom: 'Custom', official: 'Официальный Claude', unknown: 'unknown' };
-const COLORS = { a6api: 'text-azure bg-azure', gazai: 'text-amber bg-amber', apihelper: 'text-emerald bg-emerald', omniroute: 'text-azure bg-azure', notion: 'text-azure bg-azure', freemodel_rotator: 'text-emerald bg-emerald', fm_openai: 'text-amber bg-amber', vyce_openai: 'text-emerald bg-emerald', aerolink: 'text-azure bg-azure', cun: 'text-violet bg-violet', evomap: 'text-amber bg-amber', ourtoken: 'text-cyan bg-cyan', conduit: 'text-violet bg-violet', svrtr: 'text-azure bg-azure', helpcoder: 'text-azure bg-azure', agentrouter: 'text-sky bg-sky', tabi: 'text-violet bg-violet', gorouter: 'text-teal bg-teal', justwoker: 'text-amber bg-amber', seekai: 'text-cyan bg-cyan', truesota: 'text-azure bg-azure', kktoken: 'text-emerald bg-emerald', jarvis: 'text-amber bg-amber', deepseek: 'text-blue bg-blue', openmo: 'text-violet bg-violet', nous: 'text-purple bg-purple', inferway: 'text-azure bg-azure', malibu: 'text-teal bg-teal', talos: 'text-fuchsia bg-fuchsia', uncensoredlabs: 'text-crimson bg-crimson', xingchi: 'text-purple bg-purple', freegg: 'text-red bg-red', apinex: 'text-orange bg-orange', kvotum: 'text-violet bg-violet', threerouter: 'text-sky bg-sky', premier: 'text-amber bg-amber', vani: 'text-indigo bg-indigo', dacall: 'text-orange bg-orange', cleanapis: 'text-blue bg-blue', artbloom: 'text-pink bg-pink', fxqidian: 'text-rose bg-rose', lsapi: 'text-violet bg-violet', budsin: 'text-teal bg-teal', nova: 'text-cyan bg-cyan', odyssey: 'text-lime bg-lime', bai: 'text-amber bg-amber', getunikey: 'text-sky bg-sky',
+const COLORS = { a6api: 'text-azure bg-azure', gazai: 'text-amber bg-amber', apihelper: 'text-emerald bg-emerald', omniroute: 'text-azure bg-azure', notion: 'text-azure bg-azure', freemodel_rotator: 'text-emerald bg-emerald', fm_openai: 'text-amber bg-amber', vyce_openai: 'text-emerald bg-emerald', aerolink: 'text-azure bg-azure', cun: 'text-violet bg-violet', evomap: 'text-amber bg-amber', ourtoken: 'text-cyan bg-cyan', conduit: 'text-violet bg-violet', svrtr: 'text-azure bg-azure', helpcoder: 'text-azure bg-azure', agentrouter: 'text-sky bg-sky', tabi: 'text-violet bg-violet', gorouter: 'text-teal bg-teal', justwoker: 'text-amber bg-amber', seekai: 'text-cyan bg-cyan', truesota: 'text-azure bg-azure', kktoken: 'text-emerald bg-emerald', hollow: 'text-azure bg-azure', jarvis: 'text-amber bg-amber', deepseek: 'text-blue bg-blue', openmo: 'text-violet bg-violet', nous: 'text-purple bg-purple', inferway: 'text-azure bg-azure', malibu: 'text-teal bg-teal', talos: 'text-fuchsia bg-fuchsia', uncensoredlabs: 'text-crimson bg-crimson', xingchi: 'text-purple bg-purple', freegg: 'text-red bg-red', apinex: 'text-orange bg-orange', kvotum: 'text-violet bg-violet', threerouter: 'text-sky bg-sky', premier: 'text-amber bg-amber', vani: 'text-indigo bg-indigo', dacall: 'text-orange bg-orange', cleanapis: 'text-blue bg-blue', artbloom: 'text-pink bg-pink', fxqidian: 'text-rose bg-rose', lsapi: 'text-violet bg-violet', budsin: 'text-teal bg-teal', nova: 'text-cyan bg-cyan', odyssey: 'text-lime bg-lime', bai: 'text-amber bg-amber', getunikey: 'text-sky bg-sky',
       aipm: 'text-indigo bg-indigo', hcnsec: 'text-emerald bg-emerald', aikeysapi: 'text-teal bg-teal', rumeng: 'text-violet bg-violet', xpeach: 'text-rose bg-rose', official: 'text-amber bg-amber', unknown: 'text-faint bg-faint' };
 
 async function loadStatus() {
@@ -19106,6 +19273,7 @@ const KEEPALIVE_API = {
   jw: '/__switch/api/jw/keepalive', sk: '/__switch/api/sk/keepalive',
   ts: '/__switch/api/ts/keepalive',
   kk: '/__switch/api/kk/keepalive',
+  hl: '/__switch/api/hl/keepalive',
   jv: '/__switch/api/jv/keepalive',
   ds: '/__switch/api/ds/keepalive',
   opm: '/__switch/api/opm/keepalive',
@@ -19497,6 +19665,7 @@ const jwApplyKeepalive  = () => applyKeepaliveCard('jw', KEEPALIVE_API.jw);
 const skLoadKeepalive   = () => loadKeepaliveCard('sk', KEEPALIVE_API.sk);
 const skApplyKeepalive  = () => applyKeepaliveCard('sk', KEEPALIVE_API.sk);
 const kkLoadKeepalive   = () => loadKeepaliveCard('kk', KEEPALIVE_API.kk);
+const hlLoadKeepalive   = () => loadKeepaliveCard('hl', KEEPALIVE_API.hl);
 const jvLoadKeepalive   = () => loadKeepaliveCard('jv', KEEPALIVE_API.jv);
 const dsLoadKeepalive   = () => loadKeepaliveCard('ds', KEEPALIVE_API.ds);
 const opmLoadKeepalive   = () => loadKeepaliveCard('opm', KEEPALIVE_API.opm);
@@ -19637,6 +19806,7 @@ const odLoadKeepalive   = () => loadKeepaliveCard('od', KEEPALIVE_API.od);
 const baiLoadKeepalive   = () => loadKeepaliveCard('bai', KEEPALIVE_API.bai);
 const ukLoadKeepalive   = () => loadKeepaliveCard('uk', KEEPALIVE_API.uk);
 const kkApplyKeepalive  = () => applyKeepaliveCard('kk', KEEPALIVE_API.kk);
+const hlApplyKeepalive  = () => applyKeepaliveCard('hl', KEEPALIVE_API.hl);
 const jvApplyKeepalive  = () => applyKeepaliveCard('jv', KEEPALIVE_API.jv);
 const dsApplyKeepalive  = () => applyKeepaliveCard('ds', KEEPALIVE_API.ds);
 const opmApplyKeepalive  = () => applyKeepaliveCard('opm', KEEPALIVE_API.opm);
@@ -19680,6 +19850,7 @@ const xpResetKeepalive  = () => resetKeepaliveCard('xp', KEEPALIVE_API.xp);
 const jwResetKeepalive  = () => resetKeepaliveCard('jw', KEEPALIVE_API.jw);
 const skResetKeepalive  = () => resetKeepaliveCard('sk', KEEPALIVE_API.sk);
 const kkResetKeepalive  = () => resetKeepaliveCard('kk', KEEPALIVE_API.kk);
+const hlResetKeepalive  = () => resetKeepaliveCard('hl', KEEPALIVE_API.hl);
 const jvResetKeepalive  = () => resetKeepaliveCard('jv', KEEPALIVE_API.jv);
 const dsResetKeepalive  = () => resetKeepaliveCard('ds', KEEPALIVE_API.ds);
 const opmResetKeepalive  = () => resetKeepaliveCard('opm', KEEPALIVE_API.opm);
@@ -19732,6 +19903,7 @@ const KEEPALIVE_POLL_TABS = {
   seekai: ['sk', '/__switch/api/sk/keepalive'],
   truesota: ['ts', '/__switch/api/ts/keepalive'],
   kktoken: ['kk', '/__switch/api/kk/keepalive'],
+  hollow: ['hl', '/__switch/api/hl/keepalive'],
   jarvis: ['jv', '/__switch/api/jv/keepalive'],
   deepseek: ['ds', '/__switch/api/ds/keepalive'],
   openmo: ['opm', '/__switch/api/opm/keepalive'],
@@ -19843,12 +20015,13 @@ const NEWAPI_SORT_FNS = {
 
 // Готовность подарка по провайдеру. Одна точка правды для сортировки, подвала и колонки:
 // у AgentRouter подарок - суточные +$25 по MSK, у Xingchi - 300 кредитов по Шанхаю,
-// у JarvisAI - 300→420 по Пекину (Asia/Shanghai).
+// у JarvisAI - 300→420 по Пекину (Asia/Shanghai), у Hollow - суточный сброс $500 по UTC.
 // Порядок сортировки спрашивает ту же функцию, что и вид, иначе они бы разъезжались.
 function newapiGiftReady(s, prov) {
   if (prov === 'ar') return !!arCheckinState(s).ready;
   if (prov === 'xc') return !!xcAccountCheckinState(s).ready;
   if (prov === 'jv') return !!jvAccountCheckinState(s).ready;
+  if (prov === 'hl') return !!hlAccountCheckinState(s).ready;
   return false;
 }
 
@@ -19906,7 +20079,7 @@ function newapiSortList(list, prov, opts = {}) {
 
 // onchange селекта: перерисовываем только свою вкладку. Данные уже в state, запрос к
 // серверу не нужен — смена порядка не должна стоить обращения к шлюзу.
-const NEWAPI_RERENDER = { ar: () => renderAr(), go: () => renderGo(), tb: () => renderTb(), jw: () => renderJw(), sk: () => renderSk(), ts: () => renderTs(), kk: () => renderKk(), jv: () => renderJv(), ds: () => renderDs(), opm: () => renderOpm(), ns: () => renderNs(), iw: () => renderIw(), mb: () => renderMb(), tq: () => renderTq(), uc: () => renderUc(), xc: () => renderXc(), fg: () => renderFg(), ax: () => renderAx(), kv: () => renderKv(), tr: () => renderTr(), pm: () => renderPm(), vn: () => renderVn(), dc: () => renderDc(), cp: () => renderCp(), ab: () => renderAb(), fx: () => renderFx(), ls: () => renderLs(), bd: () => renderBd(), nv: () => renderNv(), od: () => renderOd(), bai: () => renderBai(), uk: () => renderUk(), hn: () => renderHn(), ak: () => renderAk(), rm: () => renderRm() };
+const NEWAPI_RERENDER = { ar: () => renderAr(), go: () => renderGo(), tb: () => renderTb(), jw: () => renderJw(), sk: () => renderSk(), ts: () => renderTs(), kk: () => renderKk(), hl: () => renderHl(), jv: () => renderJv(), ds: () => renderDs(), opm: () => renderOpm(), ns: () => renderNs(), iw: () => renderIw(), mb: () => renderMb(), tq: () => renderTq(), uc: () => renderUc(), xc: () => renderXc(), fg: () => renderFg(), ax: () => renderAx(), kv: () => renderKv(), tr: () => renderTr(), pm: () => renderPm(), vn: () => renderVn(), dc: () => renderDc(), cp: () => renderCp(), ab: () => renderAb(), fx: () => renderFx(), ls: () => renderLs(), bd: () => renderBd(), nv: () => renderNv(), od: () => renderOd(), bai: () => renderBai(), uk: () => renderUk(), hn: () => renderHn(), ak: () => renderAk(), rm: () => renderRm() };
 function newapiSortChange(prov) {
   const el = $(prov + '-sort');
   if (el) _lsSet(NEWAPI_SORT_LS(prov), el.value);
@@ -19995,7 +20168,7 @@ function newapiFooter(list, total, prov, q, keyOk = isRealKey) {
   if (noKey) parts.push(`⚪ ${n(noKey)} без ключа`);
   // 🎁 у трёх вкладок: AgentRouter (+$25), Xingchi (300 кредитов) и JarvisAI (300→420).
   // Одна функция на все, потому что колонка и подвал обязаны считать одно и то же.
-  if (prov === 'ar' || prov === 'xc' || prov === 'jv') {
+  if (prov === 'ar' || prov === 'xc' || prov === 'jv' || prov === 'hl') {
     const gift = list.filter((s) => newapiGiftReady(s, prov)).length;
     if (gift) parts.push(`🎁 ${n(gift)} ${plural(gift, 'подарок', 'подарка', 'подарков')}`);
   }
@@ -20006,7 +20179,7 @@ function newapiFooter(list, total, prov, q, keyOk = isRealKey) {
 // каждой правки UI частый, и сбрасываться на дефолт он не должен. Значение из хранилища
 // применяем только если такой пункт в селекте есть — набор пунктов у шлюзов разный
 // (🎁 только у AgentRouter), иначе селект молча остался бы пустым.
-for (const p of ['ar', 'go', 'tb', 'jw', 'sk', 'ts', 'kk', 'jv', 'ds', 'opm', 'ns', 'iw', 'mb', 'tq', 'uc', 'xc', 'fg', 'ax', 'kv', 'tr', 'pm', 'vn', 'dc', 'cp', 'ab', 'fx', 'hn', 'ls', 'od', 'uk', 'bai', 'nv', 'bd', 'hn']) {
+for (const p of ['ar', 'go', 'tb', 'jw', 'sk', 'ts', 'kk', 'hl', 'jv', 'ds', 'opm', 'ns', 'iw', 'mb', 'tq', 'uc', 'xc', 'fg', 'ax', 'kv', 'tr', 'pm', 'vn', 'dc', 'cp', 'ab', 'fx', 'hn', 'ls', 'od', 'uk', 'bai', 'nv', 'bd', 'hn']) {
   const el = $(p + '-sort'), saved = _lsGet(NEWAPI_SORT_LS(p));
   if (el && saved && [...el.options].some(o => o.value === saved)) el.value = saved;
 }
@@ -22877,6 +23050,1066 @@ async function kkSaveModelMap() {
     } else toast('Ошибка: ' + data.error, 'error');
   } catch (e) { toast('modelmap: ' + e.message, 'error'); }
 }
+function hlPoolStats(sessions) {
+  let live = 0, dead = 0, total = 0;
+  let sumBalance = 0, sumGrant = 0, withBalance = 0, deadBalance = 0;
+  for (const s of (sessions || [])) {
+    total++;
+    if (s.status === 'live') live++;
+    else if (s.status === 'dead') dead++;
+    if (balanceUsable(s)) {
+      sumBalance += s.balance;
+      // Знаменатель по умолчанию $5 — тот же шаг, которым бэкенд округляет расход в
+      // резерве (HL_GRANT_STEP). Подставлять сюда $70, как у шлюзов с грантом, нельзя:
+      // авторотация приняла бы пустой аккаунт за полный.
+      sumGrant += balanceDenom(s, 5);
+      withBalance++;
+    } else if (typeof s.balance === 'number') deadBalance += s.balance;
+  }
+  const remPct = sumGrant > 0 ? Math.round((sumBalance / sumGrant) * 100) : (total ? Math.round((live / total) * 100) : 0);
+  return { live, dead, total, withBalance, sumBalance, sumGrant, deadBalance, remPct };
+}
+function renderHlGauge() {
+  moneyAutoFetch('hollow').then(() => moneyRotateToHistory('hollow')).catch(() => {});
+  const st = hlPoolStats(state.hollow);
+  renderEnergyGauge($('hl-energy'), {
+    title: 'Hollow · запас пула',
+    pct: st.remPct,
+    sub: [
+      `<span><span class="text-ink font-semibold">${st.total}</span> ключей</span>`,
+      `<span class="text-azure">${st.live} 🟢 LIVE</span>`,
+      st.dead > 0 ? `<span class="text-crimson/80">${st.dead} 🔴 DEAD</span>` : '',
+      st.sumBalance > 0 ? `<span class="text-azure">$${st.sumBalance.toFixed(2)} доступно</span>` : '',
+      st.withBalance ? `<span class="text-faint">${st.withBalance} с балансом</span>` : '',
+    ].filter(Boolean).join(''),
+    note: st.withBalance && st.withBalance < st.total
+      ? 'Запас считается по известным балансам (Σ balance / Σ grant). Клик 💰 у ключа = чек баланса.'
+      : 'Активация → keepalive http://localhost:20203 → hollow.kz.ci (напрямую). Ретраи keepalive обязательны: каждый четвёртый запрос кромка Cloudflare отдаёт пустым 403.',
+  });
+}
+
+async function loadHlSessions(probe) {
+  if (probe) $('hl-list').innerHTML = `<div class="p-12 text-center text-sky text-xs">📡 пингую ключи…</div>`;
+  try {
+    const res = await fetch('/__switch/api/hl/sessions' + (probe ? '?probe=1' : ''));
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    state.hollow = data.sessions || [];
+    hlSetNavCount();
+    renderHl();
+    renderHlGauge();
+    loadHlModels();
+    loadHlModelMap();
+    hlCheckinLoad(false);
+    if (probe) toast('✓ Hollow: статусы обновлены', 'success');
+  } catch (e) {
+    $('hl-list').innerHTML = `<div class="p-6 text-crimson text-xs">${esc(e.message)}</div>`;
+  }
+}
+
+async function loadHlSessionsLight() {
+  try {
+    const res = await fetch('/__switch/api/hl/sessions');
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    state.hollow = data.sessions || [];
+    hlSetNavCount();
+    renderHl();
+    renderHlGauge();
+    paintSideBalance();   // сайдбар: цифра активного аккаунта и пул — из тех же данных
+    hlCheckinLoad(false);
+  } catch (e) { /* молча — следующий тик повторит */ }
+}
+async function loadHlModels(force) {
+  const keys = state.hollow
+    .slice()
+    .sort((a, b) => (b.active ? 1 : 0) - (a.active ? 1 : 0))
+    .map(s => s.api_key)
+    .filter(Boolean);
+  if (!keys.length) return $('hl-models-list').innerHTML = '<span class="text-[10px] text-faint">нет ключей</span>';
+  $('hl-models-list').innerHTML = '<span class="text-[10px] text-faint">загрузка…</span>';
+  let lastNote = 'нет данных';
+  for (const key of keys) {
+    try {
+      const res = await fetch('/__switch/api/hl/models?api_key=' + encodeURIComponent(key) + (force ? '&force=1' : ''));
+      const data = await res.json();
+      if (data.ok && data.models?.length) { renderHlModels(data.models); return; }
+      if (data.note) lastNote = data.note;
+    } catch (e) { lastNote = e.message; }
+  }
+  $('hl-models-list').innerHTML = `<span class="text-[10px] text-faint">${esc(lastNote)} · все ключи не вернули моделей</span>`;
+}
+
+async function renderHlModels(models) {
+  if (models) state.hlCatalog = { models, complete: true };
+  if (models) state.hlModels = models;
+  const list = state.hlModels || [];
+  let active = state.hlActiveModel || '';
+  try {
+    const r = await fetch('/__switch/api/hl/active-model');
+    const j = await r.json();
+    if (j.ok && j.model) { state.hlActiveModel = j.model; active = j.model; }
+  } catch {}
+  const publication = window.MODEL_PUBLICATION || null;
+  if (!publication?.renderModelList) return;
+  publication.renderModelList({
+    provider: "hollow",
+    container: 'hl-models-list',
+    models: list,
+    catalog: models ? { models, complete: true } : state.hlCatalog,
+    active,
+    chipOf: (id, row, ctx) => { const isActive = ctx.active;
+    const m = row?.source || row || { id };
+    // 🪤 Акцент вкладки — azure, а azure же во всём дашборде значит «активно».
+    // Красить неактивные чипы в акцент, как это делают go/jw/sk, здесь нельзя: активная
+    // модель перестала бы отличаться от остальных. Неактивные — нейтральные.
+    return modelPublicationChip("hollow", id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer ${isActive ? 'bg-azure/15 border border-azure/50 text-azure' : 'bg-elevated border border-line-soft text-muted hover:border-line'}"
+      onclick='hlSelectModel(${JSON.stringify(id)})'
+      title="клик = применить модель (settings.json + hollow-active-model.txt) · 📋 = копия">
+      ${esc(id)}
+      <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "hollow")' title="Копировать /model id[1m]"
+        class="text-faint hover:text-ink px-1">📋</button>
+    </span>`);
+    },
+  });
+
+  // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
+  // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
+  renderHlModelMap();
+}
+async function hlSelectModel(id) {
+  if (!id) return toast('нет model id', 'warn');
+  try {
+    toast('⏳ применяю ' + id + '…', 'info', 2000);
+    const res = await fetch('/__switch/api/hl/set-model', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: id, modelMap: state.hlModelMap || {} }),
+    });
+    const data = await res.json();
+    if (!data.ok) return toast('Модель: ' + (data.error || '?'), 'error', 5000);
+    state.hlActiveModel = data.model || id;
+    const written = data.settingsModel && data.settingsModel !== data.model
+      ? ` (в settings.json как ${data.settingsModel})` : '';
+    toast('✓ ' + (data.model || id) + written + ' записана. ПЕРЕЗАПУСТИ Claude Code — '
+      + 'живая сессия модель не меняет (или /model ' + (data.model || id) + ' внутри неё)', 'success', 9000);
+    renderHlModels(state.hlModels);
+  } catch (e) { toast('hlSelectModel: ' + e.message, 'error'); }
+}
+
+function renderHl() {
+  const { list: all, total, q } = newapiRows(state.hollow, 'hl');
+  if (!all.length) {
+    $('hl-list').innerHTML = `<div class="p-12 text-center text-faint text-xs">${q
+      ? `по фильтру «${esc(q)}» ничего — 0 из ${total}`
+      : 'пусто — нажми ➕ Добавить и вставь ключ sk-… из консоли Hollow'}</div>`;
+    return;
+  }
+  const rows = all.map(s => {
+    const active = !!s.active;
+    const email = s.email || s.name || '';
+    const kJ = JSON.stringify(s.api_key);
+    const idJ = JSON.stringify(s.id || '');
+    const noKey = !isRealKey(s.api_key);   // заглушка вместо ключа — регистрация ещё впереди
+    const keyMask = s.api_key.length > 18 ? '…' + s.api_key.slice(-8) : s.api_key;
+    const statusCell = noKey
+      ? NO_KEY_BADGE
+      : s.status === 'live'
+      ? '<span class="text-azure text-[11px] font-medium">🟢 LIVE</span>'
+      : s.status === 'dead'
+      ? '<span class="text-crimson text-[11px] font-medium">🔴 DEAD</span>'
+      : '<span class="text-faint text-[11px]">⚪ —</span>';
+    const rowClass = s.status === 'dead' ? 'bg-crimson/5' : active ? 'bg-azure/5' : '';
+    const activeTag = active ? '<span class="text-azure mr-1" title="активный">🌟</span>' : '';
+    const balanceCell = hlBalanceCell(s, kJ);
+    const giftCell = hlCheckinCell(s);
+    // Неактивный ключ нейтральный, а не в акценте вкладки — см. пояснение в renderHlModels.
+    const keyCell = noKey ? noKeyCell(`hlSetKey(${idJ})`) : `<button onclick='hlActivate(${kJ})' title="Сделать активным (keepalive :20203 → hollow.kz.ci)"
+          class="font-mono text-[11px] px-2 py-1 rounded border ${active ? 'bg-azure/10 border-azure/50 text-azure' : 'bg-surface border-line-soft text-muted hover:border-line'} transition">${esc(keyMask)}</button>`;    return `<tr data-acct-id="${esc(s.id || '')}" class="hover:bg-elevated/40 transition ${rowClass}">
+      <td class="px-3 py-2.5 text-sm text-ink truncate max-w-[220px]" title="${esc(email)}">
+        ${activeTag}${esc(email)}
+      </td>
+      <td class="px-3 py-2.5">
+        ${keyCell}
+      </td>
+      <td class="px-3 py-2.5 text-center">${statusCell}</td>
+      <td class="px-3 py-2.5 text-center whitespace-nowrap">${balanceCell}</td>
+      <td class="px-3 py-2.5 text-center whitespace-nowrap">${giftCell}</td>
+      <td class="px-3 py-2.5 text-center">${newapiCreatedCell(s)}</td>
+      <td class="px-3 py-2.5 text-right whitespace-nowrap space-x-1">
+        ${noKey ? '' : actBtn(`hlCopyKey(${kJ})`, 'Скопировать API-ключ', '📋', 'sky')}
+        ${actBtn(`hlShare(${idJ})`,     'Поделиться аккаунтом (base64, отдать другу)', '🔗', 'violet')}
+        ${actBtn(`hlSetKey(${idJ})`,    'Вставить/сменить API-ключ', '🔑', 'sky')}
+        ${actBtn(`hlRename(${idJ})`,    'Редактировать email и подпись', '✏️', 'sky')}
+        ${noKey ? '' : actBtn(`hlActivate(${kJ})`, 'Сделать активным', '🤝', 'amber')}
+        ${noKey ? '' : actBtn(`hlPing(${kJ})`,     'Проверить ключ',   '🩺', 'sky')}
+            ${actBtn(`hlOpenLk(${idJ})`,    noKey ? 'Зарегистрироваться по рефке (браузер аккаунта)' : 'Открыть браузер аккаунта (баланс hollow)', '🌐', 'violet')}
+        ${actBtn(`hlDelete(${idJ})`,    'Удалить аккаунт',        '🗑', 'crimson')}
+      </td>
+    </tr>`;
+  }).join('');
+
+  $('hl-list').innerHTML = table(
+    [
+      { label: 'Email', sort: 'email' },
+      { label: 'API Key' },
+      { label: 'Status', align: 'center', w: 'w-16', sort: 'status' },
+      { label: 'Баланс', align: 'center', w: 'w-24', sort: 'bal-desc' },
+      { label: '🎁 $500', align: 'center', w: 'w-24', sort: 'gift' },
+      { label: 'Добавлен', align: 'center', w: 'w-24', sort: 'date-desc' },
+      { label: 'Actions', align: 'right' },
+    ],
+    rows,
+    newapiFooter(all, total, 'hl', q),
+    { sortProv: 'hl', accent: 'azure' }
+  );
+}
+
+function hlBalanceCell(s, kJ) { return newapiBalanceCell(s, kJ, 'hl'); }
+
+function hlShowAdd(show = true) {
+  $('hl-add-form').classList.toggle('hidden', !show);
+  newapiAddGhReset('hl');
+  if (show) { $('hl-add-email').value = ''; $('hl-add-key').value = ''; $('hl-add-email').focus(); }
+}
+async function hlAdd() {
+  const email = $('hl-add-email').value.trim();
+  const api_key = $('hl-add-key').value.trim();
+  if (!email) return toast('email обязателен', 'warn');
+  try {
+    const res = await fetch('/__switch/api/hl/add', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, api_key, ghId: ghAddPick.hl }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      toast(data.noKey ? '✓ добавлен без ключа — открываю регистрацию по рефке' : '✓ добавлен', 'success');
+      hlShowAdd(false);
+      loadHlSessions(false);
+      // Ключа нет → сразу гоним в браузер аккаунта на регистрацию по рефке.
+      if (data.noKey && data.id) hlOpenLk(data.id);
+    }
+    else toast('Ошибка: ' + data.error, 'error');
+  } catch (e) { toast('Add: ' + e.message, 'error'); }
+}
+
+async function hlDelete(id) {
+  if (!id) return;
+  if (!confirm('Удалить аккаунт?')) return;
+  try {
+    const res = await fetch('/__switch/api/hl/delete', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    const data = await res.json();
+    if (data.ok) { toast('удалён', 'info'); loadHlSessions(false); }
+    else toast('Ошибка: ' + data.error, 'error');
+  } catch (e) { toast('Delete: ' + e.message, 'error'); }
+}
+// Поделиться аккаунтом: снять live-сессию профиля (cookies + localStorage) на
+// бэке и отдать компактный base64-код — авто-копия + окно с кодом (см.
+// openShareCodeModal). Друг вставит его у себя кнопкой 📥.
+async function hlShare(id) {
+  const cur = state.hollow.find(x => x.id === id);
+  if (!cur) return toast('аккаунт не найден', 'error');
+  toast('🔗 собираю share-код…', 'info', 3000);
+  try {
+    const res = await fetch('/__switch/api/hl/share', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    const note = data.hasSession
+      ? ` (${data.cookieCount} cookies · ${data.originCount} origins)`
+      : ' (без сессии — получателю придётся залогиниться)';
+    // Авто-копия тут ненадёжна (прошло ~7 с с клика — user gesture истёк,
+    // окно могло потерять фокус), поэтому код ВСЕГДА показываем в окне.
+    const copied = await copyToClipboard(data.share, '', { silent: true });
+    openShareCodeModal({
+      provider: 'Hollow',
+      // Показываем, что уезжает вместе с кодом: выдача/бонус/баланс теперь в meta,
+      // получателю не нужно задавать их заново.
+      subtitle: (cur.email || cur.name || id) + ' ·' + note
+        + (typeof cur.balance === 'number' ? ` · баланс $${cur.balance.toFixed(2)} уедет с кодом` : ''),
+      code: data.share,
+      copied,
+    });
+    toast(copied
+      ? '✓ share-код скопирован. Отправь его другу — он вставит его кнопкой 📥' + note
+      : '⚠ авто-копия не сработала — скопируй код из окна (📋 или Ctrl+C)' + note,
+      copied ? 'success' : 'warn', 6000);
+  } catch (e) { toast('share: ' + e.message, 'error'); }
+}
+
+function hlShowImport(show = true) {
+  $('hl-import-form').classList.toggle('hidden', !show);
+  if (show) {
+    $('hl-import-text').value = '';
+    $('hl-import-preview').innerHTML = '';
+    $('hl-import-text').focus();
+  }
+}
+// Импорт чужого share-кода: бэк разбирает base64, кладёт аккаунт в пул и
+// сохраняет его live-сессию — при первом открытии браузера GitHub залогинен.
+async function hlImport() {
+  const share = $('hl-import-text').value.trim();
+  if (!share) return toast('вставь share-код', 'warn');
+  $('hl-import-preview').innerHTML = '<span class="text-violet">импортирую…</span>';
+  try {
+    const res = await fetch('/__switch/api/hl/import', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ share }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    $('hl-import-preview').innerHTML = '';
+    hlShowImport(false);
+    // Выдача/бонус/баланс приезжают в share-коде (meta) — переспрашивать нечего.
+    const bal = typeof data.balance === 'number' ? ` · баланс $${data.balance.toFixed(2)}` : '';
+    toast(`✓ импортирован ${data.email}${data.hasSession ? ' (с сессией)' : ''}${bal}`, 'success', 4000);
+    loadHlSessions(false);
+  } catch (e) {
+    $('hl-import-preview').innerHTML = `<span class="text-crimson">${esc(e.message)}</span>`;
+    toast('import: ' + e.message, 'error');
+  }
+}
+
+// Вставить/сменить API-ключ у существующего аккаунта (берётся в консоли hollow).
+async function hlSetKey(id) {
+  const cur = state.hollow.find(x => x.id === id);
+  if (!cur) return toast('аккаунт не найден', 'error');
+  const msg = [
+    `Вставь API-ключ для аккаунта ${cur.email || cur.name || '?'} (Console → API Keys).`,
+    '',
+    `Сейчас: ***${cur.api_key.slice(-6)}`,
+    'Оставь поле пустым и нажми Отмена — ничего не менять.',
+  ].join('\n');
+  const val = prompt(msg, 'sk-');
+  if (val === null || val.trim() === '') return;
+  const newKey = val.trim();
+  if (!/^sk-/.test(newKey)) {
+    if (!confirm('Ключ не похож на sk-… Всё равно сохранить?')) return;
+  }
+  try {
+    const res = await fetch('/__switch/api/hl/key', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, api_key: newKey }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    toast(`✓ ключ обновлён ***${newKey.slice(-6)}${data.wasActive ? ' (активный ключ тоже обновлён)' : ''}`, 'success', 4000);
+    loadHlSessions(false);
+  } catch (e) { toast('set-key: ' + e.message, 'error'); }
+}
+// Редактировать аккаунт (подпись) — email и name. В таблице показывается email (fallback на
+// name), поэтому спрашиваем оба: сначала email, потом подпись. Профиль браузера привязан к id,
+// поэтому переименование не рвёт привязку. API-ключ меняется отдельной кнопкой 🔑 (hlSetKey).
+async function hlRename(id) {
+  const cur = state.hollow.find(x => x.id === id);
+  if (!cur) return toast('аккаунт не найден', 'error');
+  const emailVal = prompt('Редактировать аккаунт 1/2.\n\nemail (показывается в таблице):', cur.email || '');
+  if (emailVal === null) return;
+  const email = emailVal.trim();
+  if (!email) return toast('email не может быть пустым', 'warn');
+  const nameVal = prompt('Редактировать аккаунт 2/2.\n\nname (подпись):', cur.name || '');
+  if (nameVal === null) return;
+  const name = nameVal.trim();
+  if (!name) return toast('name не может быть пустым', 'warn');
+  try {
+    const res = await fetch('/__switch/api/hl/rename', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, email, name }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    toast(`✓ аккаунт обновлён → ${data.email} (${data.name})`, 'success', 3000);
+    loadHlSessions(false);
+  } catch (e) { toast('rename: ' + e.message, 'error'); }
+}
+
+async function hlActivate(api_key) {
+  try {
+    const res = await fetch('/__switch/api/hl/activate', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ api_key }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      toast(`🌟 Активен: ${data.email} (${data.mask}) — на следующем запросе`, 'success', 5000);
+      state.current = 'hollow';
+      state.urls.hollow = 'http://localhost:20203';
+      paintStatus();
+      loadHlSessions(false);
+    } else toast('Ошибка: ' + data.error, 'error');
+  } catch (e) { toast('Activate: ' + e.message, 'error'); }
+}
+async function hlPing(api_key) {
+  try {
+    toast('🩺 проверяю один ключ…', 'info', 2000);
+    const res = await fetch('/__switch/api/hl/ping?api_key=' + encodeURIComponent(api_key));
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    const idx = state.hollow.findIndex(x => x.api_key === api_key);
+    if (idx >= 0) state.hollow[idx].status = data.status;
+    renderHl();
+    renderHlGauge();
+    toast(data.status === 'live' ? '🟢 ключ живой' : '🔴 ключ мёртв', data.status === 'live' ? 'success' : 'error', 3000);
+  } catch (e) { toast('ping: ' + e.message, 'error'); }
+}
+
+async function hlCheckBalance(api_key) {
+  try {
+    toast('💰 считаю баланс…', 'info', 2000);
+    const res = await fetch('/__switch/api/hl/balance?api_key=' + encodeURIComponent(api_key));
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    const s = state.hollow.find(x => x.api_key === api_key);
+    if (s) {
+      s.status = data.status;
+      if (data.status === 'live') {
+        s.spent = data.spent; s.balance = data.balance;
+        s.balanceSource = data.balanceSource; s.granted = data.granted; s.selfError = data.selfError;
+        applySelfSeen(s, data);
+      }
+      s.balanceCheckedAt = new Date().toISOString();
+    }
+    renderHl();
+    renderHlGauge();
+    if (data.status === 'live') {
+      const lbl = balSrcLabel(data);
+      toast(`💰 баланс ${Number(data.balance).toFixed(2)} (${lbl} · потрачено ${Number(data.spent).toFixed(2)})`, 'success', 4000);
+    }
+    else if (data.status === 'dead') toast('🔴 ключ мёртв', 'error', 3000);
+    else toast('⚪ не удалось посчитать: ' + (data.error || 'неизвестно'), 'warn', 4000);
+  } catch (e) { toast('balance: ' + e.message, 'error'); }
+}
+async function hlCheckAllBalances() {
+  $('hl-list').innerHTML = `<div class="p-12 text-center text-amber text-xs">💳 считаю балансы всех ключей…</div>`;
+  try {
+    const res = await fetch('/__switch/api/hl/sessions?balance=1');
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+    state.hollow = data.sessions || [];
+    renderHl();
+    renderHlGauge();
+    balanceBatchToast(state.hollow);
+  } catch (e) {
+    $('hl-list').innerHTML = `<div class="p-6 text-crimson text-xs">${esc(e.message)}</div>`;
+    toast('балансы: ' + e.message, 'error');
+  }
+}
+
+function hlSetBalance(api_key) {
+  return newapiSetBalanceUI('hl', api_key, () => state.hollow, () => { renderHl(); renderHlGauge(); });
+}
+
+function hlMapProfiles() {
+  return newapiMapProfilesUI('hl', () => loadHlSessions(false));
+}
+
+async function hlOpenLk(id) {
+  if (!id) return;
+  try {
+    const res = await fetch('/__switch/api/hl/session/open', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    toast(data.already
+      ? '🌐 браузер этого аккаунта уже открыт'
+      : data.mode === 'register'
+      ? '🌐 открыт кабинет Hollow — возьми ключ в Console → API Keys и вставь 🔑'
+      : '🌐 браузер аккаунта открыт на балансе', 'success', 7000);
+  } catch (e) { toast('ЛК: ' + e.message, 'error'); }
+}
+
+async function hlCopyKey(api_key) {
+  try {
+    await navigator.clipboard.writeText(api_key);
+    toast(`📋 ключ ***${api_key.slice(-6)} скопирован`, 'success', 2500);
+  } catch (e) { toast('копировать: ' + e.message, 'error'); }
+}
+// Настраиваемый маппинг opus/sonnet/haiku → hollow-модели (как в Custom).
+// Каталог тут opus-only, поэтому «правильный» набор — opus → claude-opus-5,
+// sonnet и haiku → claude-opus-4-8. Пустой тир = «model not supported» без ретрая.
+async function loadHlModelMap() {
+  try {
+    const res = await fetch('/__switch/api/hl/modelmap');
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || '?');
+    state.hlModelMap = data.modelMap || {};
+    renderHlModelMap();
+  } catch (e) { /* модельмап может отсутствовать — не критично */ }
+}
+
+async function renderHlModelMap() {
+  const mm = state.hlModelMap || {};
+  const models = (state.hlModels || []).map(m => m.id);
+  // Сохранённые цели держим в опциях ВСЕГДА: /hl/models ходит в апстрим и приезжает
+  // позже локального modelmap, а select без своей option показывает «— как есть —»,
+  // т.е. маппинг выглядит выключённым, хотя hollow-modelmap.json на месте (и
+  // 💾 Сохранить в этот момент затирал его null'ами). Дубли режет Set.
+  const opts = [...new Set(['', ...models, mm.opus, mm.sonnet, mm.haiku].filter(v => typeof v === 'string'))];
+  const sel = (name) => {
+    const val = mm[name] || '';
+    const o = opts.map(id => `<option value="${esc(id)}"${id === val ? ' selected' : ''}>${id ? esc(id) : '— как есть —'}</option>`).join('');
+    return `<label class="flex flex-col gap-1"><span class="text-[10px] text-faint">${name}</span>
+      <select id="hl-mm-${name}" class="text-xs bg-elevated border border-line-soft rounded-lg px-2 py-1.5 w-full">${o}</select></label>`;
+  };
+  $('hl-modelmap-sel').innerHTML = `<div class="flex gap-2 items-end flex-wrap">
+    ${sel('opus')}${sel('sonnet')}${sel('haiku')}
+    <button onclick='hlSaveModelMap()' class="text-xs px-3 py-2 bg-azure/10 border border-azure/50 text-azure rounded-lg hover:bg-azure/20 font-medium">💾 Сохранить</button>
+  </div>`;
+}
+
+async function hlSaveModelMap() {
+  const mm = {
+    opus: $('hl-mm-opus')?.value || '',
+    sonnet: $('hl-mm-sonnet')?.value || '',
+    haiku: $('hl-mm-haiku')?.value || '',
+  };
+  try {
+    const res = await fetch('/__switch/api/hl/modelmap', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ opus: mm.opus, sonnet: mm.sonnet, haiku: mm.haiku }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      state.hlModelMap = data.modelMap || mm;
+      toast('✓ маппинг сохранён', 'success', 4000);
+    } else toast('Ошибка: ' + data.error, 'error');
+  } catch (e) { toast('modelmap: ' + e.message, 'error'); }
+}
+// ── Суточный сброс Hollow: трекер по канону сбора подарков ───────────────────
+// Чек-ин на площадке выключен (checkin_enabled:false), а «+$500 в день» — автосброс
+// баланса до $500 в 00:00 UTC. Схема та же, что у AgentRouter/Xingchi/JarvisAI:
+// ячейка 🎁/📦, карточка с границей суток, пачка, стоп-кран, добор, журнал.
+// «Claim» = свежий замер баланса ключом (GET /api/usage/token/) и отметка суток UTC.
+let hlCheckinState = {
+  config: { enabled: false, time: '09:00', timezone: 'UTC', resetHhmmUtc: '00:00' },
+  accounts: [], runs: [], events: [], batch: null, limit: 6, gapSec: 2,
+};
+let hlCheckinPollTimer = null;
+const HL_CHECKIN_TZ = 'UTC';
+const HL_CHECKIN_DEFAULT_HHMM = '00:00';
+const HL_CHECKIN_DAILY_CAP = 500;
+
+function hlCheckinCfg() {
+  const c = hlCheckinState.config || {};
+  return {
+    enabled: c.enabled === true,
+    time: c.time || '09:00',
+    timezone: HL_CHECKIN_TZ,
+    resetHhmmUtc: /^\d{1,2}:\d{2}$/.test(c.resetHhmmUtc || '') ? c.resetHhmmUtc : HL_CHECKIN_DEFAULT_HHMM,
+    cap: Number(c.cap) > 0 ? Number(c.cap) : HL_CHECKIN_DAILY_CAP,
+  };
+}
+function hlUtcToday(now = new Date()) {
+  return now.toISOString().slice(0, 10).replace(/-/g, '');
+}
+// Начало текущего суточного окна UTC по границе ЧЧ:ММ (площадка живёт по UTC).
+function hlCheckinWindowStart(hhmm) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || HL_CHECKIN_DEFAULT_HHMM));
+  const hour = m ? Math.min(23, Number(m[1])) : 0;
+  const minute = m ? Math.min(59, Number(m[2])) : 0;
+  const now = new Date();
+  let boundary = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hour, minute);
+  if (boundary > now.getTime()) boundary -= 86_400_000;
+  return boundary;
+}
+// Состояние аккаунта: мёртвый/без ключа вне зачёта. Ручная отметка внутри окна и
+// статус done:true текущих суток закрывают окно; нет отметки — «готов».
+function hlAccountCheckinState(s) {
+  if (!s || s.status === 'dead' || s.status === 'no_key' || !isRealKey(s.api_key)) return { skip: true };
+  const cfg = hlCheckinCfg();
+  const start = hlCheckinWindowStart(cfg.resetHhmmUtc);
+  const at = s.checkinAt ? Date.parse(s.checkinAt) : 0;
+  const status = s.checkinStatus || null;
+  const today = hlUtcToday();
+  const statusFresh = !!status && (!status.today || String(status.today) === today);
+  // Для Hollow статус — просто снимок баланса (done всегда false): авторитетна
+  // отметка checkinAt внутри окна UTC (api/manual), а свежий done:true — бонус.
+  const claimedApi = !!status && statusFresh && status.done === true;
+  const manual = s.checkinFrom === 'manual' && !!at && at >= start;
+  const collected = manual || claimedApi || (!!at && at >= start);
+  return { skip: false, collected, ready: !collected, at, deadline: start + 86_400_000, claimedApi, statusStale: !!(status && !statusFresh) };
+}
+function hlCheckinReadyCount(sessions) {
+  let ready = 0, waiting = 0, nextDeadline = 0;
+  for (const s of (sessions || [])) {
+    const st = hlAccountCheckinState(s);
+    if (st.skip) continue;
+    if (st.ready) { ready++; continue; }
+    waiting++;
+    if (!nextDeadline || st.deadline < nextDeadline) nextDeadline = st.deadline;
+  }
+  return { ready, waiting, nextDeadline };
+}
+function hlLeftFmt(msLeft) {
+  if (!isFinite(msLeft) || msLeft <= 0) return 'вот-вот';
+  const total = Math.floor(msLeft / 1000);
+  const h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), s = total % 60;
+  if (h > 0) return `${h}ч ${String(m).padStart(2, '0')}м`;
+  if (m > 0) return `${m}м ${String(s).padStart(2, '0')}с`;
+  return `${s}с`;
+}
+function hlCheckinRunOf(id) {
+  return (hlCheckinState.runs || []).find(r => String(r.label ?? r.id) === String(id)) || null;
+}
+const hlAutoRunning = new Set();
+
+function hlCheckinCell(s) {
+  const st = hlAccountCheckinState(s);
+  if (st.skip) return '<span class="text-faint text-[11px]">—</span>';
+  const cap = hlCheckinCfg().cap;
+  const idJ = JSON.stringify(s.id || '');
+  const run = hlCheckinRunOf(s.id);
+  if (hlAutoRunning.has(String(s.id)) || (run && (run.state === 'running' || run.state === 'queued'))) {
+    return `<span class="text-[11px] text-azure whitespace-nowrap" title="Суточный сброс Hollow: свежий замер баланса ключом и отметка суток UTC.">⏳ идёт…</span>`;
+  }
+  if (run && run.state === 'error' && run.failureKind === 'rate_limit') {
+    const retry = run.retryAt ? ` · повтор ${hlLeftFmt(Date.parse(run.retryAt) - Date.now())}` : ' · повтор вручную';
+    return `<button onclick='hlCheckinClaim(${idJ}, true)' title="${esc(run.message || 'рейт-лимит')}. Нажми для ручного повтора"
+      class="text-[11px] text-amber whitespace-nowrap hover:opacity-70 transition">⚠️ лимит${esc(retry)}</button>`;
+  }
+  if (st.ready) {
+    const tip = (st.at
+      ? `Квота ${cap}$ обновляется раз в сутки в 00:00 UTC: последняя отметка была до смены суток`
+      : `Квота ${cap}$ обновляется раз в сутки в 00:00 UTC - сброс ещё не отмечен`)
+      + ' · клик = меню: замерить и отметить / открыть кабинет / отметить вручную';
+    const items = [
+      { icon: '⚡', label: 'замерить баланс и отметить', run: `hlCheckinClaim(${idJ})`,
+        hint: 'GET /api/usage/token/ по ключу: остаток и расход; на площадку ничего не шлётся (чек-ин выключен)' },
+      { icon: '🌐', label: 'открыть кабинет руками', run: `hlOpenLk(${idJ})`,
+        hint: 'Кабинет Hollow в браузере аккаунта' },
+      { icon: '📦', label: 'отметить забранным', run: `hlCheckinMark(${idJ}, true)`,
+        hint: 'Отметка, что сутки UTC уже учтены' },
+    ];
+    return `<button onclick='popMenu(event, ${esc(JSON.stringify(items)).replace(/'/g, '&#39;')})' title="${esc(tip)}"
+      class="text-[15px] leading-none hover:opacity-70 transition">🎁<span class="text-faint text-[9px] ml-0.5">▾</span></button>`;
+  }
+  const from = s.checkinFrom === 'manual' ? 'отмечено вручную'
+    : s.checkinFrom === 'api' ? 'замер принят ⚡ (ключ подтвердил)'
+    : 'по статусу';
+  const tip = `Отмечено ${agoShort(st.at)} назад (${from}) · следующий сброс ${cap}$ после ${hlCheckinCfg().resetHhmmUtc} UTC`
+    + ' · клик = снять отметку';
+  return `<button onclick='hlCheckinMark(${idJ}, false)' data-hl-checkin="${st.deadline}" title="${esc(tip)}"
+    class="text-faint text-[11px] whitespace-nowrap opacity-60 hover:opacity-100 transition">📦 ${hlLeftFmt(st.deadline - Date.now())}</button>`;
+}
+
+async function hlCheckinMark(id, on) {
+  try {
+    const r = await fetch('/__switch/api/hl/checkin-mark', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, on }),
+    });
+    const d = await r.json();
+    if (!r.ok || d.error) throw new Error(d.error || 'ошибка');
+    const s = (state.hollow || []).find(x => String(x.id) === String(id));
+    if (s) {
+      if (d.checkinAt) { s.checkinAt = d.checkinAt; s.checkinFrom = d.checkinFrom; }
+      else {
+        delete s.checkinAt; delete s.checkinFrom;
+        delete s.checkinStatus; delete s.checkinCheckedAt;
+      }
+    }
+    renderHl(); hlRenderCheckinCard(); hlSetNavCount();
+    toast(on ? `📦 отмечено вручную: сутки UTC учтены, следующий сброс после ${hlCheckinCfg().resetHhmmUtc} UTC`
+             : '🎁 отметка снята - сброс снова считается доступным', 'success', 4000);
+  } catch (e) { toast('отметка сброса: ' + e.message, 'error', 8000); }
+}
+
+function hlRenderCheckinCard() {
+  const el = $('hl-checkin');
+  if (!el) return;
+  const cfg = hlCheckinCfg();
+  const st = hlCheckinReadyCount(state.hollow);
+  const summary = st.ready > 0
+    ? `<span class="text-emerald font-semibold">🎁 ${st.ready} ${st.ready === 1 ? 'аккаунт ждёт' : 'аккаунтов ждут'} сброса</span>`
+    : st.waiting > 0
+    ? `<span class="text-faint">📦 все аккаунты отмечены в этих сутках UTC</span>`
+    : `<span class="text-faint">нет живых ключей</span>`;
+  const next = st.nextDeadline
+    ? ` · <span class="text-faint">новый через <span data-hl-checkin="${st.nextDeadline}" data-hl-checkin-bare="1">${hlLeftFmt(st.nextDeadline - Date.now())}</span></span>`
+    : '';
+  const active = document.activeElement;
+  const focusedInside = !!(active && el.contains(active) && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA'));
+  const hhmmEl = $('hl-checkin-hhmm'), timeEl = $('hl-checkin-time');
+  const dirty = !!((hhmmEl && hhmmEl.value.trim() !== cfg.resetHhmmUtc)
+                || (timeEl && timeEl.value.trim() !== cfg.time));
+  const sum = $('hl-checkin-summary');
+  if ((focusedInside || dirty) && sum) {
+    sum.innerHTML = `${summary}${next} · ${HL_CHECKIN_TZ}`;
+    hlBatchPaint();
+    return;
+  }
+  el.innerHTML = `
+    <div class="flex items-center justify-between gap-4 flex-wrap">
+      <div class="text-sm">
+        <span class="font-semibold tracking-tight">🎁 Суточный сброс Hollow · +$500, 00:00 UTC</span>
+        <span id="hl-checkin-summary" class="text-muted ml-2 text-xs">${summary}${next} · ${HL_CHECKIN_TZ}</span>
+      </div>
+      <div class="flex items-center gap-2 text-xs">
+        <button id="hl-batch-go" onclick="hlCheckinAll()"
+          class="px-2.5 py-1 bg-emerald/10 border border-emerald/50 text-emerald rounded hover:bg-emerald/20 disabled:opacity-35 disabled:cursor-not-allowed font-medium">⚡ Замерить у всех</button>
+        <button id="hl-batch-stop" onclick="hlCheckinCancel()"
+          class="hidden px-2.5 py-1 bg-rose/10 border border-rose/50 text-rose rounded hover:bg-rose/20 font-medium">⏹ Стоп</button>
+        <span id="hl-batch-progress" class="text-faint font-mono"></span>
+      </div>
+      <div class="flex items-center gap-2 text-xs">
+        <span class="text-faint" title="Граница суток UTC: площадка сбрасывает баланс до $500 в 00:00 UTC.">граница суток</span>
+        <input id="hl-checkin-hhmm" value="${esc(cfg.resetHhmmUtc)}" size="5" maxlength="5" placeholder="00:00"
+          class="w-16 bg-elevated border border-line-soft rounded px-2 py-1 font-mono text-center text-ink focus:border-sky/60 outline-none">
+        <span class="text-faint">UTC</span>
+        <button onclick="hlCheckinSaveConfig()" class="px-2 py-1 bg-sky/10 border border-sky/50 text-sky rounded hover:bg-sky/20">💾</button>
+      </div>
+    </div>
+    <p class="text-[10px] text-faint mt-2">Сброс: 🎁 в колонке «🎁 $500» → <span class="text-emerald">⚡ замерить баланс и отметить</span> (GET /api/usage/token/ по ключу; на площадку ничего не шлётся — чек-ин выключен). Расписание: <label class="inline-flex items-center gap-1"><input id="hl-checkin-enabled" type="checkbox" ${cfg.enabled ? 'checked' : ''}> авто в</label> <input id="hl-checkin-time" value="${esc(cfg.time)}" maxlength="5" placeholder="09:00" class="w-14 bg-elevated border border-line-soft rounded px-1.5 py-0.5 font-mono text-center text-ink"> UTC <button onclick="hlCheckinSaveConfig()" class="px-1.5 py-0.5 bg-sky/10 border border-sky/50 text-sky rounded">💾</button> <span class="text-amber/80">Пачка идёт по ${hlCheckinState.limit} за раз с паузой ${hlCheckinState.gapSec}с, а дальше поднимаю следующие сам, пока есть готовые — остановить можно ⏹ Стоп. Площадка отдаёт 240 запросов/мин на адрес.</span></p>`;
+  hlBatchPaint();
+  hlBatchSync();
+}
+
+async function hlCheckinSaveConfig() {
+  const raw = ($('hl-checkin-hhmm')?.value || '').trim();
+  if (!/^\d{1,2}:\d{2}$/.test(raw)) return toast('время границы в формате ЧЧ:ММ', 'warn');
+  const time = ($('hl-checkin-time')?.value || hlCheckinCfg().time).trim();
+  if (!/^\d{1,2}:\d{2}$/.test(time)) return toast('время расписания в формате ЧЧ:ММ', 'warn');
+  const enabled = !!$('hl-checkin-enabled')?.checked;
+  try {
+    const r = await fetch('/__switch/api/hl/checkin-config', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled, time, timezone: HL_CHECKIN_TZ, resetHhmmUtc: raw }),
+    });
+    const d = await r.json();
+    if (!r.ok || d.error) throw new Error(d.error || 'ошибка');
+    if (d.config) hlCheckinState.config = { ...hlCheckinState.config, ...d.config };
+    hlRenderCheckinCard(); renderHl(); hlSetNavCount();
+    toast(`✓ граница суток ${raw} UTC${enabled ? ` · авто в ${time}` : ''}`, 'success');
+  } catch (e) { toast('Расписание сброса: ' + e.message, 'error'); }
+}
+
+const HL_AUTO_POLL_MS = 3000;
+const HL_AUTO_MAX_MS = 3 * 60 * 1000;
+
+async function hlCheckinClaim(id, forceRetry = false) {
+  if (hlAutoRunning.has(String(id))) return toast('⚡ по этому аккаунту замер уже идёт', 'warn');
+  const prior = hlCheckinRunOf(id);
+  if (!forceRetry && prior && prior.state === 'error' && prior.failureKind === 'rate_limit' && prior.retryAt) {
+    const left = Date.parse(prior.retryAt) - Date.now();
+    if (left > 0) return toast(`⚡ ${prior.name || id}: рейт-лимит, повтор через ${hlLeftFmt(left)}`, 'warn', 10000);
+  }
+  hlAutoRunning.add(String(id));
+  renderHl(); hlRenderCheckinCard();
+  try {
+    const r = await fetch('/__switch/api/hl/checkin-claim', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    const d = await r.json();
+    if (!r.ok || d.error) throw new Error(d.error || 'ошибка');
+    toast(d.queued
+      ? `⚡ ${d.position || 1} в очереди - старт примерно через ${d.etaSec || 0}с`
+      : '⚡ Сброс: ставлю в очередь', 'info', 8000);
+    await hlCheckinWatch(id, String(id), HL_AUTO_MAX_MS, '⚡');
+  } catch (e) { toast('Сброс: ' + e.message, 'error', 12000); }
+  finally {
+    hlAutoRunning.delete(String(id));
+    renderHl(); hlRenderCheckinCard();
+  }
+}
+
+async function hlCheckinWatch(id, label, maxMs, icon) {
+  let until = Date.now() + maxMs;
+  let misses = 0;
+  let toldQueued = false;
+  while (Date.now() < until) {
+    await new Promise(r => setTimeout(r, HL_AUTO_POLL_MS));
+    let run = null;
+    try {
+      const res = await fetch('/__switch/api/hl/checkin-status');
+      const data = await res.json();
+      if (data && data.accounts) hlCheckinState.accounts = data.accounts;
+      if (data && Array.isArray(data.runs)) hlCheckinState.runs = data.runs;
+      run = (hlCheckinState.runs || []).find(r => String(r.label ?? r.id) === String(label));
+    } catch { continue; }
+    if (!run) {
+      if (++misses > 8) {
+        return toast(`${icon} прогон пропал из статуса - похоже, дашборд перезапустили. Глянь Server Logs`, 'warn', 10000);
+      }
+      continue;
+    }
+    misses = 0;
+    if (run.state === 'queued') {
+      until = Date.now() + maxMs;
+      if (!toldQueued) {
+        toldQueued = true;
+        toast(`${icon} ${run.name || ''} ${run.message || 'в очереди'}`.trim(), 'info', 7000);
+      }
+      continue;
+    }
+    if (run.state === 'running') continue;
+    if (run.state === 'cancelled') return toast(`${icon} ${run.message || 'отменено'}`, 'warn', 10000);
+    if (run.state === 'error') {
+      renderHl();
+      return toast(icon + ' ' + (run.message || 'не получилось'), 'error', 14000);
+    }
+    await loadHlSessionsLight();
+    toast(run.checkedIn === false
+      ? icon + ' ' + (run.message || 'уже отмечено в этих сутках')
+      : icon + ' ' + (run.message || 'готово'), run.checkedIn === false ? 'warn' : 'success', 9000);
+    return;
+  }
+  toast(icon + ' Сброс: результат так и не пришёл - глянь Server Logs', 'warn', 12000);
+}
+
+let hlBatchLive = { queued: 0, running: 0, batch: null, now: null };
+let hlBatchTimer = null;
+let hlBatchSyncedAt = 0;
+let hlBatchToldReason = '';
+
+function hlBatchPaint() {
+  const go = $('hl-batch-go'), stop = $('hl-batch-stop'), prog = $('hl-batch-progress');
+  if (!go || !stop || !prog) return;
+  const ready = hlCheckinReadyCount(state.hollow).ready;
+  const b = hlBatchLive.batch;
+  const busy = hlBatchLive.queued + hlBatchLive.running > 0;
+  const take = Math.min(ready, hlCheckinState.limit || 6);
+  const rst = b && b.restored && b.restored.jobs > 0 ? b.restored : null;
+  go.textContent = rst ? `▶ Продолжить (${rst.jobs})` : `⚡ Замерить у всех (${ready})`;
+  go.disabled = (ready === 0 && !rst) || busy;
+  go.title = rst
+    ? `Продолжить пачку, прерванную перезапуском дашборда: ${rst.jobs} заданий лежат в очереди`
+    : ready === 0
+    ? 'Готовых нет - все аккаунты отмечены в этом окне UTC'
+    : busy
+    ? 'Прогоны ещё идут - дождись конца или нажми ⏹ Стоп'
+    : `Поставит в очередь ${take}${ready > take ? ` из ${ready} готовых (предел пачки - ${hlCheckinState.limit})` : ''}.`
+      + ` Пойдут по одному с паузой ${hlCheckinState.gapSec}с; остановить - кнопкой ⏹ Стоп`;
+  stop.classList.toggle('hidden', !busy);
+  stop.title = 'Снимает с очереди всё, что ещё не стартовало. Текущий замер доигрывает.';
+  const now = hlBatchLive.now;
+  const nowTxt = now ? `⚡ ${now.name}${now.message ? ' - ' + now.message : ''} · ` : '';
+  prog.textContent = nowTxt + (b && b.total
+    ? (b.active ? `${b.done}/${b.total}` : `✓ ${b.ok}/${b.total}`)
+      + (b.failed ? ` ✗${b.failed}` : '') + (b.cancelled ? ` ⏹${b.cancelled}` : '')
+      : busy ? `${hlBatchLive.running} идёт, ${hlBatchLive.queued} в очереди` : '');
+  if (b && b.collectAll) prog.textContent += ` · добираю до конца (пачка ${(b.batches || 0) + 1})`;
+}
+
+async function hlBatchSync(force) {
+  if (hlBatchTimer) return;
+  if (!force && Date.now() - hlBatchSyncedAt < 2000) return;
+  hlBatchSyncedAt = Date.now();
+  const prevDone = (hlBatchLive.batch && hlBatchLive.batch.done) || 0;
+  try {
+    const res = await fetch('/__switch/api/hl/checkin-status');
+    const data = await res.json();
+    const runs = data.runs || [];
+    hlCheckinState.runs = runs;
+    hlBatchLive = {
+      queued: runs.filter(r => r.state === 'queued').length,
+      running: runs.filter(r => r.state === 'running').length,
+      batch: data.batch || null,
+      now: (() => {
+        const r = runs.find(x => x.state === 'running');
+        return r ? { name: r.name || r.label || '?', message: r.message || '' } : null;
+      })(),
+    };
+    if (Number(data.limit) > 0) {
+      hlCheckinState.limit = Number(data.limit);
+      hlCheckinState.gapSec = Number(data.gapSec) || hlCheckinState.gapSec;
+    }
+    const reason = hlBatchLive.batch && hlBatchLive.batch.reason;
+    if (reason && reason !== hlBatchToldReason) {
+      hlBatchToldReason = reason;
+      toast('⚡ пачка ' + reason, 'warn', 15000);
+    }
+    if (hlBatchLive.batch && hlBatchLive.batch.done > prevDone) loadHlSessionsLight().catch(() => {});
+  } catch { /* дашборд дёрнулся - следующий тик повторит */ }
+  hlBatchPaint();
+  if (hlBatchLive.queued + hlBatchLive.running > 0) {
+    hlJournalKick();
+    hlBatchTimer = setTimeout(() => { hlBatchTimer = null; hlBatchSync(true); }, HL_AUTO_POLL_MS);
+  }
+}
+
+async function hlCheckinAll() {
+  const ready = hlCheckinReadyCount(state.hollow).ready;
+  const rst = hlBatchLive.batch && hlBatchLive.batch.restored;
+  if (!ready && !(rst && rst.jobs > 0)) {
+    return toast('🎁 готовых нет - все аккаунты отмечены в этом окне UTC', 'info', 6000);
+  }
+  const go = $('hl-batch-go');
+  if (go) go.disabled = true;
+  try {
+    const res = await fetch('/__switch/api/hl/checkin-all', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    if (data.resumed) {
+      toast(`▶ продолжаю прерванную пачку: ${data.queued} в очереди. Остановить - кнопкой ⏹ Стоп`, 'success', 11000);
+    } else if (!data.queued) {
+      const why = (data.skippedWhy || []).join('; ');
+      toast('⚡ ставить некого' + (why ? ': ' + why : ''), 'warn', 9000);
+    } else {
+      hlBatchToldReason = '';
+      toast(`⚡ пачка: ${data.queued} в очереди`
+        + (data.ready > data.queued
+          ? ` из ${data.ready} готовых - дальше подниму следующие сам, пачками по ${data.limit || hlCheckinState.limit}`
+          : '')
+        + '. Остановить в любой момент - кнопкой ⏹ Стоп',
+        'success', 11000);
+    }
+  } catch (e) { toast('Сброс у всех: ' + e.message, 'error', 12000); }
+  finally { hlBatchSync(true); hlJournalPoll(); }
+}
+
+async function hlCheckinCancel() {
+  try {
+    const r = await fetch('/__switch/api/hl/checkin-cancel', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+    });
+    const d = await r.json();
+    if (!r.ok || d.error) throw new Error(d.error || 'ошибка');
+    toast(d.cancelled ? `⏹ снято с очереди: ${d.cancelled}` : '⏹ очередь уже пуста', 'info');
+  } catch (e) { toast('Стоп сброса: ' + e.message, 'error'); }
+  finally { hlBatchSync(true); hlJournalPoll(); }
+}
+
+let hlJournal = { seq: 0, lines: [], restored: null, timer: null, polledAt: 0 };
+const HL_JOURNAL_LS = 'hl_journal_open';
+const HL_JOURNAL_MAX = 150;
+const HL_JOURNAL_STYLE = {
+  ok: 'text-emerald',
+  claimed: 'text-emerald font-semibold',
+  failed: 'text-rose',
+  cancelled: 'text-amber',
+  restore: 'text-amber font-semibold',
+  queued: 'text-ink',
+  batch: 'text-ink',
+  started: 'text-faint',
+  config: 'text-faint',
+  scheduled: 'text-sky',
+};
+function hlJournalIsOpen() { return _lsGet(HL_JOURNAL_LS) !== '0'; }
+function hlJournalToggle() { _lsSet(HL_JOURNAL_LS, hlJournalIsOpen() ? '0' : '1'); hlJournalRender(); }
+function hlJournalKick() { if (Date.now() - hlJournal.polledAt > 2000) hlJournalPoll(); }
+
+async function hlJournalPoll() {
+  hlJournal.polledAt = Date.now();
+  try {
+    const res = await fetch(`/__switch/api/hl/checkin-events?since=${hlJournal.seq}`);
+    const data = await res.json();
+    (data.events || []).forEach(e => {
+      const seq = Number(e.seq || 0);
+      if (seq > hlJournal.seq) hlJournal.seq = seq;
+      hlJournal.lines.push({ t: e.at, kind: e.kind, text: e.text });
+    });
+    if (hlJournal.lines.length > HL_JOURNAL_MAX) hlJournal.lines = hlJournal.lines.slice(-HL_JOURNAL_MAX);
+    if (data.batch) hlBatchLive.batch = data.batch;
+    hlJournalRender();
+    hlBatchPaint();
+  } catch { /* дашборд дёрнулся - следующий тик повторит */ }
+  hlJournalSchedule();
+}
+function hlJournalSchedule() {
+  if (hlJournal.timer) { clearTimeout(hlJournal.timer); hlJournal.timer = null; }
+  if (document.hidden) return;
+  const b = hlBatchLive.batch || {};
+  const busy = (hlBatchLive.queued + hlBatchLive.running) > 0
+    || (b.total > 0 && (b.active || b.collectAll))
+    || !!(b.restored && b.restored.jobs > 0);
+  hlJournal.timer = setTimeout(hlJournalPoll, busy ? 3000 : 15000);
+}
+function hlJournalLine(e) {
+  const t = new Date(e.t).toLocaleTimeString('ru-RU', { hour12: false });
+  return `<div class="${HL_JOURNAL_STYLE[e.kind] || 'text-muted'}"><span class="text-faint">${t}</span> ${esc(e.text)}</div>`;
+}
+function hlJournalRender() {
+  const el = $('hl-checkin-journal');
+  if (!el) return;
+  const open = hlJournalIsOpen();
+  const lines = hlJournal.lines;
+  const b = hlBatchLive.batch;
+  const r = b && b.restored && b.restored.jobs > 0 ? b.restored : null;
+  const head = `<div class="flex items-center justify-between gap-3 flex-wrap">
+      <h2 class="text-sm font-semibold tracking-tight">🎁 Журнал суточного сброса Hollow
+        <span class="text-faint font-normal text-xs ml-2">${lines.length ? lines.length + ' строк' : 'пока тихо'}</span></h2>
+      <div class="flex items-center gap-2 text-xs">
+        <button onclick="hlJournalToggle()" class="px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">${open ? 'свернуть' : 'развернуть'}</button>
+      </div>
+    </div>`;
+  let banner = '';
+  if (r) {
+    const parts = [
+      r.interrupted ? `${r.interrupted} стояли на середине - повтор проверит ключ заново` : '',
+      r.taken ? `${r.taken} уже отмечены, пока нас не было` : '',
+      `прошлый заход отработал ${r.wasDone || 0}`,
+    ].filter(Boolean).join(' · ');
+    banner = `<div class="mt-3 rounded-lg border border-amber/50 bg-amber/10 p-3 text-xs">
+      <div class="text-amber font-semibold">🔴 Пачка прервана перезапуском дашборда: ${r.jobs} ${r.jobs === 1 ? 'аккаунт ждёт' : 'аккаунтов ждут'}</div>
+      <div class="text-muted mt-1">Очередь лежит на диске и поднимается обратно - но сама не стартует: ${parts}.</div>
+      <button onclick="hlCheckinAll()" class="mt-2 px-3 py-1.5 bg-amber/20 border border-amber/60 text-amber rounded font-medium hover:bg-amber/30">▶ Продолжить с этого места</button>
+    </div>`;
+  }
+  const batchLine = (b && b.total) ? `<div class="mt-2 text-[11px] font-mono text-faint">пачка: ${b.done}/${b.total} отработано`
+    + `${b.ok ? ` · ✓${b.ok}` : ''}${b.failed ? ` · ✗${b.failed}` : ''}${b.cancelled ? ` · ⏹${b.cancelled}` : ''}`
+    + `${b.collectAll ? ' · добор до конца' : ''}${b.reason ? ` · ${b.reason}` : ''}</div>` : '';
+  const body = !open ? '' : (lines.length
+    ? `<div id="hl-journal-box" class="mt-3 max-h-72 overflow-y-auto bg-bg rounded-lg border border-line-soft p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">${lines.map(hlJournalLine).join('')}</div>`
+    : `<div class="mt-3 text-[11px] text-faint">Пока тихо. Нажми ⚡ «Замерить у всех» - сюда польётся то, что делает бэкенд: очередь и итог по каждому аккаунту.</div>`);
+  const prev = $('hl-journal-box');
+  const atBottom = !prev || (prev.scrollHeight - prev.scrollTop - prev.clientHeight < 24);
+  el.innerHTML = head + banner + batchLine + body;
+  const box = $('hl-journal-box');
+  if (box && atBottom) box.scrollTop = box.scrollHeight;
+}
+
+function hlSetNavCount() {
+  const el = $('nav-count-hollow');
+  if (!el) return;
+  const total = (state.hollow || []).length;
+  const ready = hlCheckinReadyCount(state.hollow).ready;
+  el.textContent = ready > 0 ? '🎁' + ready : String(total);
+  el.className = ready > 0 ? 'text-[10px] font-mono text-azure' : 'text-[10px] font-mono text-faint';
+  el.title = ready > 0 ? `${ready} аккаунт(ов) ждут суточного сброса Hollow` : '';
+}
+
+async function hlCheckinLoad(probe = false) {
+  try {
+    const res = await fetch('/__switch/api/hl/checkin-status' + (probe ? '?probe=1' : ''));
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    hlCheckinState = { ...hlCheckinState, ...data };
+    if (Array.isArray(data.accounts)) {
+      const byId = new Map(data.accounts.map(a => [String(a.id), a]));
+      (state.hollow || []).forEach(s => {
+        const a = byId.get(String(s.id));
+        if (!a) return;
+        s.checkinStatus = a.status || null;
+        if (a.error) s.checkinError = a.error; else delete s.checkinError;
+        if (a.marked || a.checkinAt) { s.checkinAt = a.checkinAt || null; s.checkinFrom = a.checkinFrom || null; }
+        else { delete s.checkinAt; delete s.checkinFrom; }
+      });
+      renderHl();
+    }
+    if (data.batch) hlBatchLive.batch = data.batch;
+    if (Number(data.limit) > 0) { hlCheckinState.limit = Number(data.limit); }
+    hlRenderCheckinCard();
+    hlJournalKick();
+    hlSetNavCount();
+  } catch (e) {
+    const box = $('hl-checkin');
+    if (box) box.innerHTML = `<span class="text-xs text-crimson">Сброс: ${esc(e.message)}</span>`;
+  } finally {
+    if (hlCheckinPollTimer) clearTimeout(hlCheckinPollTimer);
+    const busy = (hlBatchLive.queued || 0) + (hlBatchLive.running || 0) > 0;
+    hlCheckinPollTimer = setTimeout(() => hlCheckinLoad(false), busy ? 1500 : 15000);
+  }
+}
+
 function jvPoolStats(sessions) {
   let live = 0, dead = 0, total = 0;
   let sumBalance = 0, sumGrant = 0, withBalance = 0, deadBalance = 0;
@@ -48286,6 +49519,7 @@ const MONEY_PROVIDERS = {
   // заявлено), но бэкенд в резерве округляет расход вверх до $5 (KK_GRANT_STEP), и
   // знаменатель шкалы должен совпадать с этим шагом, иначе процент запаса поедет.
   kktoken:     { id: 'kktoken',     p: 'kk', stateKey: 'kktoken',     base: 5,   sym: '$',  label: 'KKtoken',     icon: '🪙', color: 'emerald', reload: () => loadKkSessionsLight() },
+  hollow:     { id: 'hollow',     p: 'hl', stateKey: 'hollow',     base: 5,   sym: '$',  label: 'Hollow',     icon: '🕳', color: 'azure', reload: () => loadHlSessionsLight() },
   jarvis:     { id: 'jarvis',     p: 'jv', stateKey: 'jarvis',     base: 5,   sym: '$',  label: 'JarvisAI',     icon: '🦾', color: 'amber', reload: () => loadJvSessionsLight() },
   openmo:     { id: 'openmo',     p: 'opm', stateKey: 'openmo',     base: 5,   sym: '$',  label: 'OpenMo',     icon: '🌙', color: 'violet', reload: () => loadOpmSessionsLight() },
   nous:     { id: 'nous',     p: 'ns', stateKey: 'nous',     base: 5,   sym: '$',  label: 'Nous',     icon: '🌌', color: 'purple', reload: () => loadNsSessionsLight() },
@@ -51849,7 +53083,7 @@ const TABS_CONFIG_KEY = 'dashboard-tabs-config-v1';
 // 10.09: `media` добавлена сразу за `custom` — она потребляет каталог моделей тех же
 // кастом-провайдеров. Заменила `video` и `image`, которых в этом списке не было НИКОГДА:
 // обе были хранилищами ключей без генерации и в сайдбаре по умолчанию не показывались.
-const DEFAULT_TABS_VISIBLE = ['fin', 'league', 'github', 'outlook', 'google', 'gemini', 'agentrouter', 'gorouter', 'justwoker', 'kktoken', 'jarvis', 'deepseek', 'openmo', 'nous', 'inferway', 'malibu', 'talos', 'uncensoredlabs', 'xingchi', 'freegg', 'apinex', 'kvotum', 'threerouter', 'premier', 'vani', 'dacall', 'cleanapis', 'artbloom', 'fxqidian', 'lsapi', 'budsin', 'nova', 'odyssey', 'bai', 'getunikey', 'aipm', 'hcnsec', 'aikeysapi', 'rumeng', 'tabi', 'seekai', 'custom', 'a6api', 'media', 'gazai', 'plugins', 'health', 'models', 'api-gateway', 'routes', 'settings'];
+const DEFAULT_TABS_VISIBLE = ['fin', 'league', 'github', 'outlook', 'google', 'gemini', 'agentrouter', 'gorouter', 'justwoker', 'kktoken', 'hollow', 'jarvis', 'deepseek', 'openmo', 'nous', 'inferway', 'malibu', 'talos', 'uncensoredlabs', 'xingchi', 'freegg', 'apinex', 'kvotum', 'threerouter', 'premier', 'vani', 'dacall', 'cleanapis', 'artbloom', 'fxqidian', 'lsapi', 'budsin', 'nova', 'odyssey', 'bai', 'getunikey', 'aipm', 'hcnsec', 'aikeysapi', 'rumeng', 'tabi', 'seekai', 'custom', 'a6api', 'media', 'gazai', 'plugins', 'health', 'models', 'api-gateway', 'routes', 'settings'];
 const EXTRA_NAV = [
   { key: 'whoami', icon: '🔍', label: 'Whoami' },
   { key: 'memory', icon: '🕯', label: 'Чтим память' },
@@ -52447,6 +53681,7 @@ function autoRefreshTick() {
       case 'seekai':        loadSkSessionsLight(); break;
       case 'truesota':      loadTsSessionsLight(); break;
       case 'kktoken':       loadKkSessionsLight(); break;
+      case 'hollow':       loadHlSessionsLight(); break;
       case 'jarvis':       loadJvSessionsLight(); break;
       case 'deepseek':       loadDsSessionsLight(); break;
       case 'openmo':       loadOpmSessionsLight(); break;
@@ -52959,6 +54194,7 @@ const NAV_COUNT_JOBS = [
   { tab: 'seekai',      fn: () => loadSkSessionsLight() },
   { tab: 'truesota',    fn: () => loadTsSessionsLight() },
   { tab: 'kktoken',     fn: () => loadKkSessionsLight() },
+  { tab: 'hollow',     fn: () => loadHlSessionsLight() },
   { tab: 'jarvis',     fn: () => loadJvSessionsLight() },
   { tab: 'deepseek',     fn: () => loadDsSessionsLight() },
   { tab: 'openmo',     fn: () => loadOpmSessionsLight() },
@@ -53136,7 +54372,7 @@ function navCountDrop(tab) { _navQ = _navQ.filter(j => j.tab !== tab); }
 // Нет ключей — не судим: это не «не отдаёт каталог», а «нечем спросить».
 const CATALOG_EP = {
   agentrouter: 'ar', gorouter: 'go', justwoker: 'jw', seekai: 'sk', truesota: 'ts',
-  kktoken: 'kk', jarvis: 'jv', deepseek: 'ds', openmo: 'opm', nous: 'ns', inferway: 'iw', malibu: 'mb', talos: 'tq', uncensoredlabs: 'uc', xingchi: 'xc', freegg: 'fg', apinex: 'ax', kvotum: 'kv', threerouter: 'tr', premier: 'pm', vani: 'vn', dacall: 'dc', cleanapis: 'cp', artbloom: 'ab', fxqidian: 'fx', lsapi: 'ls', budsin: 'bd', nova: 'nv', odyssey: 'od', bai: 'bai', getunikey: 'uk', aipm: 'ap',
+  kktoken: 'kk', hollow: 'hl', jarvis: 'jv', deepseek: 'ds', openmo: 'opm', nous: 'ns', inferway: 'iw', malibu: 'mb', talos: 'tq', uncensoredlabs: 'uc', xingchi: 'xc', freegg: 'fg', apinex: 'ax', kvotum: 'kv', threerouter: 'tr', premier: 'pm', vani: 'vn', dacall: 'dc', cleanapis: 'cp', artbloom: 'ab', fxqidian: 'fx', lsapi: 'ls', budsin: 'bd', nova: 'nv', odyssey: 'od', bai: 'bai', getunikey: 'uk', aipm: 'ap',
   hcnsec: 'hn', aikeysapi: 'ak', rumeng: 'rm', tabi: 'tb', xpeach: 'xp',
 };
 const CATALOG_BAD = new Map();   // tab -> причина (уезжает в тултип)
@@ -54793,9 +56029,10 @@ setInterval(() => {
   const arOpen = document.querySelector('[data-tab-content="agentrouter"]')?.offsetParent !== null;
   const xcOpen = document.querySelector('[data-tab-content="xingchi"]')?.offsetParent !== null;
   const jvOpen = document.querySelector('[data-tab-content="jarvis"]')?.offsetParent !== null;
-  if (!arOpen && !xcOpen && !jvOpen) return;
+  const hlOpen = document.querySelector('[data-tab-content="hollow"]')?.offsetParent !== null;
+  if (!arOpen && !xcOpen && !jvOpen && !hlOpen) return;
   const now = Date.now();
-  let arExpired = false, xcExpired = false, jvExpired = false;
+  let arExpired = false, xcExpired = false, jvExpired = false, hlExpired = false;
   if (arOpen) {
     document.querySelectorAll('[data-ar-checkin]').forEach(el => {
       const left = Number(el.getAttribute('data-ar-checkin')) - now;
@@ -54819,7 +56056,15 @@ setInterval(() => {
   }
   if (arExpired) { renderAr(); arRenderCheckinCard(); arSetNavCount(); }
   if (xcExpired) { renderXc(); xcRenderCheckinCard(); xcSetNavCount(); }
+  if (hlOpen) {
+    document.querySelectorAll('[data-hl-checkin]').forEach(el => {
+      const left = Number(el.getAttribute('data-hl-checkin')) - now;
+      if (left <= 0) { hlExpired = true; return; }
+      el.textContent = (el.hasAttribute('data-hl-checkin-bare') ? '' : '📦 ') + hlLeftFmt(left);
+    });
+  }
   if (jvExpired) { renderJv(); jvRenderCheckinCard(); jvSetNavCount(); }
+  if (hlExpired) { renderHl(); hlRenderCheckinCard(); hlSetNavCount(); }
 }, 1000);
 
 // ═══════════════════ ЛИГА ══════════════════════════════════════════════════

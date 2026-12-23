@@ -11,9 +11,20 @@
 //  Порядок: PYTHON из окружения (ручное переопределение, его ставят venv-обёртки)
 //  → python3 → python. Существование проверяем пробой, а не догадкой по ОС:
 //  pyenv/homebrew/nix ставят `python3` и на Windows-пути тоже.
+//
+//  pythonDetachedCmd (2026-12-23) — для отсоединённых сервисов на Windows.
+//  Шим GAZAI запускается с `detached: true` (DETACHED_PROCESS, консоли нет). Если
+//  `python` в PATH оказался venv-заглушкой (`...\venv\Scripts\python.exe`), та на
+//  Windows при отсутствии консоли создаёт НОВУЮ, и Windows 11 делегирует её
+//  вкладкой в Windows Terminal с заголовком-путём к python.exe. У владельца это
+//  выглядело как «при перезагрузке дашборда появляется вкладка с python из venv
+//  Hermes» (23.12.2026). `pythonw.exe` — GUI-подсистема, консоль не создаёт вовсе;
+//  stdout/stderr при этом пишутся в переданные файлы. На Linux/macOS — без изменений.
 // ─────────────────────────────────────────────────────────────────────────────
 
 const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
 
 // ОС только задаёт порядок кандидатов: на Windows `python`, на остальных `python3`.
 const candidates = platform => (platform === 'win32' ? ['python'] : ['python3', 'python']);
@@ -26,6 +37,13 @@ function hasBinary(name) {
     } catch {
         return false;
     }
+}
+
+function whereList(name) {
+    try {
+        const r = spawnSync('where.exe', [name], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+        return String(r.stdout || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    } catch { return []; }
 }
 
 function pickPython({ platform = process.platform, env = process.env, has = hasBinary } = {}) {
@@ -45,8 +63,35 @@ function pythonCmd() {
     return cached;
 }
 
-function resetCache() {
-    cached = null;
+// Тот же интерпретатор, но без консоли на Windows: pythonw.exe рядом с python.exe.
+// Нужен только отсоединённым сервисам (detached: true); обычный python оставляем
+// для всего, что читает stdout (валидатор прокси, пробы).
+let cachedDetached = null;
+function pythonDetachedCmd({
+    platform = process.platform, env = process.env, has = hasBinary,
+    where = whereList, exists = p => fs.existsSync(p),
+} = {}) {
+    const base = pickPython({ platform, env, has });
+    if (platform !== 'win32') return base;
+    if (/pythonw(\.exe)?$/i.test(base)) return base;
+    const dirs = [];
+    if (/[\\/]/.test(base)) dirs.push(path.dirname(base));
+    else dirs.push(...where('python').map(p => path.dirname(p)));
+    for (const dir of dirs) {
+        const w = path.join(dir, 'pythonw.exe');
+        if (exists(w)) return w;
+    }
+    return base;
 }
 
-module.exports = { pickPython, pythonCmd, resetCache };
+function pythonDetached() {
+    if (!cachedDetached) cachedDetached = pythonDetachedCmd();
+    return cachedDetached;
+}
+
+function resetCache() {
+    cached = null;
+    cachedDetached = null;
+}
+
+module.exports = { pickPython, pythonCmd, pythonDetachedCmd, pythonDetached, resetCache };

@@ -47,12 +47,43 @@ test('живой резолвер на этой машине отвечает и
 });
 
 // Статическая проверка сайтов запуска: шим и валидатор обязаны идти через резолвер.
+test('Windows: detached-сервис получает pythonw.exe, если он есть рядом', () => {
+    const { pythonDetachedCmd } = require(path.join(ROOT, 'routing', 'lib', 'python-cmd.js'));
+    const winVenv = 'C:/Users/X/venv/Scripts/python.exe';
+    // PYTHON из env (venv-обёртка) -> соседний pythonw.exe
+    assert.equal(pythonDetachedCmd({
+        platform: 'win32', env: { PYTHON: winVenv }, has: () => true,
+        exists: p => p.replace(/\\/g, '/') === 'C:/Users/X/venv/Scripts/pythonw.exe',
+    }), 'C:\\Users\\X\\venv\\Scripts\\pythonw.exe');
+    // нет pythonw — остаётся исходный python.exe
+    assert.equal(pythonDetachedCmd({
+        platform: 'win32', env: { PYTHON: winVenv }, has: () => true, exists: () => false,
+    }), winVenv);
+    // уже pythonw — не трогаем
+    assert.equal(pythonDetachedCmd({
+        platform: 'win32', env: { PYTHON: 'C:/py/pythonw.exe' }, has: () => true, exists: () => false,
+    }), 'C:/py/pythonw.exe');
+    // POSIX — без изменений
+    assert.equal(pythonDetachedCmd({
+        platform: 'linux', env: { PYTHON: '/opt/venv/bin/python' }, has: has('python3'), exists: () => false,
+    }), '/opt/venv/bin/python');
+    // голое имя python: where.exe отдаёт пути, берём соседний pythonw
+    assert.equal(pythonDetachedCmd({
+        platform: 'win32', env: {}, has: () => true,
+        where: name => name === 'python' ? ['C:\\Python314\\python.exe'] : [],
+        exists: p => p === 'C:\\Python314\\pythonw.exe',
+    }), 'C:\\Python314\\pythonw.exe');
+});
+
 test('gazai-routes не запускает голый `python`', () => {
     const source = fs.readFileSync(path.join(ROOT, 'routing', 'lib', 'gazai-routes.js'), 'utf8');
     // Именно вызов: `process.env.PYTHON || 'python'` на Linux не находит бинарник.
     assert.equal(/process\.env\.PYTHON \|\| 'python'/.test(source), false,
         "в gazai-routes.js остался `process.env.PYTHON || 'python'` — на Linux это ENOENT");
-    assert.equal((source.match(/spawn\(pythonCmd\(\)/g) || []).length, 2,
-        'шим и валидатор прокси обязаны звать pythonCmd()');
+    // Шим — отсоединённый, поэтому на Windows ему нужен pythonDetached() (без консольной
+    // вкладки WT), а валидатор прокси читает stdout и остаётся на pythonCmd().
+    assert.match(source, /spawn\(pythonDetached\(\),\s*\[SHIM_SCRIPT\]/, 'шим обязан звать pythonDetached()');
+    assert.equal((source.match(/spawn\(pythonCmd\(\)/g) || []).length, 1,
+        'валидатор прокси обязан звать pythonCmd()');
     assert.match(source, /const fallback = pythonCmd\(\)/, 'farmPython обязан падать в резолвер, а не в литерал');
 });

@@ -30,8 +30,11 @@ const SESSIONS_FILE = process.env.GAZAI_SESSIONS_FILE || path.join(ROUTING, 'gaz
 const SHIM_PORT = Number(process.env.GAZAI_PORT || 20196);
 const SHIM_SCRIPT = path.join(FOLDER, 'gazai_shim.py');
 // На Linux интерпретатор зовут `python3`: `spawn('python')` там ENOENT. Резолвер —
-// lib/python-cmd.js, он же используется валидатором прокси ниже.
-const { pythonCmd } = require('./python-cmd');
+// lib/python-cmd.js, он же используется валидатором прокси ниже. Для отсоединённого
+// шима (detached: true) на Windows берём pythonDetached(): venv-`python.exe` в режиме
+// без консоли создаёт новую, и Windows 11 показывает её вкладкой в Windows Terminal
+// (23.12.2026, вкладка «Default: …venv\Scripts\python.exe»).
+const { pythonCmd, pythonDetached } = require('./python-cmd');
 // 🪤 Быстрая копия фермы. Замер 03.12: 17–23 с на аккаунт против 110 с у эталона —
 // один браузер на пачку вместо одного на аккаунт. Переключается переменной окружения,
 // чтобы можно было вернуться на эталон без правки кода:
@@ -199,7 +202,7 @@ function spawnShim(opts = {}) {
         const logFile = path.join(FOLDER, 'sessions', 'shim.log');
         fs.mkdirSync(path.dirname(logFile), { recursive: true });
         const out = fs.openSync(logFile, 'a');
-        const child = spawn(pythonCmd(), [SHIM_SCRIPT], {
+        const child = spawn(pythonDetached(), [SHIM_SCRIPT], {
             cwd: FOLDER,
             env: { ...process.env, GAZAI_PORT: String(SHIM_PORT), GAZAI_BANK: BANK_FILE },
             detached: true,

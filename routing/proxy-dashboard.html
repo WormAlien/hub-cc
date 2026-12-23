@@ -8198,7 +8198,14 @@ window.finNavCount = async () => {
           <div class="flex gap-2 items-end flex-wrap">
             <label class="flex flex-col gap-1">
               <span class="text-[10px] text-faint">email (логин)</span>
-              <input id="hl-add-email" placeholder="default / vip" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-56 focus:outline-none focus:border-azure/60">
+              <input id="hl-add-email" placeholder="аккаунт (один на все ключи)" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-56 focus:outline-none focus:border-azure/60">
+            </label>
+            <label class="flex flex-col gap-1">
+              <span class="text-[10px] text-faint">группа ключа</span>
+              <select id="hl-add-group" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 focus:outline-none focus:border-azure/60">
+                <option value="default">default</option>
+                <option value="premium">premium</option>
+              </select>
             </label>
             <label class="flex flex-col gap-1 flex-1 max-w-[420px]">
               <span class="text-[10px] text-faint">api_key — можно пустым</span>
@@ -17616,7 +17623,10 @@ function modelPublicationChip(provider, model, chip) {
   const id = provider + '/' + model;
   const attr = esc(id).replace(/'/g, '&#39;');
   const choice = chip.replace('class="', 'class="mp-choice ');
-  return `<span class="mp-chip" data-publication-chip="${attr}">${choice}<span data-publication-slot="${attr}"></span></span>`;
+  // Универсальный «▶ Тест» (канон 23.12.2026): у Xingchi/JarvisAI свои модули, у
+  // остальных вкладок — общий ModelTest.button. Кнопка — sibling чипа, не вложенный клик.
+  const testBtn = (typeof window !== 'undefined' && window.ModelTest ? window.ModelTest.button(provider, model) : '');
+  return `<span class="mp-chip" data-publication-chip="${attr}">${choice}<span data-publication-slot="${attr}"></span>${testBtn}</span>`;
 }
 
 //
@@ -23051,10 +23061,12 @@ async function kkSaveModelMap() {
   } catch (e) { toast('modelmap: ' + e.message, 'error'); }
 }
 function hlPoolStats(sessions) {
-  let live = 0, dead = 0, total = 0;
+  let live = 0, dead = 0, total = 0, keys = 0;
   let sumBalance = 0, sumGrant = 0, withBalance = 0, deadBalance = 0;
   for (const s of (sessions || [])) {
     total++;
+    const ks = Array.isArray(s.keys) && s.keys.length ? s.keys : [{ api_key: s.api_key, group: s.group, status: s.status }];
+    keys += ks.length;
     if (s.status === 'live') live++;
     else if (s.status === 'dead') dead++;
     if (balanceUsable(s)) {
@@ -23067,7 +23079,7 @@ function hlPoolStats(sessions) {
     } else if (typeof s.balance === 'number') deadBalance += s.balance;
   }
   const remPct = sumGrant > 0 ? Math.round((sumBalance / sumGrant) * 100) : (total ? Math.round((live / total) * 100) : 0);
-  return { live, dead, total, withBalance, sumBalance, sumGrant, deadBalance, remPct };
+  return { live, dead, total, keys, withBalance, sumBalance, sumGrant, deadBalance, remPct };
 }
 function renderHlGauge() {
   moneyAutoFetch('hollow').then(() => moneyRotateToHistory('hollow')).catch(() => {});
@@ -23076,7 +23088,7 @@ function renderHlGauge() {
     title: 'Hollow · запас пула',
     pct: st.remPct,
     sub: [
-      `<span><span class="text-ink font-semibold">${st.total}</span> ключей</span>`,
+      `<span><span class="text-ink font-semibold">${st.total}</span> ${st.total === 1 ? 'аккаунт' : 'аккаунтов'} · <span class="text-ink font-semibold">${st.keys}</span> ${st.keys === 1 ? 'ключ' : 'ключей'}</span>`,
       `<span class="text-azure">${st.live} 🟢 LIVE</span>`,
       st.dead > 0 ? `<span class="text-crimson/80">${st.dead} 🔴 DEAD</span>` : '',
       st.sumBalance > 0 ? `<span class="text-azure">$${st.sumBalance.toFixed(2)} доступно</span>` : '',
@@ -23121,11 +23133,17 @@ async function loadHlSessionsLight() {
   } catch (e) { /* молча — следующий тик повторит */ }
 }
 async function loadHlModels(force) {
-  const keys = state.hollow
-    .slice()
-    .sort((a, b) => (b.active ? 1 : 0) - (a.active ? 1 : 0))
-    .map(s => s.api_key)
-    .filter(Boolean);
+  // Ключи теперь живут в аккаунтах: у одной записи их может быть несколько (группы
+  // default/premium). Для каталога берём ключ активного аккаунта, затем остальные живые.
+  const keyList = [];
+  for (const s of state.hollow) {
+    for (const k of (Array.isArray(s.keys) && s.keys.length ? s.keys : [{ api_key: s.api_key, group: s.group }])) {
+      if (k && k.api_key) keyList.push({ key: k.api_key, active: !!(k.active || s.active), status: k.status });
+    }
+  }
+  const keys = [...new Set(keyList
+    .sort((a, b) => (b.active ? 1 : 0) - (a.active ? 1 : 0) || (a.status === 'dead' ? 1 : 0) - (b.status === 'dead' ? 1 : 0))
+    .map(x => x.key))];
   if (!keys.length) return $('hl-models-list').innerHTML = '<span class="text-[10px] text-faint">нет ключей</span>';
   $('hl-models-list').innerHTML = '<span class="text-[10px] text-faint">загрузка…</span>';
   let lastNote = 'нет данных';
@@ -23205,44 +23223,63 @@ function renderHl() {
     return;
   }
   const rows = all.map(s => {
-    const active = !!s.active;
     const email = s.email || s.name || '';
-    const kJ = JSON.stringify(s.api_key);
     const idJ = JSON.stringify(s.id || '');
-    const noKey = !isRealKey(s.api_key);   // заглушка вместо ключа — регистрация ещё впереди
-    const keyMask = s.api_key.length > 18 ? '…' + s.api_key.slice(-8) : s.api_key;
+    const keys = Array.isArray(s.keys) && s.keys.length
+      ? s.keys
+      : [{ group: s.group || 'default', api_key: s.api_key || '', status: s.status || 'no_key', active: !!s.active }];
+    const realKeys = keys.filter(k => isRealKey(k.api_key));
+    const noKey = !realKeys.length;   // заглушка вместо ключа — регистрация ещё впереди
+    const anyLive = keys.some(k => k.status === 'live');
+    const anyDead = !anyLive && realKeys.length > 0 && realKeys.every(k => k.status === 'dead');
+    const rowClass = anyDead ? 'bg-crimson/5' : s.active ? 'bg-azure/5' : '';
+    const activeTag = s.active ? '<span class="text-azure mr-1" title="активный ключ аккаунта">🌟</span>' : '';
+    const balanceCell = hlBalanceCell(s, JSON.stringify(realKeys[0]?.api_key || s.api_key || ''));
+    const giftCell = hlCheckinCell(s);
+    // status для строки: LIVE, если хоть один ключ живой; DEAD — если все мёртвые;
+    // у безключевого — заглушка no_key.
     const statusCell = noKey
       ? NO_KEY_BADGE
-      : s.status === 'live'
+      : anyLive
       ? '<span class="text-azure text-[11px] font-medium">🟢 LIVE</span>'
-      : s.status === 'dead'
+      : anyDead
       ? '<span class="text-crimson text-[11px] font-medium">🔴 DEAD</span>'
       : '<span class="text-faint text-[11px]">⚪ —</span>';
-    const rowClass = s.status === 'dead' ? 'bg-crimson/5' : active ? 'bg-azure/5' : '';
-    const activeTag = active ? '<span class="text-azure mr-1" title="активный">🌟</span>' : '';
-    const balanceCell = hlBalanceCell(s, kJ);
-    const giftCell = hlCheckinCell(s);
-    // Неактивный ключ нейтральный, а не в акценте вкладки — см. пояснение в renderHlModels.
-    const keyCell = noKey ? noKeyCell(`hlSetKey(${idJ})`) : `<button onclick='hlActivate(${kJ})' title="Сделать активным (keepalive :20203 → hollow.kz.ci)"
-          class="font-mono text-[11px] px-2 py-1 rounded border ${active ? 'bg-azure/10 border-azure/50 text-azure' : 'bg-surface border-line-soft text-muted hover:border-line'} transition">${esc(keyMask)}</button>`;    return `<tr data-acct-id="${esc(s.id || '')}" class="hover:bg-elevated/40 transition ${rowClass}">
+    // Ячейка ключей: по одной кнопке на ключ (группа default/premium). Клик = сделать
+    // активным именно этот ключ; активный подсвечен акцентом, у мёртвого красный край.
+    const keyButtons = keys.map(k => {
+      const kJ = JSON.stringify(k.api_key);
+      const isActive = !!k.active && (s.active || keys.length === 1);
+      const grp = (k.group || 'default');
+      const mask = String(k.api_key || '').length > 18 ? '…' + String(k.api_key).slice(-8) : String(k.api_key || '');
+      const known = isRealKey(k.api_key);
+      const cls = isActive
+        ? 'bg-azure/10 border-azure/50 text-azure'
+        : (k.status === 'dead' ? 'bg-surface border-crimson/40 text-crimson/70' : 'bg-surface border-line-soft text-muted hover:border-line');
+      const click = known ? `hlActivate(${kJ})` : `hlSetKey(${idJ})`;
+      return `<button onclick='${click}' data-hl-key="${esc(grp)}" title="Ключ группы ${esc(grp)}${isActive ? ' · активный' : ' · клик = сделать активным'}${k.status === 'dead' ? ' · мёртв' : ''}"
+          class="font-mono text-[11px] px-2 py-1 rounded border transition inline-flex items-center gap-1 ${cls}">
+          <span class="text-[9px] opacity-70">${esc(grp)}</span> ${known ? esc(mask) : 'нет'}</button>`;
+    }).join(' ');
+    return `<tr data-acct-id="${esc(s.id || '')}" class="hover:bg-elevated/40 transition ${rowClass}">
       <td class="px-3 py-2.5 text-sm text-ink truncate max-w-[220px]" title="${esc(email)}">
         ${activeTag}${esc(email)}
       </td>
       <td class="px-3 py-2.5">
-        ${keyCell}
+        <div class="flex flex-wrap gap-1">${keyButtons || noKeyCell(`hlSetKey(${idJ})`)}</div>
       </td>
       <td class="px-3 py-2.5 text-center">${statusCell}</td>
       <td class="px-3 py-2.5 text-center whitespace-nowrap">${balanceCell}</td>
       <td class="px-3 py-2.5 text-center whitespace-nowrap">${giftCell}</td>
       <td class="px-3 py-2.5 text-center">${newapiCreatedCell(s)}</td>
       <td class="px-3 py-2.5 text-right whitespace-nowrap space-x-1">
-        ${noKey ? '' : actBtn(`hlCopyKey(${kJ})`, 'Скопировать API-ключ', '📋', 'sky')}
+        ${noKey ? '' : actBtn(`hlCopyKey(${JSON.stringify(realKeys[0].api_key)})`, 'Скопировать API-ключ активного', '📋', 'sky')}
         ${actBtn(`hlShare(${idJ})`,     'Поделиться аккаунтом (base64, отдать другу)', '🔗', 'violet')}
-        ${actBtn(`hlSetKey(${idJ})`,    'Вставить/сменить API-ключ', '🔑', 'sky')}
+        ${actBtn(`hlSetKey(${idJ})`,    'Добавить/сменить API-ключ группы', '🔑', 'sky')}
         ${actBtn(`hlRename(${idJ})`,    'Редактировать email и подпись', '✏️', 'sky')}
-        ${noKey ? '' : actBtn(`hlActivate(${kJ})`, 'Сделать активным', '🤝', 'amber')}
-        ${noKey ? '' : actBtn(`hlPing(${kJ})`,     'Проверить ключ',   '🩺', 'sky')}
-            ${actBtn(`hlOpenLk(${idJ})`,    noKey ? 'Зарегистрироваться по рефке (браузер аккаунта)' : 'Открыть браузер аккаунта (баланс hollow)', '🌐', 'violet')}
+        ${noKey ? '' : actBtn(`hlActivate(${JSON.stringify(realKeys[0].api_key)})`, 'Сделать активным', '🤝', 'amber')}
+        ${noKey ? '' : actBtn(`hlPing(${JSON.stringify(realKeys[0].api_key)})`,     'Проверить ключ',   '🩺', 'sky')}
+        ${actBtn(`hlOpenLk(${idJ})`,    noKey ? 'Зарегистрироваться по рефке (браузер аккаунта)' : 'Открыть браузер аккаунта (баланс hollow)', '🌐', 'violet')}
         ${actBtn(`hlDelete(${idJ})`,    'Удалить аккаунт',        '🗑', 'crimson')}
       </td>
     </tr>`;
@@ -23269,16 +23306,17 @@ function hlBalanceCell(s, kJ) { return newapiBalanceCell(s, kJ, 'hl'); }
 function hlShowAdd(show = true) {
   $('hl-add-form').classList.toggle('hidden', !show);
   newapiAddGhReset('hl');
-  if (show) { $('hl-add-email').value = ''; $('hl-add-key').value = ''; $('hl-add-email').focus(); }
+  if (show) { $('hl-add-email').value = ''; $('hl-add-key').value = ''; if ($('hl-add-group')) $('hl-add-group').value = 'default'; $('hl-add-email').focus(); }
 }
 async function hlAdd() {
   const email = $('hl-add-email').value.trim();
   const api_key = $('hl-add-key').value.trim();
+  const group = ($('hl-add-group')?.value || 'default').trim() || 'default';
   if (!email) return toast('email обязателен', 'warn');
   try {
     const res = await fetch('/__switch/api/hl/add', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, api_key, ghId: ghAddPick.hl }),
+      body: JSON.stringify({ email, api_key, group, ghId: ghAddPick.hl }),
     });
     const data = await res.json();
     if (data.ok) {
@@ -23375,16 +23413,26 @@ async function hlImport() {
 }
 
 // Вставить/сменить API-ключ у существующего аккаунта (берётся в консоли hollow).
+// У аккаунта может быть несколько ключей (группы default / premium) — спрашиваем группу
+// и ключ этой группы; ключ другой группы добавляется рядом, не заменяя прежний.
 async function hlSetKey(id) {
   const cur = state.hollow.find(x => x.id === id);
   if (!cur) return toast('аккаунт не найден', 'error');
+  const keys = Array.isArray(cur.keys) && cur.keys.length
+    ? cur.keys
+    : [{ group: cur.group || 'default', api_key: cur.api_key }];
+  const groupsNow = keys.map(k => k.group || 'default').filter((v, i, a) => a.indexOf(v) === i);
   const msg = [
     `Вставь API-ключ для аккаунта ${cur.email || cur.name || '?'} (Console → API Keys).`,
     '',
-    `Сейчас: ***${cur.api_key.slice(-6)}`,
-    'Оставь поле пустым и нажми Отмена — ничего не менять.',
+    `Сейчас: ${keys.map(k => `[${k.group || 'default'}] ***${String(k.api_key).slice(-6)}`).join(', ')}`,
+    'Поле 1: группа ключа (default / premium), Enter = default.',
+    'Поле 2: сам ключ. Оставь пустым и нажми Отмена — ничего не менять.',
   ].join('\n');
-  const val = prompt(msg, 'sk-');
+  const grpVal = prompt(msg + '\n\nГруппа ключа (default / premium):', 'default');
+  if (grpVal === null) return;
+  const group = grpVal.trim().toLowerCase() === 'vip' ? 'premium' : (grpVal.trim().toLowerCase() || 'default');
+  const val = prompt(`Группа «${group}». Вставь API-ключ (sk-…):`, 'sk-');
   if (val === null || val.trim() === '') return;
   const newKey = val.trim();
   if (!/^sk-/.test(newKey)) {
@@ -23393,11 +23441,11 @@ async function hlSetKey(id) {
   try {
     const res = await fetch('/__switch/api/hl/key', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, api_key: newKey }),
+      body: JSON.stringify({ id, api_key: newKey, group }),
     });
     const data = await res.json();
     if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
-    toast(`✓ ключ обновлён ***${newKey.slice(-6)}${data.wasActive ? ' (активный ключ тоже обновлён)' : ''}`, 'success', 4000);
+    toast(`✓ ключ [${data.group || group}] обновлён ***${newKey.slice(-6)}${data.wasActive ? ' (активный ключ тоже обновлён)' : ''}`, 'success', 4000);
     loadHlSessions(false);
   } catch (e) { toast('set-key: ' + e.message, 'error'); }
 }
@@ -23449,10 +23497,11 @@ async function hlPing(api_key) {
     const res = await fetch('/__switch/api/hl/ping?api_key=' + encodeURIComponent(api_key));
     const data = await res.json();
     if (!res.ok) throw new Error(data.error);
-    const idx = state.hollow.findIndex(x => x.api_key === api_key);
-    if (idx >= 0) state.hollow[idx].status = data.status;
-    renderHl();
-    renderHlGauge();
+    for (const acct of state.hollow) {
+      const k = (Array.isArray(acct.keys) ? acct.keys : []).find(x => x.api_key === api_key);
+      if (k) { k.status = data.status; break; }
+    }
+    loadHlSessions(false);
     toast(data.status === 'live' ? '🟢 ключ живой' : '🔴 ключ мёртв', data.status === 'live' ? 'success' : 'error', 3000);
   } catch (e) { toast('ping: ' + e.message, 'error'); }
 }
@@ -23463,7 +23512,7 @@ async function hlCheckBalance(api_key) {
     const res = await fetch('/__switch/api/hl/balance?api_key=' + encodeURIComponent(api_key));
     const data = await res.json();
     if (!res.ok) throw new Error(data.error);
-    const s = state.hollow.find(x => x.api_key === api_key);
+    const s = state.hollow.find(x => x.api_key === api_key || (Array.isArray(x.keys) && x.keys.some(k => k.api_key === api_key)));
     if (s) {
       s.status = data.status;
       if (data.status === 'live') {
@@ -60451,6 +60500,7 @@ setTimeout(() => { ladProbeRole(); }, 2500);
 <script src="/vendor/model-publication.js?v=6"></script>
 <script src="/vendor/xingchi-model-test.js"></script>
 <script src="/vendor/jarvis-model-test.js"></script>
+<script src="/vendor/model-test.js"></script>
 <script src="/vendor/api-gateway-tab.js"></script>
 <script src="/vendor/a6api-tab.js"></script>
 

@@ -18436,6 +18436,79 @@ function kkLoad() {
         return arr;
     } catch { return []; }
 }
+// ── Hollow: запись пула = АККАУНТ, а не ключ ─────────────────────────────────
+// Владелец 23.12.2026: «не ключ акк должен быть, ты 2 ключа как 2 акка добавил».
+// У Hollow один аккаунт держит несколько API-ключей (группы default / premium);
+// `user_quota.total_available` у ключей общий (замер 22.12: оба $524.9998) — это
+// ОДИН кошелёк. Поэтому ключи живут в `keys: [{ group, api_key, status, active }]`,
+// а поля верхнего уровня (api_key/group/status/active/balance) — зеркало активного
+// ключа для конвейера: keepalive читает active-key.txt, чек-ин и балансы — api_key
+// и status записи, авторотация — balance/api_key/group. Их держит hlSyncAccount().
+const HL_GROUP_ALIAS = { vip: 'premium' };
+function hlGroupName(g) {
+    const s = String(g || '').trim().toLowerCase();
+    return HL_GROUP_ALIAS[s] || s || 'default';
+}
+function hlKeysOf(s) {
+    if (s && Array.isArray(s.keys) && s.keys.length) return s.keys;
+    if (!s || !s.api_key) return [];
+    return [{ group: hlGroupName(s.group), api_key: s.api_key, status: s.status || 'unknown', active: !!s.active }];
+}
+function hlTryReadActiveKey() {
+    try { return fs.readFileSync(HL_ACTIVE_KEY_FILE, 'utf8').trim() || null; }
+    catch { return null; }
+}
+// Зеркалит «активный ключ аккаунта» в поля верхнего уровня. Активный ключ — тот, что
+// помечен active (первый с настоящим ключом, если флага нет). `s.active` на уровне
+// аккаунта значит «его активный ключ и есть тот, что лежит в hollow-active-key.txt».
+function hlSyncAccount(s, activeKey) {
+    if (!s) return s;
+    const keys = hlKeysOf(s);
+    if (!keys.length) { s.keys = []; s.status = 'no_key'; s.active = false; return s; }
+    // 🪤 account-level `active === true` главнее флагов keys[].active: его ставит
+    // moneySwitchKey (ротация пишет ключ в active-key.txt и помечает запись). Без этого
+    // hlSave зеркалил бы обратно старый ключ из keys[] и ротация у Hollow не работала.
+    const accountActiveKey = s.active === true && s.api_key ? s.api_key : '';
+    const active = (accountActiveKey && keys.find(k => k.api_key === accountActiveKey))
+        || keys.find(k => k.active && isRealKey(k.api_key))
+        || keys.find(k => isRealKey(k.api_key) && k.status !== 'dead')
+        || keys.find(k => k.active && isRealKey(k.api_key))
+        || keys.find(k => isRealKey(k.api_key))
+        || keys.find(k => k.active) || keys[0];
+    keys.forEach(k => { k.active = k === active; k.group = hlGroupName(k.group); });
+    s.keys = keys;
+    s.api_key = active.api_key;
+    s.group = active.group;
+    const ak = activeKey !== undefined ? activeKey : (accountActiveKey || hlTryReadActiveKey());
+    s.active = !!ak && s.api_key === ak;
+    s.status = keys.some(k => k.status === 'live') ? 'live'
+        : (keys.some(k => k.status === 'unknown') ? 'unknown'
+            : (keys.every(k => k.status === 'no_key') ? 'no_key' : 'dead'));
+    return s;
+}
+function hlGroupOfKey(apiKey, sessions) {
+    const hit = hlFindKey(apiKey, sessions);
+    return hit ? hlGroupName(hit.key.group) : '';
+}
+function hlUsableKey(s) {
+    const keys = hlKeysOf(s).filter(k => isRealKey(k.api_key));
+    const live = keys.find(k => k.active && k.status !== 'dead') || keys.find(k => k.status !== 'dead') || keys[0];
+    return live ? live.api_key : (s && s.api_key) || '';
+}
+function hlFindKey(apiKey, sessions) {
+    for (const s of (sessions || hlLoad())) {
+        const k = hlKeysOf(s).find(x => x.api_key === apiKey);
+        if (k) return { account: s, key: k };
+    }
+    return null;
+}
+function hlKeyExists(sessions, apiKey, exceptId) {
+    for (const s of (sessions || [])) {
+        if (exceptId && String(s.id) === String(exceptId)) continue;
+        if (hlKeysOf(s).some(k => k.api_key === apiKey)) return s;
+    }
+    return null;
+}
 function hlLoad() {
     try {
         const raw = fs.readFileSync(HL_SESSIONS_FILE, 'utf8');
@@ -18453,6 +18526,23 @@ function hlLoad() {
                 changed = true;
             }
             seen.add(s.id);
+        });
+        // Миграция «запись = ключ» → «запись = аккаунт с keys[]». Старый плоский ключ
+        // становится единственным ключом своей группы в своём аккаунте.
+        arr.forEach(s => {
+            if (!Array.isArray(s.keys) || !s.keys.length) {
+                const group = hlGroupName(s.group);
+                const active = s.active === true;
+                s.keys = [{ group, api_key: s.api_key || '', status: s.status || 'unknown', active }];
+                delete s.group;
+                delete s.api_key;
+                delete s.status;
+                changed = true;
+            } else {
+                // Нормализацию группы и active сделает hlSyncAccount ниже.
+                if (s.keys.some(k => !k.group || k.group === 'vip' || typeof k.active !== 'boolean')) changed = true;
+            }
+            hlSyncAccount(s);
         });
         // Разовый перенос ручных grantManual/bonus/referral в анкер (см. newapiMigrateAnchors).
         if (newapiMigrateAnchors(arr)) changed = true;
@@ -19077,6 +19167,9 @@ function kkSave(arr) {
     durableWriteJson(KK_SESSIONS_FILE, arr);
 }
 function hlSave(arr) {
+    // Перед записью зеркалим у каждой записи `keys[]` → плоские поля, чтобы ни один конвейер
+    // (keepalive, чек-ин, балансы) не читал устаревший `api_key`/`status`.
+    if (Array.isArray(arr)) arr.forEach(s => hlSyncAccount(s));
     durableWriteJson(HL_SESSIONS_FILE, arr);
 }
 function jvSave(arr) {
@@ -23218,13 +23311,22 @@ async function handleHlSessions(req, res) {
         const sessions = hlLoad();
         if (probe) {
             for (let i = 0; i < sessions.length; i += 3) {
-                await Promise.all(sessions.slice(i, i + 3).map(async s => { s.status = await hlProbe(s.api_key); }));
+                await Promise.all(sessions.slice(i, i + 3).map(async s => {
+                    for (const k of hlKeysOf(s)) k.status = await hlProbe(k.api_key);
+                    hlSyncAccount(s);
+                }));
             }
             hlSave(sessions);
         }
         if (balance) {
+            // Баланс у аккаунта один на все ключи (user_quota общий) — спрашиваем один раз
+            // живым ключом, зеркалим на запись.
             for (let i = 0; i < sessions.length; i += 3) {
-                await Promise.all(sessions.slice(i, i + 3).map(async s => hlApplyBalance(s, await hlBalance(s))));
+                await Promise.all(sessions.slice(i, i + 3).map(async s => {
+                    const k = hlKeysOf(s).find(x => isRealKey(x.api_key) && x.status !== 'dead') || hlKeysOf(s).find(x => isRealKey(x.api_key));
+                    if (!k) return;
+                    hlApplyBalance(s, await hlBalance({ ...s, api_key: k.api_key }));
+                }));
             }
             hlSave(sessions);
         }
@@ -23997,8 +24099,8 @@ async function handleHlPing(req, res) {
         if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
         const status = await hlProbe(api_key);
         const sessions = hlLoad();
-        const target = sessions.find(s => s.api_key === api_key);
-        if (target) { target.status = status; hlSave(sessions); }
+        const hit = hlFindKey(api_key, sessions);
+        if (hit) { hit.key.status = status; hlSyncAccount(hit.account); hlSave(sessions); }
         jsonRes(res, 200, { status });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
@@ -24454,9 +24556,9 @@ async function handleHlBalance(req, res) {
         if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
         const recalc = async (force = false) => {
             const sessions = hlLoad();
-            const target = sessions.find(s => s.api_key === api_key);
-            const bal = await hlBalance(target || { api_key }, { force });
-            if (target) { hlApplyBalance(target, bal); hlSave(sessions); }
+            const hit = hlFindKey(api_key, sessions);
+            const bal = await hlBalance(hit ? { ...hit.account, api_key: hit.key.api_key } : { api_key }, { force });
+            if (hit) { hlApplyBalance(hit.account, bal); hlSyncAccount(hit.account); hlSave(sessions); }
             return bal;
         };
         // nudge=1: отвечаем мгновенно, считаем в своём процессе. Статусбар живёт ~50мс,
@@ -27290,6 +27392,7 @@ async function handleDsShare(req, res) {
             email: target.email || '',
             name: target.name || '',
             api_key: target.api_key || '',
+            keys: hlKeysOf(target).map(k => ({ group: hlGroupName(k.group), api_key: k.api_key, status: k.status || 'unknown', active: !!k.active })),
             meta: sharePickMeta(target),
             session,
         };
@@ -28144,15 +28247,21 @@ async function handleHlImport(req, res) {
         }
         const mail = String(payload.email || '').trim();
         const key = String(payload.api_key || '').trim();
+        const steal = Array.isArray(payload.keys)
+            ? payload.keys.filter(k => k && typeof k.api_key === 'string' && k.api_key.trim())
+                .map(k => ({ group: hlGroupName(k.group), api_key: k.api_key.trim(), status: k.status || 'unknown', active: !!k.active }))
+            : [];
         if (!mail || !key) return jsonRes(res, 400, { error: 'в share-коде нет email/api_key' });
         const session = (payload.session && typeof payload.session === 'object')
             ? { cookies: payload.session.cookies || [], origins: payload.session.origins || [] }
             : { cookies: [], origins: [] };
 
         const sessions = hlLoad();
-        const dupKey = sessions.find(s => s.api_key === key);
+        for (const k of (steal.length ? steal : [{ api_key: key }])) {
+            const dupKey = hlKeyExists(sessions, k.api_key, null);
+            if (dupKey) return jsonRes(res, 409, { error: `такой API-ключ уже есть (${dupKey.email || dupKey.name})` });
+        }
         const dupEmail = sessions.find(s => (s.email || '').toLowerCase() === mail.toLowerCase());
-        if (dupKey) return jsonRes(res, 409, { error: `такой API-ключ уже есть (${dupKey.email || dupKey.name})` });
         if (dupEmail) return jsonRes(res, 409, { error: `такой email уже есть (${dupEmail.email})` });
 
         const id = 'hl_' + Date.now() + '_' + sessions.length;
@@ -28163,13 +28272,12 @@ async function handleHlImport(req, res) {
             id,
             email: mail,
             name: String(payload.name || '').trim() || mail.split('@')[0],
-            api_key: key,
-            active: false,
-            status: 'unknown',
+            keys: steal.length ? steal : [{ group: 'default', api_key: key, status: 'unknown', active: true }],
             created: new Date().toISOString(),
             shared: true,
             importedAt: new Date().toISOString(),
         }, payload.meta);
+        hlSyncAccount(rec, null);
         sessions.push(rec);
         hlSave(sessions);
 
@@ -29636,29 +29744,48 @@ async function handleKkAdd(req, res) {
 async function handleHlAdd(req, res) {
     try {
         const body = await readJsonBody(req);
-        const { email, api_key, name } = body;
+        const { email, api_key, name, group } = body;
         const mail = String(email || '').trim();
         if (!mail) return jsonRes(res, 400, { error: 'email обязателен' });
         // Ключ можно не давать: свежий аккаунт получит его только после регистрации.
         const key = String(api_key || '').trim() || makeNoKeyStub();
         const noKey = !isRealKey(key);
+        const grp = hlGroupName(group);
         const sessions = hlLoad();
-        if (!noKey && sessions.some(s => s.api_key === key)) return jsonRes(res, 400, { error: 'такой ключ уже есть' });
+        // Один аккаунт = одна запись, у неё может быть несколько ключей (группы default /
+        // premium). Если email уже есть — добавляем/заменяем ключ группы, а не плодим аккаунт.
+        const existing = sessions.find(s => (s.email || '').toLowerCase() === mail.toLowerCase());
+        if (!noKey) {
+            const clash = hlKeyExists(sessions, key, existing && existing.id);
+            if (clash) return jsonRes(res, 400, { error: `такой ключ уже есть (${clash.email || clash.name || clash.id})` });
+        }
+        if (existing) {
+            const keys = hlKeysOf(existing);
+            const hit = keys.find(k => hlGroupName(k.group) === grp);
+            if (hit) { hit.api_key = key; if (!noKey) hit.status = 'unknown'; }
+            else keys.push({ group: grp, api_key: key, status: noKey ? 'no_key' : 'unknown', active: false });
+            existing.keys = keys;
+            if (name) existing.name = String(name).trim();
+            hlSyncAccount(existing);
+            hlSave(sessions);
+            logLine(`hollow add-key: ${mail} [${grp}] (${noKey ? 'без ключа' : '***' + key.slice(-6)})`);
+            return jsonRes(res, 200, { ok: true, id: existing.id, noKey, addedKey: true });
+        }
         const id = 'hl_' + Date.now() + '_' + sessions.length;
         const nick = String(name || '').trim() || mail.split('@')[0];
         const link = ghLinkForNew(body, mail, nick);
-        sessions.push({
+        const rec = {
             id,
             email: mail,
             name: nick,
-            api_key: key,
-            active: false,
-            status: noKey ? 'no_key' : 'unknown',
+            keys: [{ group: grp, api_key: key, status: noKey ? 'no_key' : 'unknown', active: true }],
             created: new Date().toISOString(),
             ...(link.ghId ? { ghId: link.ghId } : {}),
-        });
+        };
+        hlSyncAccount(rec, null);
+        sessions.push(rec);
         hlSave(sessions);
-        logLine(`hollow add: ${mail} (${noKey ? 'без ключа — регистрация по рефке' : '***' + key.slice(-6)})`
+        logLine(`hollow add: ${mail} [${grp}] (${noKey ? 'без ключа' : '***' + key.slice(-6)})`
             + (link.how ? ` · ${link.how}` : ''));
         jsonRes(res, 200, { ok: true, id, noKey, ghId: link.ghId || null });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
@@ -30560,23 +30687,32 @@ async function handleHlSetKey(req, res) {
         const body = await readJsonBody(req);
         const id = String(body.id || '').trim();
         const newKey = String(body.api_key || '').trim();
+        const group = hlGroupName(body.group);
         if (!id || !newKey) return jsonRes(res, 400, { error: 'id и api_key обязательны' });
         const sessions = hlLoad();
         const target = sessions.find(s => s.id === id);
         if (!target) return jsonRes(res, 404, { error: 'аккаунт не найден' });
-        if (sessions.some(s => s.api_key === newKey && s.id !== id)) {
-            return jsonRes(res, 400, { error: 'такой ключ уже занят другим аккаунтом' });
+        const clash = hlKeyExists(sessions, newKey, id);
+        if (clash) {
+            return jsonRes(res, 400, { error: `такой ключ уже занят аккаунтом ${clash.email || clash.name || clash.id}` });
         }
-        const wasActive = !!target.active;
-        target.api_key = newKey;
-        // Был аккаунт-заглушка, вписали настоящий ключ → снимаем 'no_key'.
-        if (target.status === 'no_key' && isRealKey(newKey)) target.status = 'unknown';
-        if (wasActive) {
-            fs.writeFileSync(HL_ACTIVE_KEY_FILE, newKey, { encoding: 'utf-8', flag: 'w' });
+        // Ключ группы. Если у аккаунта уже есть ключ этой группы — заменяем его, иначе добавляем.
+        const key = hlKeysOf(target).find(k => hlGroupName(k.group) === group);
+        if (key) {
+            key.api_key = newKey;
+            if (key.status === 'no_key' && isRealKey(newKey)) key.status = 'unknown';
+        } else {
+            target.keys.push({ group, api_key: newKey, status: isRealKey(newKey) ? 'unknown' : 'no_key', active: !target.keys.some(k => k.active) });
+        }
+        hlSyncAccount(target);
+        if (hlReadActiveKey() === newKey) {
+            // активный файл уже указывает на этот ключ — трогать нечего
+        } else if (hlReadActiveKey() && hlKeysOf(target).some(k => k.api_key === hlReadActiveKey())) {
+            // активным был другой ключ ЭТОГО аккаунта: файл оставляем как был
         }
         hlSave(sessions);
-        logLine(`hollow set-key: ${target.email} → ***${newKey.slice(-6)}${wasActive ? ' (был активен, обновили активный ключ)' : ''}`);
-        jsonRes(res, 200, { ok: true, email: target.email, wasActive });
+        logLine(`hollow set-key: ${target.email} [${group}] → ***${newKey.slice(-6)}`);
+        jsonRes(res, 200, { ok: true, email: target.email, wasActive: key ? !!key.active : false, group });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
 async function handleJvSetKey(req, res) {
@@ -31793,8 +31929,10 @@ async function handleHlDelete(req, res) {
         if (!idKey) return jsonRes(res, 400, { error: 'id обязателен' });
         const sessions = hlLoad();
         const target = sessions.find(s => s.id === idKey);
+        const activeNow = hlTryReadActiveKey();
+        const targetHasActive = !!target && hlKeysOf(target).some(k => k.api_key === activeNow);
         hlSave(sessions.filter(s => s.id !== idKey));
-        if (target && target.api_key === hlReadActiveKey()) {
+        if (targetHasActive) {
             try { fs.rmSync(HL_ACTIVE_KEY_FILE, { force: true }); } catch {}
             try { fs.rmSync(HL_ACTIVE_MODEL_FILE, { force: true }); } catch {}
         }
@@ -32251,11 +32389,15 @@ async function handleHlActivate(req, res) {
         // Заглушка вместо ключа: активировать нечего (иначе уедет в hollow-active-key.txt).
         if (!isRealKey(key)) return jsonRes(res, 400, { error: 'у аккаунта ещё нет ключа — зарегистрируйся (🌐) и вставь ключ кнопкой 🔑' });
         const sessions = hlLoad();
-        const target = sessions.find(s => s.api_key === key);
-        if (!target) return jsonRes(res, 404, { error: 'ключ не найден' });
+        const hit = hlFindKey(key, sessions);
+        if (!hit) return jsonRes(res, 404, { error: 'ключ не найден' });
+        const target = hit.account;
 
         fs.writeFileSync(HL_ACTIVE_KEY_FILE, key, { encoding: 'utf-8', flag: 'w' });
-        sessions.forEach(s => { s.active = s.api_key === key; });
+        sessions.forEach(s => {
+            hlKeysOf(s).forEach(k => { k.active = k === hit.key; });
+            hlSyncAccount(s, key);
+        });
         hlSave(sessions);
 
         let settingsOk = false;
@@ -32289,9 +32431,10 @@ async function handleHlActivate(req, res) {
         const hlKa = await keepaliveBring(HL_KEEPALIVE_PORT, { waitMs: 8000 });
         if (!hlKa.ok) logLine(`hollow activate: keepalive :${HL_KEEPALIVE_PORT} НЕ поднялся — ${hlKa.error || '?'}`);
         if (target.ghId) ghReviveIfNeeded(target.ghId);
-        logLine(`hollow activate: ${target.email} → ***${key.slice(-6)} (token dummy, base ${HL_KEEPALIVE_URL})`);
+        const hlKeyGroup = hlGroupName(hit.key.group);
+        logLine(`hollow activate: ${target.email} [${hlKeyGroup}] → ***${key.slice(-6)} (token dummy, base ${HL_KEEPALIVE_URL})`);
         jsonRes(res, 200, {
-            ok: true, email: target.email, mask: '***' + key.slice(-6), settingsUpdated: settingsOk, viaProxy: true,
+            ok: true, email: target.email, group: hlKeyGroup, mask: '***' + key.slice(-6), settingsUpdated: settingsOk, viaProxy: true,
             keepalive: { up: hlKa.ok, port: HL_KEEPALIVE_PORT, error: hlKa.ok ? null : (hlKa.error || null) },
         });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
@@ -34432,6 +34575,120 @@ async function handleJvModelTests(req, res) {
         }
         const body = await readJsonBody(req, 4096);
         const result = await jvModelTests.test(body.accountId, body.model);
+        return jsonRes(res, 200, { ok: true, accountId: body.accountId, model: body.model, result });
+    } catch (e) { return jsonRes(res, e.httpStatus || 400, { ok: false, error: e.message }); }
+    finally { stop(); }
+}
+// ── Универсальный «▶ Тест» модели для всех вкладок ────────────────────────────
+// Канон 23.12.2026: кнопка «▶ Тест» у каждой модели на каждой вкладке, тем же движком,
+// что у Xingchi/JarvisAI (один запрос по кнопке, кеш 10 мин, без автотестов). Канон —
+// [[ABUSE HUB - Model test - Surface Canon]]. Таблица ниже описывает каждую площадку:
+// загрузчик пула, базу инференса, заголовки и допустимые протоколы (порядок = приоритет).
+const MODEL_TEST_TABLE = {
+    ar: { load: arLoad, base: AR_BASE_URL + '/v1', headers: AR_CC_HEADERS, protocols: ['messages', 'chat'] },
+    go: { load: goLoad, base: GO_BASE_URL,          headers: GO_CC_HEADERS, protocols: ['messages', 'chat'] },
+    jw: { load: jwLoad, base: JW_BASE_URL,          headers: JW_CC_HEADERS, protocols: ['messages', 'chat'] },
+    sk: { load: skLoad, base: SK_BASE_URL,          headers: SK_CC_HEADERS, protocols: ['messages', 'chat'] },
+    ts: { load: tsLoad, base: TS_BASE_URL,          headers: TS_CC_HEADERS, protocols: ['messages', 'chat'] },
+    kk: { load: kkLoad, base: KK_BASE_URL,          headers: KK_CC_HEADERS, protocols: ['messages', 'chat'] },
+    hl: { load: hlLoad, base: HL_BASE_URL,          headers: HL_CC_HEADERS, protocols: ['messages', 'chat', 'responses'] },
+    ds: { load: dsLoad, base: DS_BASE_URL,          headers: DS_CC_HEADERS, protocols: ['messages'] },
+    opm: { load: opmLoad, base: OPM_BASE_URL,         headers: OPM_CC_HEADERS, protocols: ['messages', 'chat'] },
+    ns: { load: nsLoad, base: NS_BASE_URL,          headers: NS_CC_HEADERS, protocols: ['messages', 'chat'] },
+    iw: { load: iwLoad, base: IW_BASE_URL,          headers: IW_CC_HEADERS, protocols: ['messages', 'chat'] },
+    mb: { load: mbLoad, base: MB_BASE_URL,          headers: MB_CC_HEADERS, protocols: ['messages', 'chat'] },
+    tq: { load: tqLoad, base: TQ_BASE_URL,          headers: TQ_CC_HEADERS, protocols: ['messages', 'chat'] },
+    uc: { load: ucLoad, base: UC_BASE_URL,          headers: UC_CC_HEADERS, protocols: ['chat', 'messages'] },
+    fg: { load: fgLoad, base: FG_BASE_URL,          headers: FG_CC_HEADERS, protocols: ['responses'], stream: true },
+    ax: { load: axLoad, base: AX_BASE_URL,          headers: AX_CC_HEADERS, protocols: ['messages', 'chat'] },
+    kv: { load: kvLoad, base: KV_BASE_URL,          headers: KV_CC_HEADERS, protocols: ['chat', 'messages'] },
+    tr: { load: trLoad, base: TR_BASE_URL,          headers: TR_CC_HEADERS, protocols: ['messages', 'chat'] },
+    pm: { load: pmLoad, base: PM_BASE_URL,          headers: PM_CC_HEADERS, protocols: ['messages', 'chat'] },
+    vn: { load: vnLoad, base: VN_BASE_URL,          headers: VN_CC_HEADERS, protocols: ['messages', 'chat'] },
+    dc: { load: dcLoad, base: DC_BASE_URL,          headers: DC_CC_HEADERS, protocols: ['messages', 'chat'] },
+    cp: { load: cpLoad, base: CP_BASE_URL,          headers: CP_CC_HEADERS, protocols: ['chat', 'messages'] },
+    ab: { load: abLoad, base: AB_BASE_URL,          headers: AB_CC_HEADERS, protocols: ['messages', 'chat'] },
+    fx: { load: fxLoad, base: FX_BASE_URL,          headers: FX_CC_HEADERS, protocols: ['messages', 'chat'] },
+    ls: { load: lsLoad, base: LS_BASE_URL,          headers: LS_CC_HEADERS, protocols: ['messages', 'chat'] },
+    bd: { load: bdLoad, base: BD_BASE_URL,          headers: BD_CC_HEADERS, protocols: ['messages', 'chat'] },
+    nv: { load: nvLoad, base: NV_BASE_URL,          headers: NV_CC_HEADERS, protocols: ['messages', 'chat'] },
+    od: { load: odLoad, base: OD_BASE_URL,          headers: OD_CC_HEADERS, protocols: ['chat', 'messages'] },
+    bai: { load: baiLoad, base: BAI_BASE_URL,         headers: BAI_CC_HEADERS, protocols: ['messages', 'chat'] },
+    uk: { load: ukLoad, base: UK_BASE_URL,          headers: UK_CC_HEADERS, protocols: ['messages', 'chat'] },
+    ap: { load: apLoad, base: AP_BASE_URL,          headers: AP_CC_HEADERS, protocols: ['messages', 'chat'] },
+    hn: { load: hnLoad, base: HN_BASE_URL,          headers: HN_CC_HEADERS, protocols: ['messages', 'chat'] },
+    ak: { load: akLoad, base: AK_BASE_URL,          headers: AK_CC_HEADERS, protocols: ['messages', 'chat'], keyOf: a => akIsRealKey(a && a.api_key) ? a.api_key : '' },
+    rm: { load: rmLoad, base: RM_BASE_URL,          headers: RM_CC_HEADERS, protocols: ['messages', 'chat'], keyOf: a => rmIsRealKey(a && a.api_key) ? a.api_key : '' },
+    tb: { load: tbLoad, base: TB_BASE_URL + '/v1', headers: TB_CC_HEADERS, protocols: ['messages', 'chat'] },
+    xp: { load: xpLoad, base: XP_BASE_URL + '/v1', headers: XP_CC_HEADERS, protocols: ['messages', 'chat'] },
+    cun: { load: cunLoad, base: CUN_API_URL,          headers: {},              protocols: ['messages', 'chat'] },
+    ot: { load: otLoad, base: OT_BASE_URL,          headers: {},              protocols: ['messages', 'chat'] },
+    cdt: { load: () => cdtSessions(), base: CDT_BASE_URL,   headers: {},        protocols: ['messages', 'chat'] },
+    sr: { load: () => srSessions(), base: SR_BASE_URL + '/v1', headers: {},    protocols: ['messages', 'chat'] },
+    hc: { load: () => hcSessions(), base: HC_BASE_URL + '/v1', headers: {},   protocols: ['chat', 'messages'] },
+    vyceai: { load: () => vyceaiSessions(), base: 'http://localhost:20131/v1', headers: {}, protocols: ['chat', 'messages'] },
+};
+// Сессии особых вкладок (cdt/sr/hc/vyceai) лежат не в стандартном `*-sessions.json`:
+// у conduit/svrtr/helpcoder — мета `logs/.<name>_meta.json` + аккаунты менеджера, а у
+// vyceai — `vyceai/keys.json`. Для «▶ Тест» достаточно api_key и стабильного id.
+function cdtSessions() {
+    try { return Object.entries(dashApi.loadConduitMeta() || {}).map(([name, m]) => ({ id: name, name, api_key: m && m.apiKey })); }
+    catch { return []; }
+}
+function srSessions() {
+    try { return Object.entries(dashApi.loadSvrtrMeta() || {}).map(([name, m]) => ({ id: name, name, api_key: m && m.apiKey })); }
+    catch { return []; }
+}
+function hcSessions() {
+    try { return Object.entries(dashApi.loadHelpcoderMeta() || {}).map(([name, m]) => ({ id: name, name, api_key: m && m.apiKey })); }
+    catch { return []; }
+}
+function vyceaiSessions() {
+    try { return readVyceaiKeys().map((k, i) => ({ id: k.name || ('key-' + (i + 1)), name: k.name, api_key: k.key })); }
+    catch { return []; }
+}
+const unifiedModelTests = new Map();
+function modelTestFor(pfx) {
+    const spec = MODEL_TEST_TABLE[pfx];
+    if (!spec) return null;
+    if (unifiedModelTests.has(pfx)) return unifiedModelTests.get(pfx);
+    const keyOf = spec.keyOf || (a => a && a.api_key);
+    const accounts = () => {
+        const list = spec.load();
+        if (!Array.isArray(list)) return [];
+        return list.filter(a => keyOf(a)).map(a => ({
+            ...a,
+            id: a.id || a.name || a.email || keyOf(a),
+            api_key: keyOf(a),
+        }));
+    };
+    const svc = require('./lib/model-test.js').createModelTest({
+        accounts,
+        cacheFile: path.join(__dirname, `${pfx}-model-tests-cache.json`),
+        baseUrl: spec.base,
+        headers: spec.headers || {},
+        protocols: spec.protocols || ['messages'],
+        stream: spec.stream === true,
+        timeoutMs: 60000,
+    });
+    unifiedModelTests.set(pfx, svc);
+    return svc;
+}
+async function handleUnifiedModelTests(req, res, pfx) {
+    if (req.method === 'POST' && (!a6Routes.canWrite(req)
+        || !/^application\/json(?:;|$)/i.test(String(req.headers['content-type'] || '')))) {
+        return jsonRes(res, 403, { ok: false, error: 'Тест доступен через localhost с JSON body' });
+    }
+    const stop = req.method === 'POST' ? jsonKeepalive(res) : () => {};
+    try {
+        const svc = modelTestFor(pfx);
+        if (!svc) return jsonRes(res, 404, { ok: false, error: 'model tests не настроены для ' + pfx });
+        if (req.method === 'GET') {
+            const url = new URL(req.url, 'http://localhost');
+            return jsonRes(res, 200, { ok: true, ...svc.read(url.searchParams.get('accountId')) });
+        }
+        const body = await readJsonBody(req, 4096);
+        const result = await svc.test(body.accountId, body.model);
         return jsonRes(res, 200, { ok: true, accountId: body.accountId, model: body.model, result });
     } catch (e) { return jsonRes(res, e.httpStatus || 400, { ok: false, error: e.message }); }
     finally { stop(); }
@@ -48283,6 +48540,12 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uc/models'))   return handleUcModels(req, res);
     if (['GET', 'POST'].includes(req.method) && req.url.split('?')[0] === '/__switch/api/xc/model-tests') return handleXcModelTests(req, res);
     if (['GET', 'POST'].includes(req.method) && req.url.split('?')[0] === '/__switch/api/jv/model-tests') return handleJvModelTests(req, res);
+    // Универсальный «▶ Тест» модели для всех остальных вкладок (канон 23.12.2026):
+    // /__switch/api/mt/<pfx>/model-tests?accountId=… (GET), POST {accountId, model}.
+    {
+        const mt = /^\/__switch\/api\/mt\/([a-z0-9]+)\/model-tests(?:\?|$)/.exec(req.url);
+        if (mt && ['GET', 'POST'].includes(req.method)) return handleUnifiedModelTests(req, res, mt[1]);
+    }
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/xc/models'))   return handleXcModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/fg/models'))   return handleFgModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/ax/models'))   return handleAxModels(req, res);
@@ -49655,7 +49918,7 @@ if (req.method === 'POST' && req.url === '/__switch/api/custom/scan')           
             // вкладкой «Свои прокси»: её `proxies-tab.js` и `.css` попали в исключение не
             // сразу, и сделанное в них было не проверить перезагрузкой. Дописывая вкладку
             // с внешними файлами - дописывай сюда её префикс.
-            const FRESH_PREFIXES = ['models-tab', 'api-gateway-tab', 'model-publication', 'proxies-tab', 'media-tab', 'google-tab', 'gemini-tab', 'a6api-tab'];
+            const FRESH_PREFIXES = ['models-tab', 'api-gateway-tab', 'model-publication', 'model-test', 'proxies-tab', 'media-tab', 'google-tab', 'gemini-tab', 'a6api-tab'];
             const name = parts[parts.length - 1];
             const fresh = FRESH_PREFIXES.some(p => name.startsWith(p));
             res.writeHead(200, {

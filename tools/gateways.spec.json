@@ -1064,6 +1064,24 @@
       "expect": "'%HOST%'",
       "within": "const FLAT_RATE_HOSTS",
       "note": "Хост площадки, у которой параллельный дубль запроса стоит денег (квота/плоский тариф/счёт по завершению). В списке запрет дублей сам: maxHedges 0 на старте."
+    },
+    {
+      "id": "1.36",
+      "title": "Тест модели: запись в MODEL_TEST_TABLE",
+      "file": "backend",
+      "kind": "must-any",
+      "note": "Канон 23.12.2026: у вкладки либо строка в MODEL_TEST_TABLE (универсальный «▶ Тест», ручка /__switch/api/mt/<pfx>/model-tests), либо своя ручка /__switch/api/<p>/model-tests (Xingchi, JarvisAI). Иначе кнопка теста у моделей молчит.",
+      "any": [
+        "%p%: { load: %p%Load,",
+        "'/__switch/api/%p%/model-tests'"
+      ]
+    },
+    {
+      "id": "1.9w",
+      "title": "Роут: model-tests (универсальный)",
+      "file": "backend",
+      "kind": "must",
+      "expect": "/__switch/api/mt/"
     }
   ],
   "_source": "kktoken",
@@ -1380,6 +1398,9 @@
     "3.13": {
       "create": "default",
       "text": "{\n  \"v\": 8,\n  \"maxHedges\": 0\n}\n"
+    },
+    "1.36": {
+      "ref": "%p%: { load: %p%Load,"
     }
   }
 }

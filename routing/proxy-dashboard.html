@@ -7138,12 +7138,12 @@ window.finNavCount = async () => {
           <p class="text-[10px] text-faint mt-2">Модели из живого каталога шлюза. Клик - выбрать для новых сессий · 📋 - команда для открытого окна. Публикация в API Gateway не меняет выбранную модель.</p>
         </div>
 
-        <!-- Групповая политика: DeepSeek → default-аккаунты, Gemini → core -->
+        <!-- Групповая политика: DeepSeek → default-аккаунты, Gemini/Astra → core -->
         <div id="ar-group-policy" class="rounded-xl bg-surface border border-line-soft p-4">
           <div class="flex items-center justify-between gap-4">
             <div class="min-w-0">
               <h2 class="text-sm font-semibold tracking-tight">Группы аккаунтов: DeepSeek на default</h2>
-              <p class="text-[11px] leading-relaxed text-muted mt-0.5">DeepSeek и другие модели, доступные на default-аккаунтах, тратят их баланс; core-аккаунты остаются под Gemini. Выключено (по умолчанию) — как раньше: активный ключ или общий пул.</p>
+              <p class="text-[11px] leading-relaxed text-muted mt-0.5">DeepSeek и другие модели, доступные на default-аккаунтах, тратят их баланс; core-аккаунты остаются под Gemini и Astra. Выключено (по умолчанию) — как раньше: активный ключ или общий пул.</p>
               <div id="ar-group-policy-state" class="text-[10px] font-mono text-faint mt-1">загрузка…</div>
             </div>
             <button id="ar-group-policy-toggle" type="button" role="switch" aria-checked="false"
@@ -18106,9 +18106,10 @@ function arLeftFmt(msLeft) {
 // чеками, а бонус мог налиться в паузу WAF, под анкером или вообще вне дашборда.
 // 📦 → клик снимает отметку, меню не нужно: осмысленное действие тут ровно одно.
 // Группа аккаунта (`default`/`core`/…): у agentrouter.org она решает, какие каналы
-// моделей аккаунту видны. У группы `default` канала Gemini нет вовсе (замер 05.12.2026,
-// `503 分组 default`), поэтому аккаунт в такой группе для Gemini бесполезен — это и
-// показываем плашкой. Цифра приходит из `/api/user/self` вместе с балансом.
+// моделей аккаунту видны. У группы `default` канала Gemini и Astra нет вовсе (замер
+// 05.12.2026 и 24.12.2026, `503 分组 default`), поэтому аккаунт в такой группе для
+// них бесполезен — это и показываем плашкой. Цифра приходит из `/api/user/self`
+// вместе с балансом.
 function arGroupBadge(s) {
   if (!s || !s.group) return '<span class="text-faint text-[11px]" title="группа ещё не спрашивалась: придёт с ближайшим чеком баланса">—</span>';
   const g = String(s.group);
@@ -18117,7 +18118,7 @@ function arGroupBadge(s) {
     ? 'bg-emerald/10 border-emerald/40 text-emerald'
     : 'bg-surface border-line-soft text-faint';
   const when = s.groupCheckedAt ? ` · проверено ${new Date(s.groupCheckedAt).toLocaleString('ru-RU')}` : '';
-  const title = `Группа аккаунта: ${g}. ${gemini ? 'Канал Gemini есть.' : 'Канала Gemini нет.'}${when}`;
+  const title = `Группа аккаунта: ${g}. ${gemini ? 'Канал Gemini и Astra есть.' : 'Канала Gemini и Astra нет.'}${when}`;
   return `<span class="inline-block text-[11px] px-1.5 py-0.5 rounded border ${cls}" title="${esc(title)}">${esc(g)}</span>`;
 }
 function arCheckinCell(s) {
@@ -19000,7 +19001,7 @@ async function arSaveModelMap() {
 }
 
 // Групповая политика AgentRouter: DeepSeek (модель default) ходит с default-ключей,
-// чтобы не жечь баланс core под Gemini. Тумблер по умолчанию выключен.
+// чтобы не жечь баланс core под Gemini и Astra. Тумблер по умолчанию выключен.
 let AR_GROUP_POLICY_ON = false;
 function arGroupPolicyPaint(enabled, busy) {
   AR_GROUP_POLICY_ON = !!enabled;
@@ -19013,7 +19014,7 @@ function arGroupPolicyPaint(enabled, busy) {
   knob.className = 'absolute top-[2px] size-[25px] rounded-full bg-white shadow-md transition-all duration-200 '
     + (enabled ? 'left-[23px]' : 'left-[2px]');
   label.textContent = busy ? 'сохраняю…'
-    : enabled ? 'включено · DeepSeek → default-аккаунты, Gemini → core' : 'выключено · активный ключ или общий пул';
+    : enabled ? 'включено · DeepSeek → default-аккаунты, Gemini и Astra → core' : 'выключено · активный ключ или общий пул';
   label.className = 'text-[10px] font-mono mt-1 ' + (enabled ? 'text-[#34c759]' : 'text-faint');
 }
 async function arGroupPolicyLoad() {
@@ -19038,7 +19039,7 @@ async function arGroupPolicyToggle() {
     const d = await r.json().catch(() => null);
     if (!r.ok || !d || !d.ok) throw new Error((d && d.error) || ('HTTP ' + r.status));
     arGroupPolicyPaint(!!d.enabled, false);
-    toast(d.enabled ? '✓ AgentRouter: DeepSeek уходит на default-аккаунты, Gemini остаётся на core' : 'AgentRouter: групповая политика выключена', 'success', 4000);
+    toast(d.enabled ? '✓ AgentRouter: DeepSeek уходит на default-аккаунты, Gemini и Astra остаются на core' : 'AgentRouter: групповая политика выключена', 'success', 4000);
   } catch (e) {
     arGroupPolicyPaint(previous, false);
     toast('групповая политика: ' + e.message, 'error', 5000);

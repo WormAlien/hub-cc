@@ -184,12 +184,14 @@ function spareKeyFor(current, tried, opts = {}) {
     return spareKeyFromRows(activeKeyLib.poolAccounts(SESSIONS_FILE), current, tried, opts);
 }
 
-// ── Групповая политика AgentRouter: DeepSeek → default, Gemini → core ────────
+// ── Групповая политика AgentRouter: DeepSeek → default, Gemini/Astra → core ──
 // 18.12.2026: группа `default` видит только deepseek-v4.1-flash (замер: core —
-// deepseek/gemini-4-carbon/gemini-4-neon, default — deepseek). Тумблер на вкладке
-// (по умолчанию ВЫКЛ: у части пользователей core-аккаунтов нет вовсе, и без
-// фолбэка DeepSeek у них не работал бы). Включённый: модель, доступная на default,
-// уходит с default-ключа (баланс core остаётся под Gemini); Gemini — с core.
+// deepseek/gemini-4-carbon/gemini-4-neon, default — deepseek). 24.12.2026: astra
+// (gpt-6.3-astra) по /api/pricing тоже только в core/core1/neon/svip/test и в
+// default отвечает `503 无可用渠道`. Тумблер на вкладке (по умолчанию ВЫКЛ: у части
+// пользователей core-аккаунтов нет вовсе, и без фолбэка DeepSeek у них не работал бы).
+// Включённый: модель, доступная на default, уходит с default-ключа (баланс core
+// остаётся под Gemini и Astra); Gemini и Astra — с core.
 const AR_GROUP_POLICY_FILE = process.env.AR_GROUP_POLICY_FILE
     || path.join(__dirname, 'runtime', 'ar-group-policy.json');
 const arGroupPolicyCache = { mtime: -1, data: null };
@@ -211,7 +213,7 @@ function arGroupPolicy() {
 const arDefaultModels = { ids: null, at: 0, fetching: false };
 function arDefaultGroupHas(model) {
     const bare = String(model || '').replace(/\s*\[[^\]]*\]\s*$/, '').trim();
-    if (!bare || isGeminiModel(bare)) return false;
+    if (!bare || needsCoreGroup(bare)) return false;
     if (arDefaultModels.ids) {
         if (Date.now() - arDefaultModels.at > 300_000) refreshArDefaultModels();
         return arDefaultModels.ids.has(bare);
@@ -257,11 +259,11 @@ function refreshArDefaultModels() {
         req.end();
     } catch (e) { arDefaultModels.fetching = false; }
 }
-// Куда брать ключ для модели при повторах: gemini — вне default; модель, доступная
+// Куда брать ключ для модели при повторах: gemini/astra — вне default; модель, доступная
 // на default (при включённой политике), — только default; иначе — общий пул.
 function spareKeyOptsFor(model) {
     const bare = String(model || '').replace(/\s*\[[^\]]*\]\s*$/, '').trim();
-    if (isGeminiModel(bare)) return { notGroup: 'default' };
+    if (needsCoreGroup(bare)) return { notGroup: 'default' };
     if (AGENTROUTER_UPSTREAM && arGroupPolicy().enabled && arDefaultGroupHas(bare)) return { onlyGroup: 'default' };
     return {};
 }
@@ -443,6 +445,17 @@ function isGptLike(model) {
 // конвертером :20132, что и gpt: конвертер сам решает chat vs responses.
 function isGeminiModel(model) {
     return /^gemini/i.test(String(model || '').replace(/\s*\[[^\]]*\]\s*$/, '').trim());
+}
+// Astra (gpt-6.3-astra) по /api/pricing живёт в тех же группах, что и Gemini
+// (`core`, `core1`, `neon`, `svip`, `test`), а в `default` её нет вовсе:
+// `503 当前分组 default 下对于模型 gpt-6.3-astra 无可用渠道`. Значит для неё
+// действуют те же групповые правила, что и для Gemini: ключ вне `default`.
+function isAstraModel(model) {
+    return /astra/i.test(String(model || '').replace(/\s*\[[^\]]*\]\s*$/, '').trim());
+}
+// Модели, которых нет в группе `default`: им нужен ключ аккаунта другой группы.
+function needsCoreGroup(model) {
+    return isGeminiModel(model) || isAstraModel(model);
 }
 // Кому нужен OpenAI-конвертер :20132 вместо нативного /v1/messages.
 function usesChatConverter(model) {
@@ -4070,12 +4083,12 @@ const server = http.createServer((req, res) => {
             }
             log(`${req.method} ${reqPath} 429 у субагента, но свободных ключей пула нет - обычные повторы`);
           }
-          // Gemini: у группы `default` канала под модель нет вовсе (`503 … 无可用渠道`,
-          // замер 05.12.2026). Активный ключ мог быть выбран вручную на такой аккаунт —
-          // берём свободный ключ пула с другой группой ТОЛЬКО для этого запроса;
+          // Gemini и Astra: у группы `default` канала под модель нет вовсе (`503 … 无可用渠道`,
+          // замер 05.12.2026 и 24.12.2026). Активный ключ мог быть выбран вручную на такой
+          // аккаунт — берём свободный ключ пула с другой группой ТОЛЬКО для этого запроса;
           // активный файл не меняем (как и в ветке 429 выше).
           if (status === 503 && keyFallbacks < MAX_KEY_FALLBACKS
-              && isGeminiModel(clientModel) && /无可用渠道/.test(buf.toString('utf8'))) {
+              && needsCoreGroup(clientModel) && /无可用渠道/.test(buf.toString('utf8'))) {
             const alt = spareKeyFor(sentKey, triedKeys, { notGroup: 'default' });
             if (alt) {
               keyFallbacks += 1;
@@ -4084,11 +4097,11 @@ const server = http.createServer((req, res) => {
               triedKeys.add(alt);
               stats.keyFallbacks += 1;
               activeSet.delete(upReq);
-              log(`${req.method} ${reqPath} gemini: у группы активного ключа нет канала — беру ключ пула #${keyFallbacks} вне default и повторяю`);
+              log(`${req.method} ${reqPath} gemini/astra: у группы активного ключа нет канала — беру ключ пула #${keyFallbacks} вне default и повторяю`);
               setTimeout(() => { if (!finished && !aborted) makeUpstream('ключ пула gemini'); }, RETRY_DELAY_MS);
               return;
             }
-            log(`${req.method} ${reqPath} gemini: канала нет, а свободного ключа вне группы default в пуле не нашлось — отдаю 503`);
+            log(`${req.method} ${reqPath} gemini/astra: канала нет, а свободного ключа вне группы default в пуле не нашлось — отдаю 503`);
           }
           // Gemini у части аккаунтов живёт на Antigravity-канале, и Google периодически
           // отклоняет такие запросы («unsupported client for Antigravity channel»), хотя
@@ -4612,24 +4625,24 @@ const server = http.createServer((req, res) => {
       let wire = '';
       try { wire = String(JSON.parse(reqBody.toString('utf8') || '{}').model || ''); } catch { /* не-JSON тело */ }
       wire = wire.replace(/\s*\[[^\]]*\]\s*$/, '');   // `[1m]` - метка окна клиента, не модель
-      // Gemini: каталог у группы `default` модель не содержит ВООБЩЕ (замер 05.12.2026,
+      // Gemini и Astra: каталог у группы `default` модель не содержит ВООБЩЕ (замер 05.12.2026,
       // с ключом default `/v1/models` отдаёт две модели из четырёх), поэтому здесь 404
       // чаще значит «у этого аккаунта нет канала», а не «вендор снял модель». Если в
       // пуле есть ключ другой группы — не отвечаем 404, а идём наверх: вендор ответит
       // `503 … 无可用渠道`, и ветка ниже подставит ключ пула на этот запрос.
-      const geminiPoolAlt = isGeminiModel(wire) && GPT_PROXY_ENABLED
+      const geminiPoolAlt = needsCoreGroup(wire) && GPT_PROXY_ENABLED
         && !!spareKeyFor(activeKeyNow(), null, { notGroup: 'default' });
       if (catalogSaysMissing(wire) && geminiPoolAlt) {
-        log(`${req.method} ${reqPath} gemini «${wire}» нет в каталоге активного ключа — пробую ключ пула другой группы`);
+        log(`${req.method} ${reqPath} gemini/astra «${wire}» нет в каталоге активного ключа — пробую ключ пула другой группы`);
       } else if (catalogSaysMissing(wire)) {
         stats.catalogMissing = (stats.catalogMissing || 0) + 1;
         log(`${req.method} ${reqPath} модели «${wire}» нет в каталоге ${upstream.host} - отвечаю 404 без запроса к шлюзу`);
         refreshCatalog(true);   // следующий заход увидит свежий список, если модель вернули
-        // Для gemini отсутствие в каталоге чаще значит «у группы аккаунта нет канала»,
+        // Для gemini/astra отсутствие в каталоге чаще значит «у группы аккаунта нет канала»,
         // а не «вендор снял модель» (замер 05.12.2026). Текст называет группу, чтобы
         // это не читалось как снятая модель; списка моделей в теле по-прежнему нет.
-        const missGroup = isGeminiModel(wire) ? poolGroupOf(activeKeyNow()) : '';
-        const missMsg = isGeminiModel(wire)
+        const missGroup = needsCoreGroup(wire) ? poolGroupOf(activeKeyNow()) : '';
+        const missMsg = needsCoreGroup(wire)
           ? `model ${wire} is not available on the current account${missGroup ? ` (group ${missGroup})` : ''} - switch to an account whose group has this model`
           : `model ${wire} is not available - the provider removed it from its catalog`;
         const errBody = JSON.stringify({ type: 'error', error: { type: 'not_found_error',
@@ -4686,7 +4699,7 @@ const server = http.createServer((req, res) => {
     // Включена и модель есть на default (DeepSeek): берём ключ группы default, чтобы
     // не жечь баланс core-аккаунтов; если default-ключа в пуле нет — оставляем как
     // было (у пользователя без core-аккаунтов всё продолжает работать).
-    if (AGENTROUTER_UPSTREAM && !keyOverride && arGroupPolicy().enabled && clientModel && !isGeminiModel(clientModel)
+    if (AGENTROUTER_UPSTREAM && !keyOverride && arGroupPolicy().enabled && clientModel && !needsCoreGroup(clientModel)
         && arDefaultGroupHas(clientModel)) {
       const activeNow = activeKeyNow();
       const activeGroup = poolGroupOf(activeNow);
@@ -4702,12 +4715,13 @@ const server = http.createServer((req, res) => {
         }
       }
     }
-    // Gemini живёт только на аккаунтах вне группы `default` (замер 05.12.2026: у `default`
-    // модели нет даже в каталоге). Активный ключ мог быть выбран на такой аккаунт — тогда
-    // КАЖДЫЙ gemini-запрос сначала получал 503/404 и только потом прыгал на ключ пула.
-    // Смотрим группу активного ключа ДО запроса и сразу берём подходящий ключ на этот
-    // раз: активный файл не трогаем, ровно как в ветке 429 у субагента.
-    if (isGeminiModel(clientModel) && !keyOverride) {
+    // Gemini и Astra живут только на аккаунтах вне группы `default` (замер 05.12.2026:
+    // у `default` модели нет даже в каталоге). Активный ключ мог быть выбран на такой
+    // аккаунт — тогда КАЖДЫЙ gemini/astra-запрос сначала получал 503/404 и только потом
+    // прыгал на ключ пула. Смотрим группу активного ключа ДО запроса и сразу берём
+    // подходящий ключ на этот раз: активный файл не трогаем, ровно как в ветке 429
+    // у субагента.
+    if (needsCoreGroup(clientModel) && !keyOverride) {
       const activeNow = activeKeyNow();
       const activeGroup = poolGroupOf(activeNow);
       if (activeGroup === 'default') {
@@ -4716,7 +4730,7 @@ const server = http.createServer((req, res) => {
           keyOverride = alt;
           triedKeys.add(alt);
           stats.keyFallbacks += 1;
-          log(`${req.method} ${reqPath} gemini: активный ключ группы default — сразу беру ключ пула вне default (ключи ***${String(activeNow).slice(-6)} → ***${String(alt).slice(-6)})`);
+          log(`${req.method} ${reqPath} gemini/astra: активный ключ группы default — сразу беру ключ пула вне default (ключи ***${String(activeNow).slice(-6)} → ***${String(alt).slice(-6)})`);
         }
       }
     }
@@ -5584,6 +5598,23 @@ if (process.argv[2] === 'selftest') {
       'групповая политика ни к чему не подключена');
     assert.ok(/AR_GROUP_POLICY_FILE/.test(holdSrc),
       'файл групповой политики не определён');
+    // 🔴 24.12.2026: astra (gpt-6.3-astra) по /api/pricing живёт в тех же группах, что и
+    // Gemini (core/core1/neon/svip/test), в default её нет (`503 无可用渠道`). Значит для
+    // неё действуют те же групповые правила: ключ вне default, и только default-политика
+    // её не забирает.
+    assert.strictEqual(isAstraModel('gpt-6.3-astra'), true, 'gpt-6.3-astra распознаётся как astra');
+    assert.strictEqual(isAstraModel('gpt-6-astra'), true, 'gpt-6-astra распознаётся как astra');
+    assert.strictEqual(isAstraModel('gpt-6.1-sol'), false, 'sol - не astra');
+    assert.strictEqual(isAstraModel('deepseek-v4.1-flash'), false, 'deepseek - не astra');
+    assert.strictEqual(needsCoreGroup('gpt-6.3-astra'), true, 'astra -> группа вне default');
+    assert.strictEqual(needsCoreGroup('gemini-4-neon'), true, 'gemini -> группа вне default');
+    assert.strictEqual(needsCoreGroup('deepseek-v4.1-flash'), false, 'deepseek -> default допустим');
+    assert.deepStrictEqual(spareKeyOptsFor('gpt-6.3-astra'), { notGroup: 'default' },
+      'повтор astra берёт ключ вне default, как gemini');
+    assert.deepStrictEqual(spareKeyOptsFor('gemini-4-carbon[1m]'), { notGroup: 'default' },
+      'gemini с суффиксом окна - тоже вне default');
+    assert.strictEqual(arDefaultGroupHas('gpt-6.3-astra'), false,
+      'astra не считается моделью default-группы');
   }
   // 🪤 Exact-маршрут держит неизменными модель и тело, но НЕ аккаунт: ключ в заголовке
   // меняет наш же keepalive. Пока ветка 402 была закрыта `!exactMode`, пул из пяти

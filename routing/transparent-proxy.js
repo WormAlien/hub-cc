@@ -16287,7 +16287,7 @@ async function handleArModelMap(req, res) {
 
 // ───── Групповая политика AgentRouter ─────────────────────────────────────
 // Тумблер на вкладке: DeepSeek (модель, доступная в группе default) ходит с
-// default-ключей, чтобы не жечь баланс core-аккаунтов, которые нужны под Gemini.
+// default-ключей, чтобы не жечь баланс core-аккаунтов, которые нужны под Gemini и Astra.
 // По умолчанию ВЫКЛ: у части пользователей core-аккаунтов нет вовсе.
 // Файл — routing/runtime/ar-group-policy.json (runtime игнорируется git).
 async function handleArGroupPolicy(req, res) {
@@ -16301,7 +16301,7 @@ async function handleArGroupPolicy(req, res) {
         if (typeof body.enabled !== 'boolean') return jsonRes(res, 400, { error: 'enabled должен быть boolean' });
         const cfg = { enabled: body.enabled };
         durableWriteJson(AR_GROUP_POLICY_FILE, cfg);
-        logLine(`agentrouter group policy: ${cfg.enabled ? 'ON (DeepSeek → default, Gemini → core)' : 'OFF'}`);
+        logLine(`agentrouter group policy: ${cfg.enabled ? 'ON (DeepSeek → default, Gemini/Astra → core)' : 'OFF'}`);
         return jsonRes(res, 200, { ok: true, ...cfg });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
@@ -46628,15 +46628,17 @@ async function moneyRotate(p, opts = {}) {
         const need = Number(opts.needUsd) || 0;
         let candidates = sessions.filter(s => moneyUsable(s, p) && s.api_key !== cur && s.api_key !== opts.fromKey);
         // Gemini на agentrouter.org живёт только в группах, отличных от `default`:
-        // у `default` канала нет вовсе (замер 05.12.2026, `503 分组 default`). Ротация
-        // на такой аккаунт гарантировала бы повторный отказ, поэтому при моделью
-        // Gemini выбираем только из аккаунтов с известной не-default группой.
+        // у `default` канала нет вовсе (замер 05.12.2026, `503 分组 default`). Astra
+        // (gpt-6.3-astra) по /api/pricing живёт в тех же группах (`core`, `core1`, ...)
+        // и в `default` отвечает `503 无可用渠道` (замер 24.12.2026). Ротация на такой
+        // аккаунт гарантировала бы повторный отказ, поэтому при модели Gemini/Astra
+        // выбираем только из аккаунтов с известной не-default группой.
         // Неизвестная группа (контакт с площадкой ещё не проверялся) допустима:
         // отсекаем ровно доказанно неподходящую.
-        if (/^gemini/i.test(String(opts.model || ''))) {
+        if (/^(?:gemini|gpt-.*astra)/i.test(String(opts.model || ''))) {
             const outsideDefault = candidates.filter(s => s.group !== 'default');
             if (outsideDefault.length) candidates = outsideDefault;
-            else logLine(`money auto ${p}: для Gemini в пуле нет аккаунта вне группы default — ротация бессмысленна`);
+            else logLine(`money auto ${p}: для Gemini/Astra в пуле нет аккаунта вне группы default — ротация бессмысленна`);
         }
         const queue = moneyRank(candidates, need, p);
         if (!queue.length) {

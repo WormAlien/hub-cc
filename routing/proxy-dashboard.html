@@ -17624,9 +17624,10 @@ function modelPublicationChip(provider, model, chip) {
   const attr = esc(id).replace(/'/g, '&#39;');
   const choice = chip.replace('class="', 'class="mp-choice ');
   // Универсальный «▶ Тест» (канон 23.12.2026): у Xingchi/JarvisAI свои модули, у
-  // остальных вкладок — общий ModelTest.button. Кнопка — sibling чипа, не вложенный клик.
+  // остальных вкладок — общий ModelTest.button. Порядок как на вкладке Xingchi:
+  // чип модели → кнопка теста → свитч «В API Gateway» (тест не последний).
   const testBtn = (typeof window !== 'undefined' && window.ModelTest ? window.ModelTest.button(provider, model) : '');
-  return `<span class="mp-chip" data-publication-chip="${attr}">${choice}<span data-publication-slot="${attr}"></span>${testBtn}</span>`;
+  return `<span class="mp-chip" data-publication-chip="${attr}">${choice}${testBtn}<span data-publication-slot="${attr}"></span></span>`;
 }
 
 //

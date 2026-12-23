@@ -41,7 +41,7 @@
     return (list || []).map(row => {
       const id = row.id || row.name || row.email || '';
       const label = row.email || row.name || row.id || id;
-      return { id: String(id), label: String(label), api_key: row.api_key || row.meta?.apiKey || row.apiKey || row.key || '' };
+      return { id: String(id), label: String(label), api_key: row.api_key || row.meta?.apiKey || row.apiKey || row.key || '', active: !!row.active };
     }).filter(a => a.id);
   }
 
@@ -118,7 +118,7 @@
   }
 
   async function request(url, body) {
-    const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(75000),
+    const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(195000),
       ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
     const data = await response.json();
     if (!response.ok || !data.ok) throw new Error(response.status === 404 ? 'Серверу нужен restart для тестов' : data.error || `HTTP ${response.status}`);

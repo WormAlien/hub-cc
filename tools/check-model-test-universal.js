@@ -66,6 +66,15 @@ const engine = fs.readFileSync(path.join(ROOT, 'routing/lib/model-test.js'), 'ut
   assert.ok(vendor.includes('window.ModelTest'), 'vendor exposes ModelTest');
   assert.ok(html.includes('/vendor/model-test.js'), 'dashboard loads generic model-test');
   assert.ok(html.includes('window.ModelTest.button'), 'modelPublicationChip hooks generic test button');
+  assert.ok(html.includes('${choice}${testBtn}<span data-publication-slot'), 'button order: chip → Тест → В API Gateway (как на Xingchi, не последний)');
+  // AgentRouter: тест идёт тем же путём, что прод, — через локальный конвертер
+  // :20132 с x-ar-key (выбранный аккаунт), а не напрямую в agentrouter.org (там
+  // chat-путь отдаёт 401 unauthorized client, а astra/sol-линия висит 50+ с).
+  const arLine = (table.match(/\bar:\s*\{[\s\S]*?\},\r?\n\s*(?:go|jw):/) || [''])[0];
+  assert.match(arLine, /base:\s*AR_PROXY_URL\s*\+\s*'\/v1'/, 'ar test uses local converter :20132');
+  assert.match(arLine, /'x-ar-key':\s*row\s*&&\s*row\.api_key/, 'ar test forwards selected key via x-ar-key');
+  assert.match(arLine, /timeoutMs:\s*180000/, 'ar test timeout raised');
+  assert.ok(vendor.includes('active: !!row.active'), 'vendor accountsFor carries active flag for default account pick');
   assert.ok(html.includes('modelPublicationChip'), 'publication chip intact');
   console.log('PASS universal model-test: engine (messages→chat fallback, cache, no key), route, table, vendor wiring');
 })().catch(e => { console.error('FAIL', e); process.exitCode = 1; });

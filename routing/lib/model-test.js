@@ -120,15 +120,19 @@ function createModelTest({
             const start = now();
             let status = 'error', httpStatus = null, error = '';
             const tried = [];
-            for (const proto of protocols) {
+            const headerSet = typeof headers === 'function' ? headers(row) : headers;
+            const chain = typeof protocols === 'function' ? protocols(model) : protocols;
+            const list = Array.isArray(chain) && chain.length ? chain : ['messages'];
+            for (const proto of list) {
                 const spec = PROTOCOLS[proto](model, stream);
+                if (!spec) { tried.push(proto + ':skip'); continue; }
                 const controller = new AbortController();
                 const timer = setTimeout(() => controller.abort(), timeoutMs);
                 let retryNext = false;
                 try {
                     const response = await fetchImpl(`${baseUrl}${spec.path}`, {
                         method: 'POST', signal: controller.signal,
-                        headers: { ...headers, 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}`, 'x-api-key': apiKey },
+                        headers: { ...headerSet, 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}`, 'x-api-key': apiKey },
                         body: JSON.stringify(spec.body),
                     });
                     httpStatus = response.status;
@@ -144,7 +148,7 @@ function createModelTest({
                     const wrongEndpoint = [404, 405].includes(response.status)
                         || (response.status === 400 && /please use|\/v1\/responses|unsupported_endpoint|not support|not configured for any group|use \/v1/i.test(explicitError || raw.slice(0, 400)));
                     error = explicitError || (!response.ok ? `HTTP ${response.status}` : 'no completed text response');
-                    if (wrongEndpoint && protocols.length > 1) { retryNext = true; tried.push(proto + ':' + response.status); }
+                    if (wrongEndpoint && list.length > 1) { retryNext = true; tried.push(proto + ':' + response.status); }
                     else { tried.push(proto + ':' + httpStatus); break; }
                 } catch (e) {
                     error = controller.signal.aborted ? 'timeout' : String(e.message);

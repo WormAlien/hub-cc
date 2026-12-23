@@ -34579,120 +34579,6 @@ async function handleJvModelTests(req, res) {
     } catch (e) { return jsonRes(res, e.httpStatus || 400, { ok: false, error: e.message }); }
     finally { stop(); }
 }
-// ── Универсальный «▶ Тест» модели для всех вкладок ────────────────────────────
-// Канон 23.12.2026: кнопка «▶ Тест» у каждой модели на каждой вкладке, тем же движком,
-// что у Xingchi/JarvisAI (один запрос по кнопке, кеш 10 мин, без автотестов). Канон —
-// [[ABUSE HUB - Model test - Surface Canon]]. Таблица ниже описывает каждую площадку:
-// загрузчик пула, базу инференса, заголовки и допустимые протоколы (порядок = приоритет).
-const MODEL_TEST_TABLE = {
-    ar: { load: arLoad, base: AR_BASE_URL + '/v1', headers: AR_CC_HEADERS, protocols: ['messages', 'chat'] },
-    go: { load: goLoad, base: GO_BASE_URL,          headers: GO_CC_HEADERS, protocols: ['messages', 'chat'] },
-    jw: { load: jwLoad, base: JW_BASE_URL,          headers: JW_CC_HEADERS, protocols: ['messages', 'chat'] },
-    sk: { load: skLoad, base: SK_BASE_URL,          headers: SK_CC_HEADERS, protocols: ['messages', 'chat'] },
-    ts: { load: tsLoad, base: TS_BASE_URL,          headers: TS_CC_HEADERS, protocols: ['messages', 'chat'] },
-    kk: { load: kkLoad, base: KK_BASE_URL,          headers: KK_CC_HEADERS, protocols: ['messages', 'chat'] },
-    hl: { load: hlLoad, base: HL_BASE_URL,          headers: HL_CC_HEADERS, protocols: ['messages', 'chat', 'responses'] },
-    ds: { load: dsLoad, base: DS_BASE_URL,          headers: DS_CC_HEADERS, protocols: ['messages'] },
-    opm: { load: opmLoad, base: OPM_BASE_URL,         headers: OPM_CC_HEADERS, protocols: ['messages', 'chat'] },
-    ns: { load: nsLoad, base: NS_BASE_URL,          headers: NS_CC_HEADERS, protocols: ['messages', 'chat'] },
-    iw: { load: iwLoad, base: IW_BASE_URL,          headers: IW_CC_HEADERS, protocols: ['messages', 'chat'] },
-    mb: { load: mbLoad, base: MB_BASE_URL,          headers: MB_CC_HEADERS, protocols: ['messages', 'chat'] },
-    tq: { load: tqLoad, base: TQ_BASE_URL,          headers: TQ_CC_HEADERS, protocols: ['messages', 'chat'] },
-    uc: { load: ucLoad, base: UC_BASE_URL,          headers: UC_CC_HEADERS, protocols: ['chat', 'messages'] },
-    fg: { load: fgLoad, base: FG_BASE_URL,          headers: FG_CC_HEADERS, protocols: ['responses'], stream: true },
-    ax: { load: axLoad, base: AX_BASE_URL,          headers: AX_CC_HEADERS, protocols: ['messages', 'chat'] },
-    kv: { load: kvLoad, base: KV_BASE_URL,          headers: KV_CC_HEADERS, protocols: ['chat', 'messages'] },
-    tr: { load: trLoad, base: TR_BASE_URL,          headers: TR_CC_HEADERS, protocols: ['messages', 'chat'] },
-    pm: { load: pmLoad, base: PM_BASE_URL,          headers: PM_CC_HEADERS, protocols: ['messages', 'chat'] },
-    vn: { load: vnLoad, base: VN_BASE_URL,          headers: VN_CC_HEADERS, protocols: ['messages', 'chat'] },
-    dc: { load: dcLoad, base: DC_BASE_URL,          headers: DC_CC_HEADERS, protocols: ['messages', 'chat'] },
-    cp: { load: cpLoad, base: CP_BASE_URL,          headers: CP_CC_HEADERS, protocols: ['chat', 'messages'] },
-    ab: { load: abLoad, base: AB_BASE_URL,          headers: AB_CC_HEADERS, protocols: ['messages', 'chat'] },
-    fx: { load: fxLoad, base: FX_BASE_URL,          headers: FX_CC_HEADERS, protocols: ['messages', 'chat'] },
-    ls: { load: lsLoad, base: LS_BASE_URL,          headers: LS_CC_HEADERS, protocols: ['messages', 'chat'] },
-    bd: { load: bdLoad, base: BD_BASE_URL,          headers: BD_CC_HEADERS, protocols: ['messages', 'chat'] },
-    nv: { load: nvLoad, base: NV_BASE_URL,          headers: NV_CC_HEADERS, protocols: ['messages', 'chat'] },
-    od: { load: odLoad, base: OD_BASE_URL,          headers: OD_CC_HEADERS, protocols: ['chat', 'messages'] },
-    bai: { load: baiLoad, base: BAI_BASE_URL,         headers: BAI_CC_HEADERS, protocols: ['messages', 'chat'] },
-    uk: { load: ukLoad, base: UK_BASE_URL,          headers: UK_CC_HEADERS, protocols: ['messages', 'chat'] },
-    ap: { load: apLoad, base: AP_BASE_URL,          headers: AP_CC_HEADERS, protocols: ['messages', 'chat'] },
-    hn: { load: hnLoad, base: HN_BASE_URL,          headers: HN_CC_HEADERS, protocols: ['messages', 'chat'] },
-    ak: { load: akLoad, base: AK_BASE_URL,          headers: AK_CC_HEADERS, protocols: ['messages', 'chat'], keyOf: a => akIsRealKey(a && a.api_key) ? a.api_key : '' },
-    rm: { load: rmLoad, base: RM_BASE_URL,          headers: RM_CC_HEADERS, protocols: ['messages', 'chat'], keyOf: a => rmIsRealKey(a && a.api_key) ? a.api_key : '' },
-    tb: { load: tbLoad, base: TB_BASE_URL + '/v1', headers: TB_CC_HEADERS, protocols: ['messages', 'chat'] },
-    xp: { load: xpLoad, base: XP_BASE_URL + '/v1', headers: XP_CC_HEADERS, protocols: ['messages', 'chat'] },
-    cun: { load: cunLoad, base: CUN_API_URL,          headers: {},              protocols: ['messages', 'chat'] },
-    ot: { load: otLoad, base: OT_BASE_URL,          headers: {},              protocols: ['messages', 'chat'] },
-    cdt: { load: () => cdtSessions(), base: CDT_BASE_URL,   headers: {},        protocols: ['messages', 'chat'] },
-    sr: { load: () => srSessions(), base: SR_BASE_URL + '/v1', headers: {},    protocols: ['messages', 'chat'] },
-    hc: { load: () => hcSessions(), base: HC_BASE_URL + '/v1', headers: {},   protocols: ['chat', 'messages'] },
-    vyceai: { load: () => vyceaiSessions(), base: 'http://localhost:20131/v1', headers: {}, protocols: ['chat', 'messages'] },
-};
-// Сессии особых вкладок (cdt/sr/hc/vyceai) лежат не в стандартном `*-sessions.json`:
-// у conduit/svrtr/helpcoder — мета `logs/.<name>_meta.json` + аккаунты менеджера, а у
-// vyceai — `vyceai/keys.json`. Для «▶ Тест» достаточно api_key и стабильного id.
-function cdtSessions() {
-    try { return Object.entries(dashApi.loadConduitMeta() || {}).map(([name, m]) => ({ id: name, name, api_key: m && m.apiKey })); }
-    catch { return []; }
-}
-function srSessions() {
-    try { return Object.entries(dashApi.loadSvrtrMeta() || {}).map(([name, m]) => ({ id: name, name, api_key: m && m.apiKey })); }
-    catch { return []; }
-}
-function hcSessions() {
-    try { return Object.entries(dashApi.loadHelpcoderMeta() || {}).map(([name, m]) => ({ id: name, name, api_key: m && m.apiKey })); }
-    catch { return []; }
-}
-function vyceaiSessions() {
-    try { return readVyceaiKeys().map((k, i) => ({ id: k.name || ('key-' + (i + 1)), name: k.name, api_key: k.key })); }
-    catch { return []; }
-}
-const unifiedModelTests = new Map();
-function modelTestFor(pfx) {
-    const spec = MODEL_TEST_TABLE[pfx];
-    if (!spec) return null;
-    if (unifiedModelTests.has(pfx)) return unifiedModelTests.get(pfx);
-    const keyOf = spec.keyOf || (a => a && a.api_key);
-    const accounts = () => {
-        const list = spec.load();
-        if (!Array.isArray(list)) return [];
-        return list.filter(a => keyOf(a)).map(a => ({
-            ...a,
-            id: a.id || a.name || a.email || keyOf(a),
-            api_key: keyOf(a),
-        }));
-    };
-    const svc = require('./lib/model-test.js').createModelTest({
-        accounts,
-        cacheFile: path.join(__dirname, `${pfx}-model-tests-cache.json`),
-        baseUrl: spec.base,
-        headers: spec.headers || {},
-        protocols: spec.protocols || ['messages'],
-        stream: spec.stream === true,
-        timeoutMs: 60000,
-    });
-    unifiedModelTests.set(pfx, svc);
-    return svc;
-}
-async function handleUnifiedModelTests(req, res, pfx) {
-    if (req.method === 'POST' && (!a6Routes.canWrite(req)
-        || !/^application\/json(?:;|$)/i.test(String(req.headers['content-type'] || '')))) {
-        return jsonRes(res, 403, { ok: false, error: 'Тест доступен через localhost с JSON body' });
-    }
-    const stop = req.method === 'POST' ? jsonKeepalive(res) : () => {};
-    try {
-        const svc = modelTestFor(pfx);
-        if (!svc) return jsonRes(res, 404, { ok: false, error: 'model tests не настроены для ' + pfx });
-        if (req.method === 'GET') {
-            const url = new URL(req.url, 'http://localhost');
-            return jsonRes(res, 200, { ok: true, ...svc.read(url.searchParams.get('accountId')) });
-        }
-        const body = await readJsonBody(req, 4096);
-        const result = await svc.test(body.accountId, body.model);
-        return jsonRes(res, 200, { ok: true, accountId: body.accountId, model: body.model, result });
-    } catch (e) { return jsonRes(res, e.httpStatus || 400, { ok: false, error: e.message }); }
-    finally { stop(); }
-}
 async function handleXcModels(req, res) {
     try {
         const url = new URL(req.url, `http://${req.headers.host}`);
@@ -45641,6 +45527,130 @@ const XP_CC_HEADERS = {
     'x-app': 'cli',
 };
 
+// Сессии особых вкладок (cdt/sr/hc/vyceai) лежат не в стандартном `*-sessions.json`:
+// у conduit/svrtr/helpcoder — мета `logs/.<name>_meta.json` + аккаунты менеджера, а у
+// vyceai — `vyceai/keys.json`. Для «▶ Тест» достаточно api_key и стабильного id.
+function cdtSessions() {
+    try { return Object.entries(dashApi.loadConduitMeta() || {}).map(([name, m]) => ({ id: name, name, api_key: m && m.apiKey })); }
+    catch { return []; }
+}
+function srSessions() {
+    try { return Object.entries(dashApi.loadSvrtrMeta() || {}).map(([name, m]) => ({ id: name, name, api_key: m && m.apiKey })); }
+    catch { return []; }
+}
+function hcSessions() {
+    try { return Object.entries(dashApi.loadHelpcoderMeta() || {}).map(([name, m]) => ({ id: name, name, api_key: m && m.apiKey })); }
+    catch { return []; }
+}
+function vyceaiSessions() {
+    try { return readVyceaiKeys().map((k, i) => ({ id: k.name || ('key-' + (i + 1)), name: k.name, api_key: k.key })); }
+    catch { return []; }
+}
+const unifiedModelTests = new Map();
+function modelTestFor(pfx) {
+    const spec = MODEL_TEST_TABLE[pfx];
+    if (!spec) return null;
+    if (unifiedModelTests.has(pfx)) return unifiedModelTests.get(pfx);
+    const keyOf = spec.keyOf || (a => a && a.api_key);
+    const accounts = () => {
+        const list = spec.load();
+        if (!Array.isArray(list)) return [];
+        return list.filter(a => keyOf(a)).map(a => ({
+            ...a,
+            id: a.id || a.name || a.email || keyOf(a),
+            api_key: keyOf(a),
+        }));
+    };
+    const svc = require('./lib/model-test.js').createModelTest({
+        accounts,
+        cacheFile: path.join(__dirname, `${pfx}-model-tests-cache.json`),
+        baseUrl: spec.base,
+        headers: spec.headers || {},
+        protocols: spec.protocols || ['messages'],
+        stream: spec.stream === true,
+        timeoutMs: spec.timeoutMs || 60000,
+    });
+    unifiedModelTests.set(pfx, svc);
+    return svc;
+}
+async function handleUnifiedModelTests(req, res, pfx) {
+    if (req.method === 'POST' && (!a6Routes.canWrite(req)
+        || !/^application\/json(?:;|$)/i.test(String(req.headers['content-type'] || '')))) {
+        return jsonRes(res, 403, { ok: false, error: 'Тест доступен через localhost с JSON body' });
+    }
+    const stop = req.method === 'POST' ? jsonKeepalive(res) : () => {};
+    try {
+        const svc = modelTestFor(pfx);
+        if (!svc) return jsonRes(res, 404, { ok: false, error: 'model tests не настроены для ' + pfx });
+        if (req.method === 'GET') {
+            const url = new URL(req.url, 'http://localhost');
+            return jsonRes(res, 200, { ok: true, ...svc.read(url.searchParams.get('accountId')) });
+        }
+        const body = await readJsonBody(req, 4096);
+        const result = await svc.test(body.accountId, body.model);
+        return jsonRes(res, 200, { ok: true, accountId: body.accountId, model: body.model, result });
+    } catch (e) { return jsonRes(res, e.httpStatus || 400, { ok: false, error: e.message }); }
+    finally { stop(); }
+}
+// ── Универсальный «▶ Тест» модели для всех вкладок ────────────────────────────
+// Канон 23.12.2026: кнопка «▶ Тест» у каждой модели на каждой вкладке, тем же движком,
+// что у Xingchi/JarvisAI (один запрос по кнопке, кеш 10 мин, без автотестов). Канон —
+// [[ABUSE HUB - Model test - Surface Canon]]. Таблица ниже описывает каждую площадку:
+// загрузчик пула, базу инференса, заголовки и допустимые протоколы (порядок = приоритет).
+// Объявлена ПОСЛЕ всех *_BASE_URL/*_CC_HEADERS: часть констант (jw/sk/ts/hn/ak/rm/tb/xp)
+// лежит в файле ниже места старого объявления, и top-level обращение к ним давало
+// `ReferenceError: Cannot access ... before initialization` на boot дашборда.
+const MODEL_TEST_TABLE = {
+    // AgentRouter тестируем тем же путём, что прод: через локальный конвертер :20132
+    // (/v1/messages → passthrough / chat / responses по модели). Ключ выбранного
+    // аккаунта уходит заголовком x-ar-key (конвертер читает его первым, иначе взял бы
+    // активный ключ файла и тест чужого аккаунта врал бы). Соло-/astra-модели долгие
+    // (50+ с), поэтому таймаут AR выше общего.
+    ar: { load: arLoad, base: AR_PROXY_URL + '/v1',
+          headers: row => ({ ...AR_CC_HEADERS, 'x-ar-key': row && row.api_key }),
+          protocols: ['messages'], timeoutMs: 180000 },
+    go: { load: goLoad, base: GO_BASE_URL,          headers: GO_CC_HEADERS, protocols: ['messages', 'chat'] },
+    jw: { load: jwLoad, base: JW_BASE_URL,          headers: JW_CC_HEADERS, protocols: ['messages', 'chat'] },
+    sk: { load: skLoad, base: SK_BASE_URL,          headers: SK_CC_HEADERS, protocols: ['messages', 'chat'] },
+    ts: { load: tsLoad, base: TS_BASE_URL,          headers: TS_CC_HEADERS, protocols: ['messages', 'chat'] },
+    kk: { load: kkLoad, base: KK_BASE_URL,          headers: KK_CC_HEADERS, protocols: ['messages', 'chat'] },
+    hl: { load: hlLoad, base: HL_BASE_URL,          headers: HL_CC_HEADERS, protocols: ['messages', 'chat', 'responses'] },
+    ds: { load: dsLoad, base: DS_BASE_URL,          headers: DS_CC_HEADERS, protocols: ['messages'] },
+    opm: { load: opmLoad, base: OPM_BASE_URL,         headers: OPM_CC_HEADERS, protocols: ['messages', 'chat'] },
+    ns: { load: nsLoad, base: NS_BASE_URL,          headers: NS_CC_HEADERS, protocols: ['messages', 'chat'] },
+    iw: { load: iwLoad, base: IW_BASE_URL,          headers: IW_CC_HEADERS, protocols: ['messages', 'chat'] },
+    mb: { load: mbLoad, base: MB_BASE_URL,          headers: MB_CC_HEADERS, protocols: ['messages', 'chat'] },
+    tq: { load: tqLoad, base: TQ_BASE_URL,          headers: TQ_CC_HEADERS, protocols: ['messages', 'chat'] },
+    uc: { load: ucLoad, base: UC_BASE_URL,          headers: UC_CC_HEADERS, protocols: ['chat', 'messages'] },
+    fg: { load: fgLoad, base: FG_BASE_URL,          headers: FG_CC_HEADERS, protocols: ['responses'], stream: true },
+    ax: { load: axLoad, base: AX_BASE_URL,          headers: AX_CC_HEADERS, protocols: ['messages', 'chat'] },
+    kv: { load: kvLoad, base: KV_BASE_URL,          headers: KV_CC_HEADERS, protocols: ['chat', 'messages'] },
+    tr: { load: trLoad, base: TR_BASE_URL,          headers: TR_CC_HEADERS, protocols: ['messages', 'chat'] },
+    pm: { load: pmLoad, base: PM_BASE_URL,          headers: PM_CC_HEADERS, protocols: ['messages', 'chat'] },
+    vn: { load: vnLoad, base: VN_BASE_URL,          headers: VN_CC_HEADERS, protocols: ['messages', 'chat'] },
+    dc: { load: dcLoad, base: DC_BASE_URL,          headers: DC_CC_HEADERS, protocols: ['messages', 'chat'] },
+    cp: { load: cpLoad, base: CP_BASE_URL,          headers: CP_CC_HEADERS, protocols: ['chat', 'messages'] },
+    ab: { load: abLoad, base: AB_BASE_URL,          headers: AB_CC_HEADERS, protocols: ['messages', 'chat'] },
+    fx: { load: fxLoad, base: FX_BASE_URL,          headers: FX_CC_HEADERS, protocols: ['messages', 'chat'] },
+    ls: { load: lsLoad, base: LS_BASE_URL,          headers: LS_CC_HEADERS, protocols: ['messages', 'chat'] },
+    bd: { load: bdLoad, base: BD_BASE_URL,          headers: BD_CC_HEADERS, protocols: ['messages', 'chat'] },
+    nv: { load: nvLoad, base: NV_BASE_URL,          headers: NV_CC_HEADERS, protocols: ['messages', 'chat'] },
+    od: { load: odLoad, base: OD_BASE_URL,          headers: OD_CC_HEADERS, protocols: ['chat', 'messages'] },
+    bai: { load: baiLoad, base: BAI_BASE_URL,         headers: BAI_CC_HEADERS, protocols: ['messages', 'chat'] },
+    uk: { load: ukLoad, base: UK_BASE_URL,          headers: UK_CC_HEADERS, protocols: ['messages', 'chat'] },
+    ap: { load: apLoad, base: AP_BASE_URL,          headers: AP_CC_HEADERS, protocols: ['messages', 'chat'] },
+    hn: { load: hnLoad, base: HN_BASE_URL,          headers: HN_CC_HEADERS, protocols: ['messages', 'chat'] },
+    ak: { load: akLoad, base: AK_BASE_URL,          headers: AK_CC_HEADERS, protocols: ['messages', 'chat'], keyOf: a => akIsRealKey(a && a.api_key) ? a.api_key : '' },
+    rm: { load: rmLoad, base: RM_BASE_URL,          headers: RM_CC_HEADERS, protocols: ['messages', 'chat'], keyOf: a => rmIsRealKey(a && a.api_key) ? a.api_key : '' },
+    tb: { load: tbLoad, base: TB_BASE_URL + '/v1', headers: TB_CC_HEADERS, protocols: ['messages', 'chat'] },
+    xp: { load: xpLoad, base: XP_BASE_URL + '/v1', headers: XP_CC_HEADERS, protocols: ['messages', 'chat'] },
+    cun: { load: cunLoad, base: CUN_API_URL,          headers: {},              protocols: ['messages', 'chat'] },
+    ot: { load: otLoad, base: OT_BASE_URL,          headers: {},              protocols: ['messages', 'chat'] },
+    cdt: { load: () => cdtSessions(), base: CDT_BASE_URL,   headers: {},        protocols: ['messages', 'chat'] },
+    sr: { load: () => srSessions(), base: SR_BASE_URL + '/v1', headers: {},    protocols: ['messages', 'chat'] },
+    hc: { load: () => hcSessions(), base: HC_BASE_URL + '/v1', headers: {},   protocols: ['chat', 'messages'] },
+    vyceai: { load: () => vyceaiSessions(), base: 'http://localhost:20131/v1', headers: {}, protocols: ['chat', 'messages'] },
+};
 function xpLoad() {
     try {
         const raw = fs.readFileSync(XP_SESSIONS_FILE, 'utf8');

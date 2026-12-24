@@ -16148,9 +16148,12 @@ function parseFrac(used, max) {
   return u / m;
 }
 
-function actBtn(onclick, title, icon, color) {
+function actBtn(onclick, title, icon, color, disabled = false) {
   // Кавычки в onclick: используем одинарные снаружи (onclick='...'), чтобы внутри спокойно
   // жили двойные от JSON.stringify(имя сессии). Любые ' внутри expression экранируем как &#39;.
+  if (disabled) {
+    return `<button type="button" disabled aria-disabled="true" title="${esc(title)}" class="size-6 inline-flex items-center justify-center rounded-md border border-line-soft text-faint opacity-40 cursor-not-allowed transition text-[12px]">${icon}</button>`;
+  }
   const safe = String(onclick).replace(/'/g, '&#39;');
   return `<button onclick='${safe}' title="${esc(title)}" class="size-6 inline-flex items-center justify-center rounded-md border border-line-soft text-${color} hover:border-${color}/60 hover:bg-${color}/10 transition text-[12px]">${icon}</button>`;
 }
@@ -33739,6 +33742,11 @@ function renderPm() {
     const rowClass = s.status === 'dead' ? 'bg-crimson/5' : active ? 'bg-amber/5' : '';
     const activeTag = active ? '<span class="text-amber mr-1" title="активный">🌟</span>' : '';
     const balanceCell = pmBalanceCell(s, kJ);
+    // Telegram уже привязан: tgPhone (подтверждён нашим флоу), tgLinked (живой API/квота)
+    // или свежая квота без 403 — в этих случаях 📲 неактивна.
+    const tgLinked = !!s.tgPhone || !!s.tgLinked
+      || (!s.tgRequired && !s.authRequired && !s.quotaError && s.status !== 'dead'
+          && isRealKey(s.api_key) && pmQuotaFresh(s.quota));
     // Неактивный ключ нейтральный, а не в акценте вкладки — см. пояснение в renderPmModels.
     const keyCell = noKey ? noKeyCell(`pmSetKey(${idJ})`) : `<button onclick='pmActivate(${kJ})' title="Сделать активным (keepalive :20189 → eide.pro)"
           class="font-mono text-[11px] px-2 py-1 rounded border ${active ? 'bg-amber/10 border-amber/50 text-amber' : 'bg-surface border-line-soft text-muted hover:border-line'} transition">${esc(keyMask)}</button>`;    return `<tr data-acct-id="${esc(s.id || '')}" class="hover:bg-elevated/40 transition ${rowClass}">
@@ -33760,7 +33768,9 @@ function renderPm() {
         ${noKey ? '' : actBtn(`pmActivate(${kJ})`, 'Сделать активным', '🤝', 'amber')}
         ${noKey ? '' : actBtn(`pmPing(${kJ})`,     'Проверить ключ',   '🩺', 'sky')}
         ${ghCredBtn(s, 'pm', idJ)}
-        ${actBtn(`pmTgVerify(${idJ})`,  'Подтвердить Telegram-подписку через TG из пула', '📲', 'amber')}
+        ${tgLinked
+          ? actBtn('', s.tgPhone ? `Telegram уже привязан (${s.tgPhone})` : 'Telegram уже привязан', '📲', 'emerald', true)
+          : actBtn(`pmTgVerify(${idJ})`,  'Подтвердить Telegram-подписку через TG из пула', '📲', 'amber')}
         ${actBtn(`pmOpenLk(${idJ})`,    'Открыть Premier: вход, ключи и дневная квота', '🌐', 'violet')}
         ${actBtn(`pmDelete(${idJ})`,    'Удалить аккаунт',        '🗑', 'crimson')}
       </td>

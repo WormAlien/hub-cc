@@ -47,11 +47,22 @@ t('214: api adapter recognizes telegram_subscription_required 403 without dead k
     const r = await api.fetchQuota('premier_session=x', { fetchImpl: fakeFetch, apiKey: 'prm_' + 'a'.repeat(43) });
     assert.equal(r.telegramRequired, true);
     assert.equal(r.status, 'tg_required');
-    const target = { api_key: 'prm_' + 'a'.repeat(43), status: 'unknown' };
+    const target = { api_key: 'prm_' + 'a'.repeat(43), status: 'unknown', tgLinked: true };
     api.applyResult(target, r);
     assert.equal(target.tgRequired, true);
+    assert.equal(target.tgLinked, undefined, '403 снимает tgLinked');
     assert.equal(target.quotaError, r.error);
     assert.notEqual(target.status, 'dead');
+    api.applyResult(target, { quota: { unit: 'percent', remainingPct: 100, resetAt: null, checkedAt: new Date().toISOString() }, ok: true });
+    assert.equal(target.tgRequired, undefined, 'успешная квота снимает tgRequired');
+    assert.equal(target.tgLinked, true, 'успешная квота ставит tgLinked');
+});
+t('dashboard disables TG verify button for already linked accounts', () => {
+    const html = fs.readFileSync(path.join(ROOT, 'routing/proxy-dashboard.html'), 'utf8');
+    assert.match(html, /function actBtn\(onclick, title, icon, color, disabled = false\)/);
+    assert.match(html, /const tgLinked = !!s\.tgPhone \|\| !!s\.tgLinked/);
+    assert.match(html, /tgLinked\s*\n\s*\? actBtn\('', s\.tgPhone \? `Telegram уже привязан \(\$\{s\.tgPhone\}\)` : 'Telegram уже привязан', '📲', 'emerald', true\)/);
+    assert.match(html, /disabled aria-disabled="true"/);
 });
 t('tg-client uses real Logger and timeout wrapper', () => {
     const src = fs.readFileSync(path.join(ROOT, 'freemodel/lib/tg-client.js'), 'utf8');

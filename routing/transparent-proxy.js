@@ -24407,6 +24407,10 @@ async function handlePmTgVerify(req, res) {
         const sessions = pmLoad();
         const target = sessions.find(s => s.id === id);
         if (!target) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        // TG уже привязан: не занимаем свободный TG из пула зря.
+        if (!String(body.tgPhone || '').trim() && (target.tgPhone || target.tgLinked) && !pmSessionNeedsTg(target)) {
+            return jsonRes(res, 200, { ok: true, already: true, linked: true, tgPhone: target.tgPhone || null });
+        }
         let tgPhone = String(body.tgPhone || '').trim() || (target.tgPhone ? String(target.tgPhone) : '');
         if (!tgPhone) tgPhone = pmPickFreeTgPhone(sessions) || '';
         if (!tgPhone) return jsonRes(res, 400, { error: 'нет свободного живого TG в пуле' });
@@ -24417,14 +24421,15 @@ async function handlePmTgVerify(req, res) {
             onLinked: () => {
                 const latest = pmLoad();
                 const cur = latest.find(s => s.id === id);
-                if (cur) { cur.tgPhone = String(tgPhone); pmSave(latest); }
+                if (cur) { cur.tgPhone = String(tgPhone); cur.tgLinked = true; pmSave(latest); }
             },
         });
         // На успехе снимаем флаг tgRequired и обновляем квоту свежим чтением.
         const latest = pmLoad();
         const cur = latest.find(s => s.id === id);
         if (cur && r.ok) {
-            cur.tgPhone = String(tgPhone);
+            if (r.already) cur.tgLinked = true;
+            else { cur.tgPhone = String(tgPhone); cur.tgLinked = true; }
             delete cur.tgRequired;
             pmSave(latest);
             try {
@@ -24470,7 +24475,7 @@ async function pmTgVerifyAllRun() {
                     onLinked: () => {
                         const latest = pmLoad();
                         const cur = latest.find(s => s.id === target.id);
-                        if (cur) { cur.tgPhone = String(tgPhone); pmSave(latest); }
+                        if (cur) { cur.tgPhone = String(tgPhone); cur.tgLinked = true; pmSave(latest); }
                     },
                 });
             }
@@ -24479,7 +24484,8 @@ async function pmTgVerifyAllRun() {
                 const latest = pmLoad();
                 const cur = latest.find(s => s.id === target.id);
                 if (cur) {
-                    cur.tgPhone = String(tgPhone);
+                    if (r.already) cur.tgLinked = true;
+                    else { cur.tgPhone = String(tgPhone); cur.tgLinked = true; }
                     delete cur.tgRequired;
                     pmSave(latest);
                     try {

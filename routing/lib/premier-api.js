@@ -109,7 +109,8 @@ function applyResult(target, result, now = Date.now()) {
     if (result.error) target.quotaError = result.error; else delete target.quotaError;
     target.authRequired = !!result.authRequired;
     // Telegram-подписка: отдельный флаг, не authRequired и не dead-ключ.
-    if (result.telegramRequired) target.tgRequired = true; else if (result.ok || result.quota) delete target.tgRequired;
+    if (result.telegramRequired) { target.tgRequired = true; delete target.tgLinked; }
+    else if (result.ok || result.quota) { delete target.tgRequired; target.tgLinked = true; }
 }
 function siteCookieHeader(cookies, now = Date.now()) {
     // Premier browser cookies may still live on either domain. A Cookie header is

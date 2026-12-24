@@ -475,6 +475,7 @@ nous/gh-sessions/
 inferway/profiles/
 inferway/sessions/
 inferway/gh-sessions/
+inferway/camoufox-profiles/
 # Malibu: пул (живые mp_-ключи), профили с сессией GitHub и снимки входа — вне git.
 # routing/malibu-modelmap.json — безопасный конфиг маппинга, его коммитим.
 routing/malibu-sessions.json

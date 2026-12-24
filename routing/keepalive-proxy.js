@@ -41,6 +41,7 @@ const http = require('http');
 const https = require('https');
 const net = require('net');
 const path = require('path');
+const crypto = require('crypto');
 const { PassThrough } = require('stream');
 const evStore = require('./event-store.js');
 
@@ -298,6 +299,73 @@ function spreadKey(tried) {
         log(`KEY_SPREAD: запрос уходит на ключ пула ***${k.slice(-6)} (живых в пуле ${keys.length})`);
     }
     return k;
+}
+
+// 🔒 ЛИПКИЙ СПРЕД (KEY_STICKY_SPREAD=1, только там где лимит привязан к ключу, а кэш
+// важен): новый диалог закрепляется за менее занятым живым ключом пула и ВЕСЬ идёт туда,
+// чтобы `prompt_cache_key` и прогретый префикс не размазывались по разным ключам.
+// Круговой KEY_SPREAD (выше) для этого не годится: он крутит ключи на каждый запрос и
+// рушит процент попаданий в кэш. При 429 закреплённый ключ снимается и диалог
+// переезжает на другой (см. ветку exact-ретрая).
+const KEY_STICKY_SPREAD = process.env.KEY_STICKY_SPREAD === '1' || process.env.CUSTOM_PROVIDER_ID === 'xingchi';
+const STICKY_TTL_MS = 6 * 60 * 60 * 1000;
+const STICKY_MAX = 512;
+const stickySessions = new Map();   // отпечаток диалога → { key, at }
+function stickyFingerprint(req, bodyBuf) {
+    const h = (req && req.headers) || {};
+    const sid = String(h['x-session-id'] || '').trim();
+    if (sid) return 'sid:' + crypto.createHash('sha1').update(sid).digest('hex').slice(0, 20);
+    let j = null;
+    try { j = JSON.parse(bodyBuf.toString('utf8')); } catch { return ''; }
+    if (!j || typeof j !== 'object') return '';
+    const meta = j.metadata;
+    const raw = meta && (meta.session_id || meta.sessionId || meta.user_id);
+    if (raw) {
+        let s = String(raw);
+        try { const p = JSON.parse(s); s = String(p.session_id || p.sessionId || s); } catch { /* не JSON — как есть */ }
+        if (s.trim()) return 'meta:' + crypto.createHash('sha1').update(s.trim()).digest('hex').slice(0, 20);
+    }
+    const sys = typeof j.system === 'string' ? j.system.slice(0, 2000) : JSON.stringify(j.system || '').slice(0, 2000);
+    const msgs = Array.isArray(j.messages) ? j.messages : [];
+    const firstUser = msgs.find(m => m && m.role === 'user');
+    const head = JSON.stringify((firstUser && firstUser.content) || '').slice(0, 500);
+    if (!sys && !head) return '';
+    return 'h:' + crypto.createHash('sha1').update(sys + '|' + head).digest('hex').slice(0, 20);
+}
+function stickyKeyFor(fp) {
+    if (!KEY_STICKY_SPREAD || !SESSIONS_FILE || !fp) return '';
+    const rows = activeKeyLib.poolAccounts(SESSIONS_FILE)
+        .filter(x => x && x.api_key && String(x.api_key).trim() && x.status !== 'dead');
+    const keys = [...new Set(rows.map(x => String(x.api_key).trim()))];
+    if (keys.length <= 1) return '';
+    const now = Date.now();
+    const hit = stickySessions.get(fp);
+    if (hit && now - hit.at <= STICKY_TTL_MS && keys.includes(hit.key)) {
+        hit.at = now;
+        return hit.key;
+    }
+    if (hit) stickySessions.delete(fp);
+    // Новый диалог — ключ с наименьшим числом закреплённых диалогов, при равенстве жирнее.
+    const counts = new Map(keys.map(k => [k, 0]));
+    for (const v of stickySessions.values()) {
+        if (now - v.at <= STICKY_TTL_MS && counts.has(v.key)) counts.set(v.key, counts.get(v.key) + 1);
+    }
+    const bal = k => {
+        const row = rows.find(x => String(x.api_key).trim() === k);
+        const n = Number(row && row.balance);
+        return Number.isFinite(n) ? n : 0;
+    };
+    const pick = keys.slice().sort((a, b) => counts.get(a) - counts.get(b) || bal(b) - bal(a))[0];
+    if (!pick) return '';
+    stickySessions.set(fp, { key: pick, at: now });
+    while (stickySessions.size > STICKY_MAX) stickySessions.delete(stickySessions.keys().next().value);
+    log(`STICKY_SPREAD: новый диалог → ключ пула ***${pick.slice(-6)} (живых ${keys.length})`);
+    return pick;
+}
+function stickyReassign(fp, key) {
+    if (!KEY_STICKY_SPREAD || !fp || !key) return;
+    stickySessions.set(fp, { key, at: Date.now() });
+    while (stickySessions.size > STICKY_MAX) stickySessions.delete(stickySessions.keys().next().value);
 }
 
 // Группа аккаунта по его ключу — из пула (`group` пишет дашборд из /api/user/self).
@@ -2361,7 +2429,7 @@ function isFastFail5xx(status, buf, elapsedMs) {
 // на счету. Ни одна метка ниже это не ловила (`今日份已用光` - не `额度已用完`, а в
 // `Today's Astra allowance` между `day's` и `allowance` стоит слово) - 403 уезжал в
 // Claude Code как «Upstream request failed», хотя в пуле три аккаунта с квотой.
-const OUT_OF_BALANCE_RE = /insufficient (?:account |user |available )?(?:balance|quota|credit)|existing requests are holding enough credit|exceeds your available credit|credit balance is empty|credit balance is empty|pre[- ]?consumed?\s+quota\s+failed|user\s+quota\s+is\s+not\s+enough|余额不足|额度不足|预扣费额度失败|额度已用完|欠费|(?:day|week|month)'?s allowance|hourly\s+allowance|more than the\s+\$[0-9.]+\s+left in your|need(?:s)? a paid plan|daily message limit|daily\s+limit\s+reached|message limit reached|daily free limit(?:\s*\([^)]*\))?\s+is\s+used\s+up|сообщения\s+(?:на сегодня\s+)?закончились|дневной\s+лимит\s+исчерпан|(?:оставшегося\s+)?дневного\s+лимита\s+не\s+хватает|not\s+enough\s+(?:of\s+)?the\s+daily\s+limit|выберите\s+модель\s+полегче|pick\s+a\s+lighter\s+model|недостаточно\s+средств|astra_daily_limit|今日份已用光|Astra allowance is used up/i;
+const OUT_OF_BALANCE_RE = /insufficient (?:account |user |available )?(?:balance|quota|credit)|existing requests are holding enough credit|exceeds your available credit|credit balance is empty|credit balance is empty|pre[- ]?consumed?\s+quota\s+failed|user\s+quota\s+is\s+not\s+enough|余额不足|额度不足|预扣费额度失败|额度已用完|欠费|(?:day|week|month)'?s allowance|hourly\s+allowance|more than the\s+\$[0-9.]+\s+left in your|need(?:s)? a paid plan|daily message limit|daily\s+limit\s+reached|message limit reached|daily free limit(?:\s*\([^)]*\))?\s+is\s+used\s+up|сообщения\s+(?:на сегодня\s+)?закончились|дневной\s+лимит\s+исчерпан|(?:оставшегося\s+)?дневного\s+лимита\s+не\s+хватает|not\s+enough\s+(?:of\s+)?the\s+daily\s+limit|выберите\s+модель\s+полегче|pick\s+a\s+lighter\s+model|недостаточно\s+средств|astra_daily_limit|今日份已用光|Astra allowance is used up|payment\s+required|free\s+daily\s+allowance|account_benefits_restricted|free\s+text\s+use\s+is\s+temporarily\s+restricted/i;
 // Ключ отозван/забанен — деньги на нём не помогут, аккаунт надо пометить мёртвым.
 // `无效的令牌` = «недействительный токен», `令牌已过期` = «токен истёк».
 // 🔴 `User account is not active` ДОБАВЛЕНО 14.12.2026. Так площадка Xingchi отвечает,
@@ -2398,16 +2466,45 @@ function leftUsd(s) { return moneyNum(s, '用户剩余额度', 'user\\s+quota', 
 // Причина ротации по ответу шлюза: 'out-of-balance' | 'dead' | null.
 // Статус проверяем, чтобы фраза из чужого контекста (эхо тела в 200) не считалась
 // отказом. 402 сюда добавлен на будущее: в HTTP это и есть Payment Required.
-function rotateReason(status, buf) {
+// 23.12.2026: Inferway, исчерпав дневную квоту, отвечает 429 с ОБЩИМ телом
+// `rate_limit_error: Rate limit exceeded.` - ни одной фразы из OUT_OF_BALANCE_RE в нём
+// нет, зато есть заголовки `x-ratelimit-remaining: 0`, `x-ratelimit-limit: 1500000` и
+// `x-ratelimit-reset` на 00:00 UTC (retry-after ~ до полуночи). Раньше такой 429 уходил
+// клиенту как rate limit, хотя это конец квоты аккаунта, и ротация не срабатывала.
+// Смотрим заголовки: ноль остатка при большом лимите токенов (или долгий retry-after) -
+// это исчерпанная квота, а не короткий RPS-лимит.
+function rotateReason(status, buf, headers) {
   // 🪤 429 здесь ОБЯЗАТЕЛЕН, и его отсутствие тихо выключало ротацию у целого класса шлюзов.
   // Живой случай 10.10.2026, vani: план отвечает `429 {"error":{"message":"You have used this
   // week's allowance…"}}` - то есть ЛИМИТ КВОТЫ приходит как 429, а не 402. Без 429 ротация
   // не срабатывала никогда: keepalive брал удержание (ждал до 120с), пул из семи живых
   // аккаунтов стоял нетронутым, а снаружи это выглядело как «шлюз завис».
-  // Отбор по СМЫСЛУ остаётся: 429 ротирует только при совпадении с OUT_OF_BALANCE_RE,
-  // поэтому рядовой rate-limit (too many requests) аккаунт не меняет.
+  // Отбор по СМЫСЛУ остаётся: 429 ротирует только при совпадении с OUT_OF_BALANCE_RE
+  // (или по заголовкам исчерпанной квоты), поэтому рядовой rate-limit аккаунт не меняет.
   if (status !== 401 && status !== 402 && status !== 403 && status !== 429) return null;
+  if (status === 429 && headers) {
+    const remaining = headers['x-ratelimit-remaining'];
+    if (remaining !== undefined && remaining !== null && String(remaining).trim() !== ''
+        && Number(remaining) === 0) {
+      const limit = Number(headers['x-ratelimit-limit']);
+      const retryAfter = Number(headers['retry-after']);
+      if ((Number.isFinite(limit) && limit >= 100000) || (Number.isFinite(retryAfter) && retryAfter >= 3600)) {
+        return 'out-of-balance';
+      }
+    }
+  }
   const s = buf.toString('utf8');
+  // 23.12.2026: Inferway, когда запрошена ПЛАТНАЯ/исчерпанная модель, отвечает 402
+  // billing_error `Payment required ... or switch to <модель>, which has a free daily
+  // allowance`. Это отказ МОДЕЛИ (у аккаунта нет депозита или кончилась квота этой
+  // модели), а не конец квоты аккаунта: ротация аккаунтов не поможет и только сжигает
+  // пул. Живой случай 10:49-10:51 UTC: запрос `inferway/qwen3.8-27b-uncensored` (стал
+  // платным) прокрутил все 9 аккаунтов, каждому обнулив `quota.remaining`, и упёрся в
+  // 403-ограниченный faithfulpho. Позже (20:44 UTC) платформа в подсказке перечислила
+  // другую модель - `switch to inferway/qwen3.8-27b-uncensored`. Поэтому матчим не
+  // конкретный id, а сам оборот «switch to ... which has a free daily allowance».
+  // Возвращаем null - клиент получает честный 402 с подсказкой сменить модель.
+  if (status === 402 && /switch to [a-z0-9/_.-]+,\s*which has a free daily allowance/i.test(s)) return null;
   if (OUT_OF_BALANCE_RE.test(s)) return 'out-of-balance';
   if (DEAD_KEY_RE.test(s)) return 'dead';
   return null;
@@ -2884,6 +2981,7 @@ const server = http.createServer((req, res) => {
   // Субагентский запрос: при 429 пробуем ДРУГОЙ ключ пула, не меняя активный файл.
   let keyOverride = '';
   let keyFallbacks = 0;
+  let stickyFp = '';              // отпечаток диалога для липкого спреда (KEY_STICKY_SPREAD)
   // Отказы Antigravity-канала Gemini плавающие: тот же клиент и та же модель за минуту
   // до и после проходят (замер 07.12.2026 на хабе друга). Повтор того же запроса с
   // задержкой реально вытягивает вызов, поэтому это не ошибка формата, а транзиент.
@@ -3049,6 +3147,12 @@ const server = http.createServer((req, res) => {
   // без повтора — и OpenCode показывал «Upstream request failed.». Тело заморожено,
   // модель и ключ те же: ждём и повторяем ТОТ ЖЕ запрос.
   let exactRateLimitRetries = 0;
+  // 23.12.2026: Xingchi изредка отвечает на живой запрос 404 «Upstream request failed»
+  // (одиночный блип площадки, не отсутствие модели: в каталоге модель есть, в соседних
+  // окнах в ту же минуту 200). Front Door переводит любой 404 в `model_not_found`, и
+  // Hermes пишет «Model '...' isn't available», не повторяя. Повторяем в exact-режиме
+  // другим ключом пула, затем тем же, тот же замороженный запрос.
+  let exactUpstream404Retries = 0;
 
   if (req.method === 'POST' && reqPath.replace(/\?.*$/, '') === '/__drain') return startDrain(res);
   if (!localAdapterCallerAllowed && !req.url.startsWith('/__')) {
@@ -3963,6 +4067,13 @@ const server = http.createServer((req, res) => {
       timeout: cfg.upstreamTimeoutMs,
     }, (upRes) => {
       const status = upRes.statusCode;
+      // Отпечаток ключа, которым реально ушёл запрос: front-door кладёт его в журнал
+      // (`ak`), и балансовый фолбэк Inferway считает расход ПО АККАУНТУ, а не по всему
+      // пулу. Пишем хеш, а не кусок ключа: заголовок уезжает и клиенту.
+      if (sentKey && !res.headersSent) {
+        try { res.setHeader('x-actual-key', crypto.createHash('sha1').update(sentKey).digest('hex').slice(0, 8)); }
+        catch (e) { /* заголовок - подсказка, не обязан работать */ }
+      }
       if (CONN_TRACE && ctrace) log(`${req.method} ${reqPath} ${status} conn: ${fmtConn(ctrace)}`);
       const headers = upRes.headers;
       const isSSE = /text\/event-stream/i.test(String(headers['content-type'] || ''));
@@ -4065,7 +4176,7 @@ const server = http.createServer((req, res) => {
           // пустой аккаунт и 502), отдать клиенту тоже нельзя, пока в пуле есть
           // живые деньги. Просим дашборд подменить активный ключ и повторяем ТОТ ЖЕ
           // запрос — Claude Code видит только успешный ответ.
-          const reason = ROTATE_ON ? rotateReason(status, buf) : null;
+          const reason = ROTATE_ON ? rotateReason(status, buf, headers) : null;
           // Субагентский запрос на 429: свободный ключ пула только для ЭТОГО запроса.
           // Активный файл не меняем - основной ключ владельца остаётся выбранным.
           if (status === 429 && ROTATE_ON && isTierModelName(clientModel) && keyFallbacks < MAX_KEY_FALLBACKS) {
@@ -4185,10 +4296,15 @@ const server = http.createServer((req, res) => {
           // «Upstream request failed.». Сначала берём другой живой ключ пула (для gemini —
           // вне группы default) и повторяем ТОТ ЖЕ запрос; свободного нет — ждём и
           // повторяем тем же ключом. Тело заморожено, не меняется.
-          if (exactMode && status === 429 && /RPS limit|request rate limit/i.test(buf.toString('utf8'))) {
+          // 23.12.2026: Xingchi отвечает `Upstream rate limit exceeded, please retry later`
+          // (429 привязан к КЛЮЧУ: три ключа из 15 в 429, остальные в ту же минуту отдают
+          // 200). Формулировка не матчилась прежним регексом, и 429 уходил клиенту
+          // «Upstream request failed.» без повтора другим ключом пула.
+          // `Upstream rate limit exceeded` ловится здесь наравне с двумя прежними.
+          if (exactMode && status === 429 && !reason && /RPS limit|request rate limit|rate limit exceeded/i.test(buf.toString('utf8'))) {
             if (exactRateLimitRetries < 4) {
               const alt = spareKeyFor(sentKey, triedKeys, spareKeyOptsFor(exactModel));
-              if (alt) { keyOverride = alt; triedKeys.add(alt); }
+              if (alt) { keyOverride = alt; triedKeys.add(alt); stickyReassign(stickyFp, alt); }
               exactRateLimitRetries += 1;
               bonusAttempts += 1;
               activeSet.delete(upReq);
@@ -4292,7 +4408,7 @@ const server = http.createServer((req, res) => {
           // лечит). До 17.09 эта ветка ротации не существовала, и требование владельца
           // «прокси должно отлавливать ошибку и переключать на следующий ключ, а
           // текущий должно переключить» выполнялось только для 401/403.
-          const rotReason = ROTATE_ON ? rotateReason(status, buf) : null;
+          const rotReason = ROTATE_ON ? rotateReason(status, buf, headers) : null;
           if (rotReason) {
             // Ротация уже идёт (её начал параллельный мульти-дубль) - эта попытка
             // просто уходит, как и в ветке выше: запрос доведёт та, что стартует
@@ -4368,6 +4484,32 @@ const server = http.createServer((req, res) => {
           // даже если дашборд лежал и карта на диске осталась прежней.
           log(`${req.method} ${reqPath} ⛔ пул ${upstream.host} пуст по ${wasModel}: тир → ${modelInBody(again.body)}, повторяю`);
           makeUpstream('квота пула');
+        });
+        return;
+      }
+
+      // 23.12.2026: Xingchi изредка отвечает на живой запрос 404 «Upstream request failed»
+      // (одиночный блип площадки, не отсутствие модели: в каталоге модель есть, в соседних
+      // окнах в ту же минуту 200). Front Door переводит любой 404 в `model_not_found`, и
+      // Hermes пишет «Model '...' isn't available», не повторяя. 404 не входит в
+      // shouldRetryStatus, поэтому ловим до прямого проброса и повторяем в exact-режиме
+      // другим ключом пула (затем тем же), тот же замороженный запрос.
+      if (exactMode && status === 404) {
+        drain(() => {
+          if (finished || aborted) { releaseAttemptLease(upReq); return; }
+          const buf = Buffer.concat(chunks, size);
+          if (/Upstream request failed/i.test(buf.toString('utf8')) && exactUpstream404Retries < 3) {
+            exactUpstream404Retries += 1;
+            const alt = spareKeyFor(sentKey, triedKeys, spareKeyOptsFor(exactModel));
+            if (alt) { keyOverride = alt; triedKeys.add(alt); stickyReassign(stickyFp, alt); }
+            bonusAttempts += 1;
+            activeSet.delete(upReq);
+            const wait = 600 * exactUpstream404Retries;
+            log(`${req.method} ${reqPath} exact route: 404 «Upstream request failed» — повтор #${exactUpstream404Retries}${alt ? ' другим ключом пула' : ' тем же ключом'} через ${wait}мс`);
+            setTimeout(() => { if (!aborted && !finished) makeUpstream('upstream 404 retry'); }, wait);
+            return;
+          }
+          forwardBuffered(buf, headers);
         });
         return;
       }
@@ -4733,6 +4875,14 @@ const server = http.createServer((req, res) => {
           log(`${req.method} ${reqPath} gemini/astra: активный ключ группы default — сразу беру ключ пула вне default (ключи ***${String(activeNow).slice(-6)} → ***${String(alt).slice(-6)})`);
         }
       }
+    }
+    // 🔒 Липкий спред: новый диалог закрепляется за ключом пула на всю сессию, чтобы
+    // прогретый prompt_cache_key не размазывался (см. stickyKeyFor). Ставим ПОСЛЕ
+    // групповых правил: явный keyOverride (gemini/default) важнее закрепления.
+    if (KEY_STICKY_SPREAD && !keyOverride) {
+      stickyFp = stickyFingerprint(req, rawBody0);
+      const sticky = stickyKeyFor(stickyFp);
+      if (sticky) { keyOverride = sticky; triedKeys.add(sticky); }
     }
     makeUpstream();
     scheduleHedge();
@@ -5567,12 +5717,14 @@ if (process.argv[2] === 'selftest') {
   // 🔴 18.12.2026: `429 RPS limit exceeded` и `429 request rate limit exceeded` от вендора.
   // В exact-режиме (боевой путь front door) любой не-200 раньше уходил клиенту без повтора,
   // и OpenCode видел «Upstream request failed.». Повтор того же замороженного тела.
-  assert.ok(/if \(exactMode && status === 429 && \/RPS limit\|request rate limit\/i\.test\(buf\.toString\('utf8'\)\)\)/.test(holdSrc),
+  assert.ok(/if \(exactMode && status === 429 && !reason && \/RPS limit\|request rate limit\|rate limit exceeded\/i\.test\(buf\.toString\('utf8'\)\)\)/.test(holdSrc),
     'exact-режим снова отдаёт 429 rate limit клиенту без повтора');
   assert.ok(/exactRateLimitRetries < 4/.test(holdSrc),
     'у повтора 429 rate limit должен быть конечный бюджет');
   assert.ok(/exactRateLimitExhausted\(\)/.test(holdSrc),
     'после исчерпания повторов 429 уходит клиенту честным 429, а не 503/обрывом');
+  assert.ok(/if \(exactMode && status === 404\) \{[\s\S]{0,800}?Upstream request failed[\s\S]{0,300}?exactUpstream404Retries < 3/.test(holdSrc),
+    'exact-режим снова отдаёт transient 404 «Upstream request failed» как model_not_found без повтора');
   // 🔴 18.12.2026: групповая политика AgentRouter (DeepSeek → default-ключи, Gemini → core).
   // Включённая политика обязана выбирать ключ по группе; выключенная — вести себя как раньше.
   {
@@ -5620,7 +5772,7 @@ if (process.argv[2] === 'selftest') {
   // меняет наш же keepalive. Пока ветка 402 была закрыта `!exactMode`, пул из пяти
   // аккаунтов по $0.10 стоял нетронутым, а клиент получал 402 (живой случай 24.11).
   // Подмена МОДЕЛИ в exact запрещена и проверяется отдельным утверждением ниже.
-  assert.ok(/if \(status === 402\) \{[\s\S]{0,4000}?const rotReason = ROTATE_ON \? rotateReason\(status, buf\) : null;/.test(holdSrc),
+  assert.ok(/if \(status === 402\) \{[\s\S]{0,4000}?const rotReason = ROTATE_ON \? rotateReason\(status, buf(?:, headers)?\) : null;/.test(holdSrc),
     'ветка 402 достижима и в exact-маршруте: иначе авторотация аккаунта молча не работает');
   assert.ok(/if \(exactMode\) \{[\s\S]{0,300}?подмены модели нет, отдаю ошибку клиенту/.test(holdSrc),
     'уход из пула подменой модели в exact запрещён: он меняет тело запроса');
@@ -5641,7 +5793,7 @@ if (process.argv[2] === 'selftest') {
   // «по деньгам» жила только в ветке `shouldRetryStatus`, куда 402 не входит по канону
   // 15.09. Фича выглядела написанной и не срабатывала ни разу - поэтому здесь проверяется
   // именно достижимость: 402-ветка обязана сама звать rotateReason и tryRotate.
-  assert.ok(/const rotReason = ROTATE_ON \? rotateReason\(status, buf\) : null;/.test(holdSrc),
+  assert.ok(/const rotReason = ROTATE_ON \? rotateReason\(status, buf(?:, headers)?\) : null;/.test(holdSrc),
     'ветка 402 сама разбирает текст отказа — иначе ротация на Odyssey недостижима');
   assert.ok(/if \(rotReason\) \{[\s\S]{0,400}?tryRotate\(upReq, rotReason, buf, status, sentKey/.test(holdSrc),
     'ветка 402 сама зовёт подмену аккаунта, а не только логирует отказ');

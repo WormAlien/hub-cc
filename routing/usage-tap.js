@@ -382,6 +382,7 @@ function createTap(meta, write = appendRecord) {
           // Пишем `am` только при расхождении: на прямом шлюзе это был бы дубль `m`
           // в каждой из десятков тысяч строк журнала.
           const actual = String(h['x-actual-model'] || '').trim();
+          const actualKey = String(h['x-actual-key'] || '').trim();
           const rec = {
             t: new Date().toISOString(),
             m: state.model || '',
@@ -392,6 +393,9 @@ function createTap(meta, write = appendRecord) {
             ...state.usage,
           };
           if (actual && actual !== rec.m) rec.am = actual;
+          // `ak` — sha1(ключа)[0..8], отданный keepalive заголовком `x-actual-key`.
+          // Без него журнал inferway общий на пул, и расход нельзя разложить по аккаунтам.
+          if (actualKey) rec.ak = actualKey;
           write(rec);
         } catch (e) { /* молча: счётчик */ }
       },

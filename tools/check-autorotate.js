@@ -491,7 +491,7 @@ async function main() {
     //     пустых ретрая и 502. Ровно так и было до ротации.
     {
         const branch = kaSrc.indexOf('if (shouldRetryStatus(status)) {');
-        const reason = kaSrc.indexOf('rotateReason(status, buf)', branch);
+        const reason = kaSrc.indexOf('rotateReason(status, buf', branch);
         const transient = kaSrc.indexOf('isTransientBody(status, buf)', branch);
         check(branch > 0 && reason > 0 && reason < transient,
             'в ветке ответа rotateReason проверяется раньше isTransientBody');

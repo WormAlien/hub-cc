@@ -42,6 +42,56 @@ function userSessionOf(cookies) {
     return c ? c.value : null;
 }
 
+function githubCookieSig(cookies) {
+    return (cookies || []).filter(isGithubCookie)
+        .map(c => `${c.domain || ''}|${c.name}=${c.value}`)
+        .sort().join(';');
+}
+
+// Свежий GitHub-вход должен лечь не только в gh-sessions и общий снимок, но и в
+// <module>/sessions/<label>.json: именно его читает open-session.js перед навигацией.
+//
+// 22.12.2026: gh-live-capture писал только gh-sessions/<label>.json, а open-session
+// продолжал сеять старый 13-кучный seed. Свежая 16-кучная сессия из ручного входа
+// перекрывалась старым user_session, и GitHub снова просил пароль.
+//
+// Полный импортированный снимок (без seed:'github', например из Camoufox или share)
+// не затираем: в нём куки Clerk/панели. Обновляем в нём только github-куки.
+function writeModuleSeed(moduleDir, label, cookies, opts = {}) {
+    const keep = (cookies || []).filter(isGithubCookie);
+    if (!keep.length) return { written: false, why: 'в контексте нет github-кук' };
+    const sessionsDir = path.join(moduleDir, 'sessions');
+    const file = path.join(sessionsDir, label + '.json');
+    let cur = null;
+    try { cur = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* файла нет или битый */ }
+    const keepSig = githubCookieSig(keep);
+    if (cur && cur.seed !== 'github' && Array.isArray(cur.cookies)) {
+        const curGh = cur.cookies.filter(isGithubCookie);
+        const others = cur.cookies.filter(c => !isGithubCookie(c));
+        if (githubCookieSig(curGh) === keepSig) return { written: false, same: true, merged: true, file };
+        const next = { ...cur, cookies: [...others, ...keep], ghSyncedAt: new Date().toISOString() };
+        durableWriteJson(file, next);
+        return { written: true, merged: true, count: keep.length, file };
+    }
+    if (cur && cur.seed === 'github' && githubCookieSig(cur.cookies) === keepSig) {
+        return { written: false, same: true, merged: false, file };
+    }
+    const login = opts.ghLogin
+        || (keep.find(c => c.name === 'dotcom_user') || {}).value
+        || (cur && cur.ghLogin) || null;
+    const origins = Array.isArray(opts.origins)
+        ? opts.origins
+        : (cur && Array.isArray(cur.origins) ? cur.origins : []);
+    durableWriteJson(file, {
+        seed: 'github',
+        ghLogin: login,
+        seededAt: new Date().toISOString(),
+        cookies: keep,
+        origins,
+    });
+    return { written: true, merged: false, count: keep.length, file };
+}
+
 // Пул провайдера: массив записей либо {sessions:[…]}. Нужен ровно один факт — какой
 // GitHub привязан к записи (поле ghId), чтобы обновить и общий снимок.
 function ghIdForLabel(poolFile, label) {
@@ -182,6 +232,9 @@ function makeCapture({ label, moduleDir, poolFile }) {
         // менеджере при этом dead/cooldown.
         if (live === savedUserSession()) {
             const login = ((cookies || []).find(c => c.name === 'dotcom_user') || {}).value || null;
+            // Лечим и уже накопившийся разрыв: gh-sessions свежий, а seed в
+            // <module>/sessions отстал (как раз случай backmountai 22.12).
+            try { writeModuleSeed(moduleDir, label, cookies, { ghLogin: login }); } catch { /* не блокируем */ }
             const ghId = resolveGhId(login);
             if (ghId) {
                 // Копия профиля уже свежая — но это про ЭТОТ шлюз. Общий снимок мог не
@@ -200,11 +253,12 @@ function makeCapture({ label, moduleDir, poolFile }) {
         try {
             const n = writeBackup(cookies);
             // Раньше здесь стоял early-return на `!n`, и при одних лишь сессионных куках
-            // общий снимок не писался вовсе. Теперь `n` — только для лога: снимок
+            // общий снимок не писался вовсе. Теперь `n` - только для лога: снимок
             // обязан быть записан, если в контексте есть живая user_session.
             if (!n && !live) return false;
-            if (!quiet) console.log(`🐙 ручной вход в GitHub сохранён (${n} кук) — чек-ин сможет его вернуть`);
+            if (!quiet) console.log(`🐙 ручной вход в GitHub сохранён (${n} кук) - чек-ин сможет его вернуть`);
             const login = ((cookies || []).find(c => c.name === 'dotcom_user') || {}).value || null;
+            try { writeModuleSeed(moduleDir, label, cookies, { ghLogin: login }); } catch { /* seed обновится при открытии */ }
             const ghId = resolveGhId(login);
             if (ghId && await writeShared(context, ghId, cookies)) {
                 if (!quiet) console.log(`   общий снимок ${ghId}${login ? ` (${login})` : ''} обновлён — новые профили заселятся этой сессией`);
@@ -247,4 +301,4 @@ function makeCapture({ label, moduleDir, poolFile }) {
     return { captureOnce, holdOpen, backupFile };
 }
 
-module.exports = { makeCapture, isGithubCookie, userSessionOf, ghIdForLabel, ghIdByLogin, POLL_MS };
+module.exports = { makeCapture, isGithubCookie, userSessionOf, ghIdForLabel, ghIdByLogin, writeModuleSeed, POLL_MS };

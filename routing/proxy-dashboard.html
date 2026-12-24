@@ -27057,15 +27057,25 @@ function iwPoolStats(sessions) {
   let live = 0, dead = 0, total = 0;
   let sumBalance = 0, sumGrant = 0, withBalance = 0, deadBalance = 0;
   // 🔴 Запас Inferway - ДНЕВНЫЕ ТОКЕНЫ, а не деньги. У площадки нет долларового баланса
-  // вовсе (квота моделей: Qwen3.8 600k + Qwen4 2M на Free). Бэкенд кладёт в `balance`
+  // вовсе (квота Free: Qwen4 35B-A3B Uncensored 1.5M/сутки; с 23.12.2026 только эта
+  // модель). Бэкенд кладёт в `balance`
   // процент остатка, и старая формула Σbalance/Σgrant давала на вкладке «2000% запаса».
   // Считаем по `quota`, как у Malibu; `balance`/`grant` оставлены только как фолбэк.
   let qRem = 0, qLim = 0, qKnown = 0;
+  // Сброс дневной квоты - 00:00 UTC. Снимок кабинета старше этой границы - вчерашние
+  // сутки (0 left), после сброса он врёт: такие записи в шкалу пула не берём, пока их
+  // не перечитали из кабинета.
+  const now = Date.now();
+  const dayStart = now - (now % 86400000);
   for (const s of (sessions || [])) {
     total++;
     if (s.status === 'live') live++;
     else if (s.status === 'dead') dead++;
-    if (s.quota && s.quota.unit === 'tokens' && Number.isFinite(s.quota.remaining) && Number.isFinite(s.quota.limit) && s.quota.limit > 0) {
+    const qAt = s.quota && s.quota.cabinetReadAt ? Date.parse(s.quota.cabinetReadAt) : NaN;
+    const qStale = Number.isFinite(qAt) && qAt < dayStart;
+    // Бенефит отключён до сброса UTC (403 account_benefits_restricted): в шкалу не берём.
+    const restricted = s.benefitsRestrictedUntil && Date.parse(s.benefitsRestrictedUntil) > now;
+    if (s.quota && s.quota.unit === 'tokens' && Number.isFinite(s.quota.remaining) && Number.isFinite(s.quota.limit) && s.quota.limit > 0 && !qStale && !restricted) {
       qRem += s.quota.remaining; qLim += s.quota.limit; qKnown++;
     }
     if (balanceUsable(s)) {
@@ -27095,8 +27105,8 @@ function renderIwGauge() {
       st.qKnown ? '' : (st.withBalance ? `<span class="text-faint">${st.withBalance} с замером</span>` : ''),
     ].filter(Boolean).join(''),
     note: st.qKnown
-      ? 'Шкала - дневная бесплатная квота токенов (Σ осталось / Σ лимит по моделям Qwen). Сброс 00:00 UTC. Цифра - расчёт по журналу хаба: ключом квота не читается (/v1/usage → 401), точную смотри в кабинете кнопкой 🌐.'
-      : 'Активация → keepalive http://localhost:20197 → api.inferway.ai (напрямую). Дневные квоты (Qwen3.8 600k + Qwen4 2M) читаются только расчётом по журналу - ключом ручки квоты нет.',
+      ? 'Шкала - дневная бесплатная квота токенов (Qwen4 35B-A3B Uncensored, 1.5M/сутки). Сброс 00:00 UTC. Цифра - расчёт по журналу хаба: ключом квота не читается (/v1/usage → 401), точную смотри в кабинете кнопкой 🌐.'
+      : 'Активация → keepalive http://localhost:20197 → api.inferway.ai (напрямую). Дневная квота (Qwen4 1.5M) читается только расчётом по журналу - ключом ручки квоты нет.',
   });
 }
 
@@ -27124,28 +27134,60 @@ async function loadIwSessions(probe) {
 // хаба. Поэтому на открытии рисуем то, что есть, а кабинет дочитываем фоном - один раз
 // за загрузку страницы и только если снимок старше получаса. Это дорого (Chromium 15-25 с),
 // поэтому не на каждом тике и не в блокирующем await.
+// Запись квоты битая, если верхние remaining/used/limit расходятся с byModel
+// (23.12.2026 старый moneyRotate обнулил quota.remaining у всех аккаунтов, а byModel
+// остался с 1.5M). Такую запись лечим чтением кабинета.
+function iwQuotaMismatch(s) {
+  const q = s && s.quota;
+  if (!q || q.unit !== 'tokens' || !Array.isArray(q.byModel) || !q.byModel.length) return false;
+  const sumRem = q.byModel.reduce((a, m) => a + (Number(m.remaining) || 0), 0);
+  const sumUsed = q.byModel.reduce((a, m) => a + (Number(m.used) || 0), 0);
+  return (Number.isFinite(q.remaining) && Math.abs(sumRem - q.remaining) > 1000)
+    || (Number.isFinite(q.used) && Math.abs(sumUsed - q.used) > 1000);
+}
 const IW_CABINET_AUTO_TTL_MS = 30 * 60 * 1000;
-let iwCabinetAutoStarted = false;
+let iwCabinetAutoRunning = false;
+let iwCabinetBusyKey = null;
+// Ключи, которые авточитка уже пробовала в этой вкладке: один проход на ключ, иначе
+// после сброса 00:00 UTC (все снимки вчерашние) каждые 15 с поднимался бы Chromium.
+const iwCabinetAutoTried = new Set();
 async function iwAutoCabinetRead() {
-  if (iwCabinetAutoStarted) return;
+  if (iwCabinetAutoRunning) return;
   const list = (state.inferway || []).filter(s => isRealKey(s.api_key) && s.status !== 'dead');
   if (!list.length) return;
   const now = Date.now();
-  const stale = list.filter(s => {
-    const t = s.quotaCabinet && Date.parse(s.quotaCabinet.readAt || '');
-    return !Number.isFinite(t) || (now - t) > IW_CABINET_AUTO_TTL_MS;
-  });
+  const dayStart = now - (now % 86400000);
+  // Протухшим считаем вчерашний снимок (до 00:00 UTC) и отсутствие снимка. После сброса
+  // квоты вчерашний показывает 0 left, хотя площадка уже налила новые 1.5M.
+  const stale = list
+    .map(s => {
+      const t = s.quotaCabinet && Date.parse(s.quotaCabinet.readAt || '');
+      return { s, t, staleDay: Number.isFinite(t) && t < dayStart, mismatch: iwQuotaMismatch(s) };
+    })
+    .filter(x => (x.staleDay || !Number.isFinite(x.t) || x.mismatch) && !iwCabinetAutoTried.has(x.s.api_key))
+    .sort((a, b) => (Number(b.mismatch) - Number(a.mismatch)) || (Number(b.staleDay) - Number(a.staleDay)) || (Number(b.s.active) - Number(a.s.active)))
+    .map(x => x.s);
   if (!stale.length) return;
-  iwCabinetAutoStarted = true;
-  const s = stale[0];
+  iwCabinetAutoRunning = true;
+  let ok = 0;
   try {
-    const res = await fetch('/__switch/api/iw/balance?cabinet=1&api_key=' + encodeURIComponent(s.api_key));
-    const data = await res.json();
-    if (data && data.status === 'live' && data.quota) {
+    // Один аккаунт за тик (5-6 с Chromium): не блокируем таблицу и не плодим процессы.
+    const s = stale[0];
+    iwCabinetAutoTried.add(s.api_key);
+    iwCabinetBusyKey = s.api_key;
+    try {
+      const res = await fetch('/__switch/api/iw/balance?cabinet=1&api_key=' + encodeURIComponent(s.api_key));
+      const data = await res.json();
+      if (data && data.status === 'live' && data.quota) ok++;
+    } catch { /* тихо: журнальная цифра уже на экране */ }
+    finally { iwCabinetBusyKey = null; }
+    if (ok) {
       await loadIwSessions(false);
-      toast('🖥 квоты обновлены из кабинета', 'success', 3000);
+      toast('🖥 квота обновлена из кабинета', 'success', 3000);
     }
-  } catch { /* тихо: журнальная цифра уже на экране */ }
+  } finally {
+    iwCabinetAutoRunning = false;
+  }
 }
 
 async function loadIwSessionsLight() {
@@ -27158,6 +27200,7 @@ async function loadIwSessionsLight() {
     renderIw();
     renderIwGauge();
     paintSideBalance();   // сайдбар: цифра активного аккаунта и пул — из тех же данных
+    iwAutoCabinetRead();  // после сброса квоты 00:00 UTC - дотянуть вчерашние снимки
   } catch (e) { /* молча — следующий тик повторит */ }
 }
 async function loadIwModels(force) {
@@ -27180,13 +27223,14 @@ async function loadIwModels(force) {
   $('iw-models-list').innerHTML = `<span class="text-[10px] text-faint">${esc(lastNote)} · все ключи не вернули моделей</span>`;
 }
 
-// Какие модели Inferway идут по БЕСПЛАТНОМУ каналу - замер 13.12.2026, по заголовку
-// `x-inferway-admission-lane` в живом ответе. Бесплатны ровно две, и это те же две,
-// на которые выданы дневные квоты (Qwen3.8 600k и Qwen4 2M). Остальные каталог отдаёт,
-// но обслуживает по платному каналу (`lane: paid`) - то есть они тратят депозит, а не
-// Free-квоту. Это НЕ признак недоступности: без депозита они просто не пройдут.
+// Какие модели Inferway идут по БЕСПЛАТНОМУ каналу - по заголовку
+// `x-inferway-admission-lane` в живом ответе. 23.12.2026 (13:00 UTC) площадка
+// оставила бесплатный канал только у `qwen/qwen4-35b-a3b-uncensored` (1.5M/сутки).
+// `inferway/qwen3.8-27b-uncensored` теперь ПЛАТНАЯ: живой замер по всем ключам пула -
+// 402 `billing_error: Payment required ... switch to qwen/qwen4-35b-a3b-uncensored` (у
+// WormAlien с депозитом $0.02 проходит 200 lane=paid). В FREE-бейдже его быть не должно,
+// иначе вкладка обещает бесплатный канал, которого нет.
 const IW_FREE_LANE = new Set([
-  'inferway/qwen3.8-27b-uncensored',
   'qwen/qwen4-35b-a3b-uncensored',
 ]);
 
@@ -27335,11 +27379,10 @@ function renderIw() {
 }
 
 function iwBalanceCell(s, kJ) {
-  // Дневные квоты Inferway - ДВА независимых счётчика токенов, а не деньги и не общий пул:
-  // 600,000 у `Qwen3.8 27B Uncensored` и 2,000,000 у `Qwen4 35B-A3B Uncensored`. В кабинете
-  // (`/console/usage`) они показаны раздельно, поэтому и здесь - по строке на модель, без
-  // суммы «2.6M»: сумма читается как ОДИН общий запас, а потратить квоту Qwen4 на Qwen3.8
-  // нельзя.
+  // Дневная квота Inferway - один счётчик токенов: 1,500,000 token-equivalents у
+  // `Qwen4 35B-A3B Uncensored` (с 23.12.2026 площадка оставила бесплатную квоту только
+  // на неё, а Qwen3.8 стал алиасом на ту же модель). В кабинете (`/console/usage`)
+  // показана одна карточка, поэтому и здесь - одна строка, без сумм по «двум моделям».
   //
   // 🪤 До 13.12.2026 здесь стоял общий `newapiBalanceCell`, а бэкенд кладёт в `balance`
   // ПРОЦЕНТ остатка (шкала пула и авторотация сравнивают шлюзы одним числом). Ячейка
@@ -27357,20 +27400,32 @@ function iwBalanceCell(s, kJ) {
     // /console/usage), `журнал` - наш расчёт по token-usage.jsonl, он не видит трафик
     // мимо хаба. Это разные числа, и владелец должен видеть, какое перед ним.
     const fromCabinet = s.balanceSource === 'cabinet';
-    const tip = (fromCabinet
-      ? 'Точная дневная квота из кабинета Inferway (/console/usage, под сессией Clerk).'
-      : 'Дневная квота Inferway, расчёт по журналу хаба с 00:00 UTC: трафик мимо хаба (телефон, чужой клиент) здесь не виден.')
+    const cabAt = s.quota && s.quota.cabinetReadAt ? new Date(s.quota.cabinetReadAt) : null;
+    const cabAtTxt = cabAt && Number.isFinite(cabAt.getTime())
+      ? `${String(cabAt.getDate()).padStart(2, '0')}.${String(cabAt.getMonth() + 1).padStart(2, '0')} ${String(cabAt.getHours()).padStart(2, '0')}:${String(cabAt.getMinutes()).padStart(2, '0')}`
+      : '';
+    // Снимок кабинета до 00:00 UTC - вчерашние сутки. Такую квоту бэкенд уже не отдаёт
+    // (после сброса идёт журнал или свежий кабинет), но старая запись в state может
+    // остаться до перечитки - помечаем, чтобы не читать «0 left» как сегодняшний остаток.
+    const qDayStart = Date.now() - (Date.now() % 86400000);
+    const qStaleDay = fromCabinet && cabAt && Number.isFinite(cabAt.getTime()) && cabAt.getTime() < qDayStart;
+    const tip = (qStaleDay
+      ? `Снимок кабинета от ${cabAtTxt} - вчерашние сутки (сброс квоты был в 00:00 UTC). Клик = прочитать кабинет заново.`
+      : fromCabinet
+      ? `Точная дневная квота из кабинета Inferway (/console/usage, под сессией Clerk)${cabAtTxt ? `, прочитано ${cabAtTxt}` : ''}. Клик = прочитать кабинет заново.`
+      : 'Дневная квота Inferway, расчёт по журналу хаба с 00:00 UTC по этому аккаунту: трафик мимо хаба (телефон, чужой клиент) здесь не виден.')
       + `${reset}\n` + models.map(m => `${m.model}: ${exact(m)}`).join('\n')
       + (Number.isFinite(Number(q.walletUsd)) ? `\nКошелёк: $${Number(q.walletUsd).toFixed(2)}` : '')
-      + '\nМетки Qwen3.8 и Qwen4 не складываются: это два отдельных лимита. Клик = прочитать кабинет заново (15-25 с).';
+      + '\nКвота одна на аккаунт (Qwen4, 1.5M token-equivalents/сутки). Клик = прочитать кабинет заново (15-25 с).';
     // Числа - ТОЧНЫЕ, как в кабинете (`599,972 left`), а не округлённые до `600k`:
     // разница в 28 токенов и есть ответ на вопрос «почему не полный лимит».
     const rows = models.map(m => `<span class="inline-flex items-baseline gap-1 whitespace-nowrap" title="${esc(`${m.model}: ${exact(m)}`)}">`
       + `<span class="text-faint">${esc(String(m.model).replace(/\s*(Uncensored|27B|35B-A3B)$/g, '').trim() || m.model)}</span>`
-      + `<span class="font-mono font-semibold ${colorOf(m)}">${Math.round(m.rem).toLocaleString('en-US')} left</span></span>`);
+      + `<span class="font-mono font-semibold ${qStaleDay ? 'text-faint line-through' : colorOf(m)}">${Math.round(m.rem).toLocaleString('en-US')} left</span></span>`);
+    const srcLabel = qStaleDay ? 'вчера' : (fromCabinet ? `кабинет${cabAtTxt ? ' ' + cabAtTxt.slice(6) : ''}` : 'журнал');
     return `<span class="inline-flex flex-col items-center gap-0.5" title="${esc(tip)}">`
       + `<button onclick='iwCheckBalance(${kJ})' class="inline-flex flex-col items-center gap-0.5 leading-none hover:opacity-80">${rows.join('')}</button>`
-      + `<span class="font-mono text-[9px] ${fromCabinet ? 'text-azure/80' : 'text-muted'} leading-none mt-0.5">${fromCabinet ? 'кабинет' : 'журнал'} · по моделям</span>${balanceFreshMark(s)}</span>`;
+      + `<span class="font-mono text-[9px] ${qStaleDay ? 'text-amber/80' : (fromCabinet ? 'text-azure/80' : 'text-muted')} leading-none mt-0.5">${srcLabel} · по моделям</span>${balanceFreshMark(s)}</span>`;
   }
   return newapiBalanceCell(s, kJ, 'iw');
 }
@@ -27571,6 +27626,10 @@ async function iwPing(api_key) {
 
 async function iwCheckBalance(api_key) {
   try {
+    // Второй Chromium на тот же ключ (авточитка или двойной клик) не запускаем: профиль
+    // занят, read-usage всё равно копирует его и занимает 15-25 с впустую.
+    if (iwCabinetBusyKey === api_key) return toast('🖥 кабинет этого аккаунта уже читается…', 'info', 2500);
+    iwCabinetBusyKey = api_key;
     toast('💰 читаю кабинет Inferway (браузер профиля, 15-25 с)…', 'info', 6000);
     const res = await fetch('/__switch/api/iw/balance?cabinet=1&api_key=' + encodeURIComponent(api_key));
     const data = await res.json();
@@ -27606,6 +27665,7 @@ async function iwCheckBalance(api_key) {
     else if (data.status === 'dead') toast('🔴 ключ мёртв', 'error', 3000);
     else toast('⚪ не удалось посчитать: ' + (data.error || 'неизвестно'), 'warn', 4000);
   } catch (e) { toast('balance: ' + e.message, 'error'); }
+  finally { if (iwCabinetBusyKey === api_key) iwCabinetBusyKey = null; }
 }
 async function iwCheckAllBalances() {
   $('iw-list').innerHTML = `<div class="p-12 text-center text-amber text-xs">💳 считаю балансы всех ключей…</div>`;

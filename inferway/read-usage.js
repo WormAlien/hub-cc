@@ -68,7 +68,9 @@ function parseUsageText(text) {
     // Карточки идут парами: «<модель> ... <N> used today · <M> tokens ... in all ... <K> left».
     // Точнее: в DOM текст карточки - модель, потом «N left», потом «N used today · M tokens».
     // Порядок в innerText: «Qwen3.8 27B Uncensored ! 599,972 left 28 used today · 600,000 tokens (input plus output) in all».
-    const re = /([A-Za-z0-9 .\-]{3,40}?)\s*!?\s*([\d,]+)\s+left\s+([\d,]+)\s+used today\s+·\s+([\d,]+)\s+tokens/gi;
+    // 22.12.2026: после смены тарифа Qwen4 пишет «1,500,000 token-equivalents in all»,
+    // поэтому хвост после числа - и «tokens», и «token-equivalents».
+    const re = /([A-Za-z0-9 .\-]{3,40}?)\s*!?\s*([\d,]+)\s+left\s+([\d,]+)\s+used today\s+·\s+([\d,]+)\s+(?:tokens?|token[-\s]?equivalents?)/gi;
     let m;
     while ((m = re.exec(t))) {
         const label = m[1].trim();
@@ -86,7 +88,100 @@ function parseUsageText(text) {
     return { models, walletUsd: w ? Number(w[1]) : null };
 }
 
-async function readFrom(dir) {
+// Снимок сессии аккаунта (`inferway/sessions/<label>.json`) — это либо GitHub-seed,
+// либо полный storageState из Camoufox (куки Clerk/панели + localStorage). Второй
+// нужен, чтобы читалка квоты работала сразу после регистрации в Camoufox, ещё до
+// первого открытия консоли в Chromium (22.12.2026).
+function readSessionFile(file) {
+    try {
+        const j = JSON.parse(fs.readFileSync(file, 'utf8'));
+        return (j && Array.isArray(j.cookies)) ? j : null;
+    } catch { return null; }
+}
+function cleanCookie(c) {
+    if (!c || typeof c !== 'object') return null;
+    const out = {};
+    for (const k of ['name', 'value', 'domain', 'path', 'expires', 'httpOnly', 'secure']) {
+        if (c[k] !== undefined && c[k] !== null) out[k] = c[k];
+    }
+    if (!out.path) out.path = '/';
+    if (typeof c.sameSite === 'string') {
+        const low = c.sameSite.trim().toLowerCase();
+        if (low === 'strict') out.sameSite = 'Strict';
+        else if (low === 'lax') out.sameSite = 'Lax';
+        else if (low === 'none') out.sameSite = 'None';
+    }
+    return out.name && out.domain !== undefined ? out : null;
+}
+function sessionTimeMs(snap, file) {
+    for (const k of ['savedAt', 'seededAt', 'verifiedAt', 'harvestedAt', 'updatedAt']) {
+        const t = Date.parse((snap && snap[k]) || '');
+        if (Number.isFinite(t)) return t;
+    }
+    try { return fs.statSync(file).mtimeMs; } catch { return 0; }
+}
+async function applySessionSnapshot(ctx, { sessionFile, profileDir }) {
+    if (!sessionFile) return false;
+    const snap = readSessionFile(sessionFile);
+    if (!snap) return false;
+    const sessionMs = sessionTimeMs(snap, sessionFile);
+    let cookiesDbMs = 0;
+    try {
+        cookiesDbMs = fs.statSync(path.join(profileDir || '', 'Default', 'Network', 'Cookies')).mtimeMs;
+    } catch { /* профиль мог ещё ни разу не открыться в Chromium */ }
+    // Свежий снимок из Camoufox важнее старой банки профиля; если же профиль
+    // логинились в Chromium позже снимка, его куки не затираем, только дополняем.
+    const preferSnapshot = sessionMs > cookiesDbMs;
+    let existing = [];
+    try { existing = await ctx.cookies(); } catch { /* пусть решает addCookies */ }
+    const have = new Set((existing || []).map(c => `${c.domain || ''}|${c.name}|${c.path || '/'}`));
+    const toAdd = [];
+    for (const raw of snap.cookies) {
+        const c = cleanCookie(raw);
+        if (!c) continue;
+        const key = `${c.domain || ''}|${c.name}|${c.path || '/'}`;
+        if (!preferSnapshot && have.has(key)) continue;
+        toAdd.push(c);
+    }
+    if (toAdd.length) {
+        try { await ctx.addCookies(toAdd); }
+        catch (e) {
+            log('session cookies:', e.message);
+            for (const c of toAdd) {
+                try { await ctx.addCookies([c]); } catch { /* одна кривая кука не валит остальные */ }
+            }
+        }
+    }
+    let lsCount = 0;
+    for (const item of (Array.isArray(snap.origins) ? snap.origins : [])) {
+        if (!item || !item.origin || !Array.isArray(item.localStorage) || !item.localStorage.length) continue;
+        const entries = item.localStorage
+            .filter(x => x && x.name != null)
+            .map(({ name, value }) => ({ name: String(name), value: String(value == null ? '' : value) }));
+        if (!entries.length) continue;
+        try {
+            await ctx.addInitScript(({ origin, entries, overwrite }) => {
+                try {
+                    if (location.origin !== origin) return;
+                    for (const e of entries) {
+                        try {
+                            if (!overwrite && localStorage.getItem(e.name) !== null) continue;
+                            localStorage.setItem(e.name, e.value);
+                        } catch { /* квота/приватный режим */ }
+                    }
+                } catch { /* нет localStorage */ }
+            }, { origin: item.origin, entries, overwrite: preferSnapshot });
+            lsCount += entries.length;
+        } catch { /* origin невалиден */ }
+    }
+    if (toAdd.length || lsCount) {
+        log(`сессия ${path.basename(sessionFile)}: кук ${toAdd.length}${lsCount ? `, localStorage ${lsCount}` : ''}`
+            + (preferSnapshot ? ' (снимок свежее профиля)' : ' (дополнение профиля)'));
+    }
+    return toAdd.length > 0 || lsCount > 0;
+}
+
+async function readFrom(dir, snapOpts) {
     const ctx = await chromium.launchPersistentContext(dir, {
         headless: true,
         viewport: { width: 1320, height: 1200 },
@@ -94,19 +189,49 @@ async function readFrom(dir) {
     });
     try {
         const page = ctx.pages()[0] || await ctx.newPage();
-        await page.goto(CONSOLE_URL, { waitUntil: 'domcontentloaded', timeout: 90000 });
-        // Клиентский рендер: ждём, пока в тексте появится блок квот (максимум ~25 с).
-        const deadline = Date.now() + 25000;
+        await applySessionSnapshot(ctx, snapOpts || {}).catch(e => log('session:', e.message));
+        // 23.12.2026: «проверяю баланс одного - на других нет, потом опять проверяю и
+        // баланс есть». Первый заход на /console/usage под свежей Clerk-сессией может
+        // уйти на /sign-in, пока Clerk дожимает bootstrap (refresh-куки в снимке
+        // Camoufox нет, она появляется после первого рендера). Поэтому одна перезагрузка
+        // страницы, а не мгновенный вердикт «не авторизован».
         let text = '';
-        while (Date.now() < deadline) {
-            text = await page.evaluate(() => document.body.innerText).catch(() => '');
-            if (/used today/i.test(text) || /sign-in|Sign in to manage/i.test(text)) break;
-            await page.waitForTimeout(1000);
+        let parsed = { models: [], walletUsd: null };
+        for (let attempt = 0; attempt < 2; attempt++) {
+            await page.goto(CONSOLE_URL, { waitUntil: 'domcontentloaded', timeout: 90000 });
+            // Клиентский рендер: ждём, пока в тексте появится блок квот (максимум ~25 с).
+            const deadline = Date.now() + 25000;
+            let renderedAt = 0;
+            text = '';
+            while (Date.now() < deadline) {
+                text = await page.evaluate(() => document.body.innerText).catch(() => '');
+                if (/used today/i.test(text) || /sign-in|Sign in to manage/i.test(text)) break;
+                // Страница usage уже отрисовалась (есть таблица и график), а карточки
+                // Free daily нет: ждём ещё секунду на поздний рендер и выходим, не
+                // добивая 25-секундный дедлайн на отключённом бенефите.
+                if (/Today \(UTC\)/i.test(text) && /By model/i.test(text)) {
+                    if (!renderedAt) renderedAt = Date.now();
+                    else if (Date.now() - renderedAt > 1500) break;
+                }
+                await page.waitForTimeout(1000);
+            }
+            if (/sign-in|Sign in to manage/i.test(text) && !/used today/i.test(text)) {
+                if (attempt === 0) { log('кабинет увёл на /sign-in - перезагружаю страницу ещё раз'); await page.waitForTimeout(2500); continue; }
+                return { ok: false, error: 'профиль не авторизован: кабинет увёл на /sign-in' };
+            }
+            parsed = parseUsageText(text);
+            if (parsed.models.length) break;
+            // Страница usage отрисовалась, а карточки Free daily нет (например, у аккаунта
+            // отключён бесплатный бенефит: 403 account_benefits_restricted) - это не
+            // «вёрстка изменилась». Одна перезагрузка на случай позднего рендера, потом
+            // честная причина.
+            const hasUsagePage = /Today \(UTC\)|REQUESTS|TOKENS/i.test(text);
+            if (attempt === 0) { log('блок «Model tokens» не найден - перезагружаю страницу ещё раз'); await page.waitForTimeout(2500); continue; }
+            if (hasUsagePage) {
+                return { ok: false, error: 'в кабинете нет карточки Free daily (бесплатная квота аккаунта, похоже, отключена)' };
+            }
+            return { ok: false, error: 'на странице не нашёл блок «Model tokens» (вёрстка изменилась?)' };
         }
-        if (/sign-in|Sign in to manage API keys/i.test(text) && !/used today/i.test(text)) {
-            return { ok: false, error: 'профиль не авторизован: кабинет увёл на /sign-in' };
-        }
-        const parsed = parseUsageText(text);
         if (!parsed.models.length) {
             return { ok: false, error: 'на странице не нашёл блок «Model tokens» (вёрстка изменилась?)' };
         }
@@ -119,6 +244,11 @@ async function readFrom(dir) {
 async function main() {
     const profileDir = process.argv[2];
     if (!profileDir || !fs.existsSync(profileDir)) { out({ ok: false, error: 'нет каталога профиля: ' + (profileDir || '?') }); return 1; }
+    const profileName = path.basename(path.resolve(profileDir));
+    const snapOpts = {
+        profileDir,
+        sessionFile: path.join(__dirname, 'sessions', profileName + '.json'),
+    };
     let copy = null;
     try {
         let dir = profileDir;
@@ -126,7 +256,7 @@ async function main() {
         // Сначала пробуем профиль напрямую: если окно закрыто, это быстрее и без копии.
         // Profile-in-use на Windows приходит как ошибка запуска Chromium - тогда копия.
         if (!profileBusy(profileDir)) {
-            try { res = await readFrom(dir); }
+            try { res = await readFrom(dir, snapOpts); }
             catch (e) {
                 if (!/ProcessSingleton|profile|user data|already in use|locked/i.test(String(e && e.message))) throw e;
                 log('профиль занят окном — читаю из копии');
@@ -135,7 +265,7 @@ async function main() {
         if (!res) {
             copy = copyProfile(profileDir);
             dir = copy;
-            res = await readFrom(dir);
+            res = await readFrom(dir, snapOpts);
         }
         out(res);
         return res.ok ? 0 : 1;

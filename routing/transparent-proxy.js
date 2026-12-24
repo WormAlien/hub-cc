@@ -17252,8 +17252,9 @@ const IW_KEEPALIVE_PORT = 20197;
 const IW_KEEPALIVE_URL = `http://localhost:${IW_KEEPALIVE_PORT}`;
 const IW_MODELMAP_FILE = path.join(__dirname, 'inferway-modelmap.json');
 // 🔴 У inferway гранта нет, и ДЕНЕЖНОГО баланса в USD тоже: бесплатный аккаунт
-// живёт на дневных token-equivalents (Qwen3.8 27B — 600 000/сутки, Qwen4 35B-A3B
-// Uncensored — 2 000 000/сутки, сброс 00:00 UTC), и цифру отдаёт только кабинет:
+// живёт на дневных token-equivalents (Qwen4 35B-A3B Uncensored — 1 500 000/сутки,
+// сброс 00:00 UTC; с 23.12.2026 бесплатная квота только на эту модель), и цифру
+// отдаёт только кабинет:
 // `/v1/usage` ключом → 401, `/v1/billing` и `/v1/keys` → 403 endpoint_not_allowed.
 // Значит резерв `$5` здесь ВРЁТ: у бесплатного аккаунта нет $5, он не потратил ни
 // цента. Деньги сюда писать нельзя — цифру недели и так отдаёт сам ответ шлюза.
@@ -18676,6 +18677,20 @@ function iwLoad() {
         });
         // Разовый перенос ручных grantManual/bonus/referral в анкер (см. newapiMigrateAnchors).
         if (newapiMigrateAnchors(arr)) changed = true;
+        // Битые квоты (верхние remaining/used разошлись с byModel): лечим из byModel,
+        // он пер-модельный и всегда пишется вместе с квотой.
+        for (const s of arr) {
+            if (!iwQuotaInconsistent(s)) continue;
+            const ms = s.quota.byModel.filter(m => m && Number.isFinite(Number(m.remaining)) && Number(m.limit) > 0);
+            if (!ms.length) continue;
+            const limit = ms.reduce((a, m) => a + Number(m.limit), 0);
+            const remaining = ms.reduce((a, m) => a + Math.max(0, Number(m.remaining)), 0);
+            const used = ms.reduce((a, m) => a + (Number(m.used) || 0), 0);
+            s.quota = { ...s.quota, limit, remaining, used };
+            s.balance = Math.round(remaining / limit * 100);
+            s.balanceSource = 'cabinet';
+            changed = true;
+        }
         if (changed) {
             try { iwSave(arr); } catch {}
         }
@@ -21847,6 +21862,30 @@ async function nsBalance(target, opts = {}) {
         currency: 'USD', currencySymbol: '$',
     };
 }
+// Начало текущих суток UTC: дневная квота Inferway сбрасывается в 00:00 UTC (03:00 МСК).
+// Снимок кабинета старше этой границы - вчерашние сутки, а не сегодняшняя квота: после
+// сброса он показывает 0 left, хотя площадка уже налила новые 1.5M. Владелец 23.12:
+// «чек баланса одного аккаунта - на других показывает, что нет, потом проверяю опять и
+// там на самом деле есть баланс».
+function iwQuotaDayStart(now = Date.now()) { return now - (now % 86400000); }
+// Запись битая, если верхние `remaining`/`used`/`limit` расходятся с `byModel`:
+// 23.12.2026 старый `moneyRotate` обнулил `quota.remaining` у всех аккаунтов, а `byModel`
+// остался с 1.5M. Один из двух - правда, и чинится он свежим чтением кабинета.
+function iwQuotaInconsistent(s) {
+    const q = s && s.quota;
+    if (!q || q.unit !== 'tokens') return false;
+    const ms = Array.isArray(q.byModel) ? q.byModel : [];
+    if (!ms.length) return false;
+    const sumRem = ms.reduce((a, m) => a + (Number(m.remaining) || 0), 0);
+    const sumUsed = ms.reduce((a, m) => a + (Number(m.used) || 0), 0);
+    const remMismatch = Number.isFinite(q.remaining) && Math.abs(sumRem - q.remaining) > 1000;
+    const usedMismatch = Number.isFinite(q.used) && Math.abs(sumUsed - q.used) > 1000;
+    return remMismatch || usedMismatch;
+}
+function iwCabinetStaleDay(s, now = Date.now()) {
+    const at = s && s.quotaCabinet && Date.parse(s.quotaCabinet.readAt || '');
+    return Number.isFinite(at) && at < iwQuotaDayStart(now);
+}
 async function iwBalance(target, opts = {}) {
     const t = typeof target === 'string' ? { api_key: target } : (target || {});
     const apiKey = t.api_key;
@@ -21854,17 +21893,37 @@ async function iwBalance(target, opts = {}) {
 
     // ── Источник 0: кабинет (точные цифры) ─────────────────────────────────────
     // `/console/usage` под Clerk-сессией отдаёт ровно то, что видит владелец:
-    // `599,972 left` и `1,999,952 left`. Читается браузером профиля, поэтому дёшево
-    // держать нельзя - запускаем по явному `cabinet:true` (клик 💰) и переиспользуем
-    // результат, пока он свежий. Порог свежести свой: квота тратится только реальными
-    // запросами, поэтому 10 минут - нормальный компромисс.
-    const CABINET_TTL_MS = 10 * 60 * 1000;
-    const haveCabinet = t.quotaCabinet && Number.isFinite(Date.parse(t.quotaCabinet.readAt || ''));
+    // `599,972 left` и `1,999,952 left`. Читается браузером профиля (Chromium, 5-25 с),
+    // поэтому запускается только по явному `cabinet:true` (клик 💰). Готовый снимок
+    // кабинета переиспользуется сколько угодно, пока он сегодняшний: квота тратится
+    // только реальными запросами, а точный пер-аккаунтный снимок всё равно лучше журнала.
+    const haveCabinet = t.quotaCabinet && Number.isFinite(Date.parse(t.quotaCabinet.readAt || ''))
+        && !iwCabinetStaleDay(t);
     const wantCabinet = !!opts.cabinet;
-    const cabinetFresh = haveCabinet && (Date.now() - Date.parse(t.quotaCabinet.readAt)) < CABINET_TTL_MS;
-    if (wantCabinet || (cabinetFresh && !opts.journalOnly)) {
+    // 23.12.2026: живой чек с force (проба кандидата в ротации) НЕ запускает Chromium:
+    // это 5-25с на браузер, не влезает в бюджет ротации. Если снимок кабинета протух
+    // (старше 10 мин), в пробе берём журнал по `ak` (пер-аккаунтный с рестарта 18:50 UTC),
+    // а не 9-часовую цифру: с ней ротация дважды выбрала уже выжженные WormAlien и
+    // forcefulcre и крутила их пинг-понгом (20:44 UTC).
+    const rotateProbe = !!opts.rotateProbe;
+    // 23.12.2026: журнальный расчёт ниже суммирует строки `bk:'inferway'` за сутки.
+    // Раньше они были общие на весь пул (ключа в строке нет): у второго аккаунта
+    // сразу 0% (расход пула > 1.5M), и ротация видела pool-dry у свежего аккаунта с
+    // кабинетом 100% (fickleavaila в 22:55). Теперь журнал считает по `ak` (свой аккаунт),
+    // а снимок кабинета (точный, пер-аккаунтный) берём, даже если он старше 10 минут.
+    // 🪤 Вчерашний снимок (readAt до 00:00 UTC) текущей квотой НЕ считаем: после сброса
+    // он показывает 0 left, хотя площадка уже налила новые 1.5M. Такой снимок
+    // игнорируем и идём в журнал (сегодняшний расход аккаунта); клик `cabinet=1`
+    // читает кабинет заново. Сам Chromium здесь НИКОГДА не запускается:
+    // только явный `cabinet=1`, иначе nudge раз в минуту поднимал бы браузер.
+    if (!opts.journalOnly && (wantCabinet || haveCabinet)) {
         const cab = wantCabinet ? await iwReadCabinet(t) : null;
-        const src = cab && cab.ok ? cab : (cabinetFresh ? t.quotaCabinet : null);
+        // В пробе ротации старый снимок кабинета - не доказательство: если кабинет не
+        // перечитывали, берём журнал по `ak`, а не 9-часовую цифру (иначе ротация снова
+        // возьмёт уже выжженный аккаунт).
+        const staleProbeMiss = rotateProbe && !wantCabinet
+            && (Date.now() - Date.parse(t.quotaCabinet.readAt || '')) > CABINET_TTL_MS;
+        const src = cab && cab.ok ? cab : ((haveCabinet && !staleProbeMiss) ? t.quotaCabinet : null);
         if (src) {
             const models = (src.models || []).filter(m => m && Number.isFinite(Number(m.limit)) && Number(m.limit) > 0);
             const limit = models.reduce((s, m) => s + Number(m.limit), 0);
@@ -21876,9 +21935,10 @@ async function iwBalance(target, opts = {}) {
                     status: 'live',
                     balanceSource: 'cabinet',
                     balance: Math.round(remaining / limit * 100),
+                    ...(cab && !cab.ok ? { cabinetError: cab.error } : {}),
                     quota: {
                         unit: 'tokens', limit, remaining, used,
-                        resetAt: new Date(Date.now() - (Date.now() % 86400000) + 86400000).toISOString(),
+                        resetAt: new Date(iwQuotaDayStart() + 86400000).toISOString(),
                         byModel: models.map(m => ({
                             model: m.label || m.id || 'модель',
                             limit: Number(m.limit), used: Number(m.used) || 0,
@@ -21893,10 +21953,16 @@ async function iwBalance(target, opts = {}) {
                 };
             }
         }
-        // Кабинет не ответил - НЕ падаем: ниже журнальный расчёт, он всё равно даёт цифру.
+        // Кабинет не ответил - НЕ падаем: ниже журнальный расчёт по этому аккаунту
+        // (вчерашний снимок кабинета текущей квотой не считается, см. haveCabinet).
         if (wantCabinet) {
             const jr = await iwBalance(target, { journalOnly: true, force: true });
-            if (cab && !cab.ok) jr.cabinetError = cab.error;
+            if (cab && !cab.ok) {
+                jr.cabinetError = cab.error;
+                // Карточки Free daily нет - бесплатный бенефит аккаунта отключён (в 403 это
+                // `account_benefits_restricted`). До сброса UTC такой аккаунт не кандидат.
+                if (/нет карточки Free daily/.test(cab.error || '')) jr.benefitsRestricted = true;
+            }
             return jr;
         }
     }
@@ -21929,37 +21995,58 @@ async function iwBalance(target, opts = {}) {
     if (res.status !== 200) return { status: 'unknown', error: `HTTP ${res.status}` };
 
     const lane = res.headers.get('x-inferway-admission-lane') || '';
-    // Дневные лимиты — свойство ПОЛИТИКИ площадки, а не модели в каталоге: в
-    // `/v1/models` их нет (проверено), они меняются анонсами (11.12 квота Qwen3.8
+    // Дневная квота — свойство ПОЛИТИКИ площадки, а не модели в каталоге: в
+    // `/v1/models` её нет (проверено), она меняется анонсами (11.12 квота Qwen3.8
     // урезана 1,5M → 600k). Поэтому таблицей здесь, с датой замера.
     //
-    // 🪤 Матчим ТОЧНЫЕ id бесплатного канала, а не «всё, где qwen4». Замер заголовка
-    // `x-inferway-admission-lane` 13.12.2026: бесплатны ровно две модели -
-    // `inferway/qwen3.8-27b-uncensored` и `qwen/qwen4-35b-a3b-uncensored` (lane: free,
-    // tier-reason: daily_free_claim). Их платные близнецы (`qwen/qwen4-35b-a3b`,
-    // `z-ai/glm-5.3*`) идут по lane: paid, то есть тратят депозит, а не Free-квоту.
-    // Широкий матч `/qwen4/` записывал платный расход в бесплатный лимит и занижал остаток.
+    // 23.12.2026: площадка оставила бесплатный дневной лимит только на
+    // `qwen/qwen4-35b-a3b-uncensored` — 1,5M token-equivalents (кабинет:
+    // «1,500,000 token-equivalents in all»). После полудня того же дня
+    // `inferway/qwen3.8-27b-uncensored` стал ПЛАТНЫМ: живой замер 11:12 UTC — на всех
+    // ключах пула, кроме WormAlien с депозитом $0.02, отвечает 402 `Payment required ...
+    // switch to qwen/qwen4-35b-a3b-uncensored`, а сам отвечает моделью
+    // `inferway/qwen3.8-27b-uncensored` (не алиасом на Qwen4). Поэтому в дневной квоте
+    // матчим только qwen4-35b-a3b-uncensored: расход платной модели не должен
+    // записываться в бесплатный лимит.
     const DAILY = [
-        { match: /qwen3\.8-27b-uncensored/i, limit: 600_000,   label: 'Qwen3.8 27B Uncensored' },
-        { match: /qwen4-35b-a3b-uncensored/i, limit: 2_000_000, label: 'Qwen4 35B-A3B Uncensored' },
+        { match: /qwen4-35b-a3b-uncensored/i, limit: 1_500_000, label: 'Qwen4 35B-A3B Uncensored' },
     ];
     const totalLimit = DAILY.reduce((s, d) => s + d.limit, 0);
 
-    // Наш расход с 00:00 UTC. Считаем по журналу хаба: строка = `bk:'inferway'`,
-    // `in` + `out` (кеш НЕ добавляем: `cr` — это переиспользованный вход, и площадка
-    // его в token-equivalents отдельно не выставляет; расхождение возможно, см. вику).
+    // Наш расход с 00:00 UTC. Считаем по журналу хаба: строка = `bk:'inferway'`.
+    // Веса token-equivalents сняты сверкой с кабинетом 23.12.2026 (caringsnowb:
+    // кабинет used 579983 против журнала in 29811 + 6*out 49225 + 0.1*cr 2548224 =
+    // 579983, расхождение 0): вход 1x, выход 6x, чтение кэша 0.1x.
+    // 🪤 Журнал inferway раньше был общий на весь пул (ключа в строке нет), и расход
+    // нельзя было разложить по аккаунтам: у второго аккаунта пула сразу 0%. С 23.12.2026
+    // keepalive отдаёт `x-actual-key` = sha1(ключа)[0..8], usage-tap пишет его в `ak`.
+    // Строки с `ak` считаем по своему аккаунту; старые строки без `ak` (до рестарта
+    // keepalive) отдаём только активному ключу, а не всем сразу.
     let used = 0; const usedByModel = {};
     try {
         const cutoff = Date.now() - (Date.now() % 86400000); // 00:00 UTC сегодня
+        const myAk = crypto.createHash('sha1').update(String(apiKey || '')).digest('hex').slice(0, 8);
+        let activeKey = '';
+        try { activeKey = fs.readFileSync(IW_ACTIVE_KEY_FILE, 'utf-8').trim(); } catch { /* нет файла */ }
         const raw = fs.readFileSync(TOKEN_USAGE_FILE, 'utf-8');
+        const rows = [];
         for (const ln of raw.split('\n')) {
             if (!ln || ln.indexOf('"bk":"inferway"') < 0) continue;
             let e; try { e = JSON.parse(ln); } catch { continue; }
             const ts = Date.parse(e.t);
             if (!Number.isFinite(ts) || ts < cutoff) continue;
-            const tok = (Number(e.in) || 0) + (Number(e.out) || 0);
+            rows.push(e);
+        }
+        const isActive = !!activeKey && activeKey === apiKey;
+        for (const e of rows) {
+            // Строки с `ak` - расход конкретного ключа (sha1 ключа, первые 8 hex).
+            // Без `ak` (журнал до рестарта keepalive) раскладывать по аккаунтам нельзя:
+            // отдаём такой расход только активному ключу, а не всем сразу.
+            if (e.ak) { if (e.ak !== myAk) continue; }
+            else if (!isActive) continue;
+            const tok = (Number(e.in) || 0) + 6 * (Number(e.out) || 0) + 0.1 * (Number(e.cr) || 0);
             used += tok;
-            const m = String(e.m || '');
+            const m = String(e.m || '') + ' ' + String(e.am || '');
             const hit = DAILY.find(d => d.match.test(m));
             const key = hit ? hit.label : m;
             usedByModel[key] = (usedByModel[key] || 0) + tok;
@@ -21979,7 +22066,7 @@ async function iwBalance(target, opts = {}) {
         balance: Math.round(remaining / totalLimit * 100),
         quota: {
             unit: 'tokens', limit: totalLimit, remaining, used,
-            resetAt: new Date(Date.now() - (Date.now() % 86400000) + 86400000).toISOString(),
+            resetAt: new Date(iwQuotaDayStart() + 86400000).toISOString(),
             byModel,
         },
         admissionLane: lane || null,
@@ -21987,7 +22074,7 @@ async function iwBalance(target, opts = {}) {
         currencySymbol: 'tok',
     };
 }
-// Кабинет Inferway: ТОЧНЫЕ дневные квоты (600k/2M) видны только странице `/console/usage`,
+// Кабинет Inferway: ТОЧНАЯ дневная квота (Qwen4 1.5M) видна только странице `/console/usage`,
 // под сессией Clerk. Ключом ручки квоты отвечают 401, поэтому читаем браузером профиля
 // аккаунта - `inferway/read-usage.js` (копирует профиль, если окно владельца открыто).
 // Возвращает тот же по форме `quota`, что и журнальный расчёт, плюс `walletUsd`.
@@ -21997,29 +22084,43 @@ function iwProfileDir(target) {
     const id = String((target && (target.id || target.label)) || '').replace(/^acct_/, '');
     return id ? path.join(__dirname, '..', 'inferway', 'profiles', 'acct_' + id) : null;
 }
+// Один запуск read-usage на профиль: авточитка вкладки, клик по цифре и живой чек
+// ротации могли стартовать Chromium одновременно на один и тот же профиль - второй
+// запуск либо падал на занятом профиле, либо читал копию впустую.
+const IW_CABINET_INFLIGHT = new Map();
 async function iwReadCabinet(target) {
     const dir = iwProfileDir(target);
     if (!dir) return { ok: false, error: 'нет id аккаунта' };
-    if (!fs.existsSync(dir)) return { ok: false, error: 'нет профиля браузера: ' + path.basename(dir) };
-    const script = path.join(__dirname, '..', 'inferway', 'read-usage.js');
-    let out = '';
-    try {
-        const r = await execFileAsync(process.execPath, [script, dir], {
-            timeout: 120000, maxBuffer: 4 * 1024 * 1024, windowsHide: true,
-        });
-        out = r.stdout || '';
-    } catch (e) {
-        out = (e && e.stdout) || '';
-        if (!out) return { ok: false, error: (e && e.message) || 'read-usage упал' };
-    }
-    // Скрипт печатает одну JSON-строку; stderr - человеческий лог, его не трогаем.
-    const line = out.trim().split('\n').filter(Boolean).pop() || '';
-    let j = null;
-    try { j = JSON.parse(line); } catch { return { ok: false, error: 'read-usage вернул не JSON: ' + line.slice(0, 120) }; }
-    if (!j || !j.ok || !Array.isArray(j.models) || !j.models.length) {
-        return { ok: false, error: (j && j.error) || 'кабинет не отдал квоты' };
-    }
-    return { ok: true, models: j.models, walletUsd: j.walletUsd, readAt: j.readAt || new Date().toISOString() };
+    const key = path.basename(dir);
+    if (IW_CABINET_INFLIGHT.has(key)) return IW_CABINET_INFLIGHT.get(key);
+    const run = (async () => {
+        // Аккаунт, зарегистрированный в Camoufox, Chromium-профиля ещё не имеет.
+        // read-usage.js сам создаёт профиль и сеет в него куки из sessions/<label>.json,
+        // поэтому пустой каталог - не повод отказывать.
+        try { fs.mkdirSync(dir, { recursive: true }); } catch { /* ошибку скажет read-usage */ }
+        if (!fs.existsSync(dir)) return { ok: false, error: 'нет профиля браузера: ' + path.basename(dir) };
+        const script = path.join(__dirname, '..', 'inferway', 'read-usage.js');
+        let out = '';
+        try {
+            const r = await execFileAsync(process.execPath, [script, dir], {
+                timeout: 120000, maxBuffer: 4 * 1024 * 1024, windowsHide: true,
+            });
+            out = r.stdout || '';
+        } catch (e) {
+            out = (e && e.stdout) || '';
+            if (!out) return { ok: false, error: (e && e.message) || 'read-usage упал' };
+        }
+        // Скрипт печатает одну JSON-строку; stderr - человеческий лог, его не трогаем.
+        const line = out.trim().split('\n').filter(Boolean).pop() || '';
+        let j = null;
+        try { j = JSON.parse(line); } catch { return { ok: false, error: 'read-usage вернул не JSON: ' + line.slice(0, 120) }; }
+        if (!j || !j.ok || !Array.isArray(j.models) || !j.models.length) {
+            return { ok: false, error: (j && j.error) || 'кабинет не отдал квоты' };
+        }
+        return { ok: true, models: j.models, walletUsd: j.walletUsd, readAt: j.readAt || new Date().toISOString() };
+    })();
+    IW_CABINET_INFLIGHT.set(key, run);
+    try { return await run; } finally { IW_CABINET_INFLIGHT.delete(key); }
 }
 
 // Кабинет Nous: страница `/console/usage` под сессией `nous_session` показывает ОБА окна -
@@ -22938,6 +23039,11 @@ function nsApplyBalance(target, bal) {
 function iwApplyBalance(target, bal) {
     // Квоту кладём ДО newapiApplyBalance — как у Malibu: moneyKickOnZero читает
     // moneyLeft по записи, и на нулевом остатке должен успеть до первого 429.
+    if (target && bal && bal.benefitsRestricted) {
+        target.benefitsRestrictedUntil = new Date(iwQuotaDayStart() + 86400000).toISOString();
+    } else if (target && bal && bal.balanceSource === 'cabinet' && bal.status === 'live') {
+        delete target.benefitsRestrictedUntil;   // кабинет снова показывает Free daily
+    }
     if (target && bal && bal.quota && bal.quota.unit === 'tokens') {
         target.quota = { ...bal.quota, checkedAt: new Date().toISOString() };
         // Снимок кабинета живёт отдельно от «последнего известного»: он точный и его можно
@@ -23437,13 +23543,30 @@ async function handleIwSessions(req, res) {
             for (let i = 0; i < sessions.length; i += 3) {
                 await Promise.all(sessions.slice(i, i + 3).map(async s => { s.status = await iwProbe(s.api_key); }));
             }
-            iwSave(sessions);
+            // Пока ждали сеть, пул могли изменить (ключ, переименование, удаление).
+            // Пишем статусы в свежие записи по id, а не затираем файл снимком до await.
+            const fresh = iwLoad();
+            for (const s of sessions) {
+                const t = fresh.find(x => x.id === s.id);
+                if (t) t.status = s.status;
+            }
+            iwSave(fresh);
+            sessions.splice(0, sessions.length, ...fresh);
         }
         if (balance) {
+            const results = [];
             for (let i = 0; i < sessions.length; i += 3) {
-                await Promise.all(sessions.slice(i, i + 3).map(async s => iwApplyBalance(s, await iwBalance(s))));
+                await Promise.all(sessions.slice(i, i + 3).map(async s => {
+                    results.push({ id: s.id, bal: await iwBalance(s) });
+                }));
             }
-            iwSave(sessions);
+            const fresh = iwLoad();
+            for (const r of results) {
+                const t = fresh.find(x => x.id === r.id);
+                if (t) iwApplyBalance(t, r.bal);
+            }
+            iwSave(fresh);
+            sessions.splice(0, sessions.length, ...fresh);
         }
         jsonRes(res, 200, { sessions, activeModel: iwReadActiveModel() });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
@@ -24676,7 +24799,13 @@ async function handleIwBalance(req, res) {
             const sessions = iwLoad();
             const target = sessions.find(s => s.api_key === api_key);
             const bal = await iwBalance(target || { api_key }, { force, cabinet });
-            if (target) { iwApplyBalance(target, bal); iwSave(sessions); }
+            // 🪤 22.12.2026: чтение кабинета (Chromium) занимает 15-120 с. Раньше
+            // сохраняли снимок `sessions`, снятый ДО await - и вставленный за это
+            // время ключ (iwSetKey) затирался обратно на no-key. Перечитываем пул
+            // и применяем баланс к свежей записи.
+            const fresh = iwLoad();
+            const t2 = (target && fresh.find(s => s.id === target.id)) || fresh.find(s => s.api_key === api_key);
+            if (t2) { iwApplyBalance(t2, bal); iwSave(fresh); }
             return bal;
         };
         // nudge=1: отвечаем мгновенно, считаем в своём процессе. Статусбар живёт ~50мс,
@@ -25719,6 +25848,7 @@ async function handleNsSessionOpen(req, res) {
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
 async function handleIwSessionOpen(req, res) {
+    const stopKeepalive = jsonKeepalive(res);
     try {
         const body = await readJsonBody(req);
         const id = String(body.id || '').trim();
@@ -25738,6 +25868,64 @@ async function handleIwSessionOpen(req, res) {
         }
 
         const script = path.join(__dirname, '..', 'inferway', 'open-session.js');
+
+        // GitHub-сессия аккаунта должна быть не только на диске, но и свежей.
+        // 22.12.2026: backmountai открылся со старым 13-кучным seed, GitHub попросил
+        // пароль, а ручной вход застрял на protect-check (Clerk/Turnstile). Здесь
+        // выбираем ghId, при мёртвом/отсутствующем снимке зовём gh-revive (мгновенно
+        // выходит, если снимок жив и подтверждён), затем кладём свежие github-куки в
+        // inferway/sessions/<label>.json ещё до запуска браузера.
+        let ghId = /^gh_/.test(String(target.ghId || '')) ? target.ghId : null;
+        if (!ghId) {
+            try {
+                const found = ghFindByIdentity(target.email, target.name);
+                if (found && /^gh_/.test(String(found.id || ''))) ghId = found.id;
+            } catch { /* менеджер GitHub недоступен — работаем как раньше */ }
+        }
+        if (ghId) {
+            try {
+                const gsl = ghSessionLib();
+                const acct = ghLoad().find(g => g.id === ghId) || null;
+                let snap = gsl ? gsl.readCache(ghId) : null;
+                let can = (snap && gsl) ? gsl.seedable(snap) : { ok: false, why: 'снимка нет' };
+                if (!snap || !can.ok) {
+                    logLine(`inferway session/open: ${label} — GitHub-сессия не годится (${can.why || 'снимка нет'}), пробую оживить`);
+                    if (gsl && acct) {
+                        const ghProfileDir = path.join(__dirname, '..', 'inferway', 'profiles', label);
+                        try {
+                            const rv = await require('./lib/gh-revive').revive({
+                                ghId, account: acct, profileDir: ghProfileDir,
+                                log: m => logLine(`inferway revive [${label}]: ${m}`),
+                            });
+                            if (rv.ok) {
+                                snap = gsl.readCache(ghId);
+                                can = snap ? gsl.seedable(snap) : { ok: false, why: 'снимка нет' };
+                                logLine(`inferway session/open: ${label} — GitHub-сессия ${rv.revived ? 'оживлена входом' : 'жива'}`);
+                            } else {
+                                logLine(`inferway session/open: ${label} — оживить GitHub не удалось: ${rv.why}`);
+                            }
+                        } catch (e) {
+                            logLine(`inferway session/open: ${label} — gh-revive упал: ${e.message}`);
+                        }
+                    } else if (!acct) {
+                        logLine(`inferway session/open: ${label} — GitHub ${ghId} не найден в менеджере`);
+                    }
+                }
+                if (snap && gsl && gsl.seedable(snap).ok) {
+                    const login = (acct && (acct.nickname || acct.login)) || snap.ghLogin || target.name || target.email || null;
+                    const r = require('./lib/gh-live-capture').writeModuleSeed(
+                        path.join(__dirname, '..', 'inferway'), label, snap.cookies,
+                        { ghLogin: login, origins: snap.origins || [] },
+                    );
+                    if (r && r.written) {
+                        logLine(`inferway session/open: ${label} — seed GitHub обновлён (кук ${r.count || (snap.cookies || []).length}${r.merged ? ', влит в полный снимок' : ''})`);
+                    }
+                }
+            } catch (e) {
+                logLine(`inferway session/open: ${label} — подготовка GitHub-сессии: ${e.message}`);
+            }
+        }
+
         // Ротированные куки — в профиль, иначе браузер стартует с погашенной сессией.
         newapiSyncProfile('api.inferway.ai', label, 'перед ЛК');
         // Ключа ещё нет → гоним на регистрацию по рефке; есть — сразу на баланс.
@@ -25770,6 +25958,7 @@ async function handleIwSessionOpen(req, res) {
         logLine(`inferway session/open: ${label} mode=${mode} (pid ${proc.pid})`);
         jsonRes(res, 200, { ok: true, label, pid: proc.pid, mode });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
+    finally { stopKeepalive(); }
 }
 async function handleMbSessionOpen(req, res) {
     try {
@@ -27310,6 +27499,7 @@ async function handleHlShare(req, res) {
             email: target.email || '',
             name: target.name || '',
             api_key: target.api_key || '',
+            keys: hlKeysOf(target).map(k => ({ group: hlGroupName(k.group), api_key: k.api_key, status: k.status || 'unknown', active: !!k.active })),
             meta: sharePickMeta(target),
             session,
         };
@@ -27392,7 +27582,6 @@ async function handleDsShare(req, res) {
             email: target.email || '',
             name: target.name || '',
             api_key: target.api_key || '',
-            keys: hlKeysOf(target).map(k => ({ group: hlGroupName(k.group), api_key: k.api_key, status: k.status || 'unknown', active: !!k.active })),
             meta: sharePickMeta(target),
             session,
         };
@@ -29957,6 +30146,25 @@ async function handleIwAdd(req, res) {
             ...(link.ghId ? { ghId: link.ghId } : {}),
         });
         iwSave(sessions);
+        // 22.12.2026: раньше обычное «добавить» клало в запись ghId, но не засевало
+        // inferway/sessions/acct_<id>.json - open-session стартовал без GitHub-кук.
+        // Теперь при живой привязке сразу кладём свежий seed из общего снимка.
+        if (/^gh_/.test(String(link.ghId || ''))) {
+            try {
+                const gsl = ghSessionLib();
+                const snap = gsl ? gsl.readCache(link.ghId) : null;
+                const can = snap ? gsl.seedable(snap) : { ok: false, why: 'снимка нет' };
+                if (snap && can.ok) {
+                    const label = 'acct_' + id;
+                    durableWriteJson(path.join(IW_SESSIONS_DIR, label + '.json'), gsl.seedPayload(snap, nick));
+                    logLine(`inferway add: GitHub ${nick} — seed из свежего снимка (кук ${(snap.cookies || []).length})`);
+                } else {
+                    logLine(`inferway add: GitHub ${nick} — снимок не сеется (${can.why || 'снимка нет'}), сессию подготовит открытие окна`);
+                }
+            } catch (e) {
+                logLine(`inferway add: seed GitHub не записан: ${e.message}`);
+            }
+        }
         logLine(`inferway add: ${mail} (${noKey ? 'без ключа — регистрация по рефке' : '***' + key.slice(-6)})`
             + (link.how ? ` · ${link.how}` : ''));
         jsonRes(res, 200, { ok: true, id, noKey, ghId: link.ghId || null });
@@ -42363,8 +42571,10 @@ function newapiRecheckAfterLk(gwKey, id) {
             const target = sessions.find(s => s.id === id);
             if (!target || !isRealKey(target.api_key)) return;
             const bal = await gw.balanceFn(target, { force: true });
-            gw.applyFn(target, bal);
-            gw.save(sessions);
+            // Перечитываем пул: пока шёл пересчёт, запись могли сменить или удалить.
+            const fresh = gw.load();
+            const t2 = fresh.find(s => s.id === id);
+            if (t2 && isRealKey(t2.api_key)) { gw.applyFn(t2, bal); gw.save(fresh); }
             const where = bal && bal.balanceSource === 'self' ? 'точная цифра шлюза'
                 : bal && bal.balanceSource === 'anchor' ? 'вписанное вручную (шлюз молчит)'
                 : 'прикидка';
@@ -46478,11 +46688,35 @@ function moneyLeft(s, p) {
     if (MONEY_GW[p] && MONEY_GW[p].quotaMode) {
         const q = s && s.quota;
         if (!q || q.unlimited) return null;
+        // 403 account_benefits_restricted / нет карточки Free daily в кабинете: бенефит
+        // аккаунта отключён до сброса UTC, в кандидаты не пускаем даже с остатком.
+        // Проверка стоит ДО ветки вчерашнего снимка: иначе stale-снимок с 0% объявлял бы
+        // такой аккаунт «кандидатом со 100%», и ротация брала бы отключённый аккаунт.
+        if (s && s.benefitsRestrictedUntil && Date.parse(s.benefitsRestrictedUntil) > Date.now()) return 0;
+        // Квота из вчерашних суток (снимок кабинета или журнальный расчёт до 00:00 UTC) -
+        // после сброса площадка наливает новые 1.5M, а старая запись показывает 0.
+        // До живого чека считаем, что квота могла быть: иначе вчерашний 0 навсегда
+        // выкидывал бы аккаунт из кандидатов ротации (23.12: после 03:00 МСК все, кроме
+        // активного, остались с вчерашним нулём). Арифметика тут своя, а не функция
+        // iwBalance: moneyLeft вырезается в песочницу тестов без остальных функций файла.
+        const qAt = Math.max(Date.parse(q.cabinetReadAt || '') || 0, Date.parse(q.checkedAt || '') || 0);
+        if (q.staleDay || (qAt > 0 && qAt < Date.now() - (Date.now() % 86400000))) return 100;
         if (q.unit === 'percent') return Number.isFinite(q.remainingPct) ? q.remainingPct : null;
         if (q.unit === 'messages' && Number.isFinite(q.remaining)) return q.limit > 0 ? q.remaining / q.limit * 100 : 0;
         // Malibu: дневные бесплатные токены. Шкала - доля остатка, чтобы пул
         // сравнивался одним числом независимо от размера суточного лимита.
-        if (q.unit === 'tokens' && Number.isFinite(q.remaining)) return q.limit > 0 ? q.remaining / q.limit * 100 : 0;
+        // 🪤 23.12.2026: верхние remaining/used могли быть обнулены ложной ротацией
+        // (`moneyRotate` писал 0% при отказе по платной модели), а `byModel` и снимок
+        // кабинета оставались с 1.5M. Правду берём из `byModel`, если он есть.
+        if (q.unit === 'tokens') {
+            const ms = Array.isArray(q.byModel) ? q.byModel.filter(m => m && Number.isFinite(Number(m.remaining)) && Number(m.limit) > 0) : [];
+            if (ms.length) {
+                const lim = ms.reduce((a, m) => a + Number(m.limit), 0);
+                const rem = ms.reduce((a, m) => a + Math.max(0, Number(m.remaining)), 0);
+                return lim > 0 ? rem / lim * 100 : 0;
+            }
+            if (Number.isFinite(q.remaining)) return q.limit > 0 ? q.remaining / q.limit * 100 : 0;
+        }
         return null;
     }
     return typeof (s && s.balance) === 'number' ? s.balance : null;
@@ -46578,18 +46812,35 @@ async function moneyRotate(p, opts = {}) {
             if (p === 'jv' && opts.reason === 'out-of-balance') {
                 from.astraBlockedUntil = new Date(nextBeijingMidnightMs()).toISOString();
             }
+            // 🪤 23.12.2026: обнуление квоты ушедшего аккаунта - только когда причина
+            // `out-of-balance` (отказ по квоте). `zero-cache` (кик по свежему чеку) и
+            // `manual` квоту не трогают: иначе живой аккаунт с остатком уходил бы в
+            // ноль только потому, что его переключили вручную или по нулевому кешу.
             if (gw.quotaMode) {
-                // У Premier деньги не при чём: шлюз отказал по дневной квоте, и цифру
+                // У Premier деньги ни при чём: шлюз отказал по дневной квоте, и цифру
                 // «сколько осталось» в тексте ошибки он не называет. Значит остаток 0
                 // до следующего живого чека: без этого аккаунт вернулся бы в кандидаты
                 // со старой цифрой и ротация ходила бы по кругу.
-                if (from.quota?.unit === 'percent' && !from.quota.unlimited) {
+                if (opts.reason !== 'out-of-balance' && opts.reason !== 'zero-cache') {
+                    /* ротация не по отказу квоты - квоту не обнуляем */
+                } else if (from.quota?.unit === 'percent' && !from.quota.unlimited) {
                     from.quota = { ...from.quota, remainingPct: 0, usedPct: Math.max(100, from.quota.usedPct || 0) };
                 } else if (from.quota?.unit === 'messages') {
                     from.quota = { ...from.quota, remaining: 0, used: from.quota.limit ?? from.quota.used };
                 } else if (from.quota?.unit === 'tokens') {
                     // Malibu: шлюз отказал по дневной квоте - остаток 0 до сброса.
-                    from.quota = { ...from.quota, remaining: 0, used: from.quota.limit ?? from.quota.used };
+                    // 🪤 23.12.2026: обнуляем и `byModel` - moneyLeft для tokens берёт
+                    // остаток из `byModel`, и если его не тронуть, ротация снова возьмёт
+                    // тот же ушедший аккаунт (пинг-понг WormAlien <-> forcefulcre в 20:44).
+                    const lim = Number(from.quota.limit) || 0;
+                    from.quota = {
+                        ...from.quota,
+                        remaining: 0,
+                        used: Math.max(lim, Number(from.quota.used) || 0),
+                        byModel: Array.isArray(from.quota.byModel)
+                            ? from.quota.byModel.map(m => ({ ...m, remaining: 0, used: Math.max(Number(m.limit) || 0, Number(m.used) || 0) }))
+                            : from.quota.byModel,
+                    };
                 } else from.quota = null;
             } else {
             const left = Number(opts.leftUsd);
@@ -46652,6 +46903,9 @@ async function moneyRotate(p, opts = {}) {
         // New-API - 3-4 запроса через гейт хоста, то есть ~10 с на agentrouter.org. Там,
         // где чек не влезает, решает кеш, а врущий кеш поправит следующий отказ: ушедший
         // аккаунт метится настоящим остатком из текста отказа и в кандидаты не вернётся.
+        // 🪤 Inferway: живой чек кандидата - дешёвый `/v1/models` (lane/free, ~0.3с) плюс
+        // журнал по `ak` или снимок кабинета; Chromium здесь не запускается (кабинет
+        // читается только по явному `cabinet:1`). Поэтому liveProbe остаётся.
         const liveProbe = !gw.noProbe;
         // Сколько времени уже отдано проверкам. Считаем сами, потому что на другом конце
         // (`askRotate`) ждёт свой потолок, и его «не дождался» снаружи выглядит как
@@ -46669,7 +46923,7 @@ async function moneyRotate(p, opts = {}) {
             if (liveProbe && probes < MONEY_MAX_PROBES && inBudget) {
                 probes++;
                 try {
-                    const bal = await gw.balanceFn(cand, { force: true });
+                    const bal = await gw.balanceFn(cand, { force: true, rotateProbe: true });
                     gw.applyFn(cand, bal);
                 } catch (e) { logLine(`money auto ${p}: чек ${cand.email || cand.name} не прошёл (${e.message}) — беру по кешу`); }
                 const leftNow = moneyLeft(cand, p);

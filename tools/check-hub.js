@@ -1028,7 +1028,7 @@ t('дефолтный набор вкладок дашборда — как на
     // маркетплейса a6api, сразу за 'custom'). Обе настроены и живым рестартом принимались
     // отдельно - расхождение было в тесте, а не в наборе.
     // 25.12: добавилась 'local' (вкладка «Локальные LLM» / Strata :20333) - сразу за 'gazai'.
-    const want = ['fin', 'league', 'github', 'outlook', 'google', 'gemini', 'agentrouter', 'gorouter', 'justwoker', 'kktoken', 'duduplus', 'openpool', 'hollow', 'jarvis', 'deepseek', 'openmo', 'nous', 'inferway', 'malibu', 'talos', 'uncensoredlabs', 'xingchi', 'freegg', 'apinex', 'kvotum', 'threerouter', 'premier', 'vani', 'dacall', 'cleanapis', 'artbloom', 'fxqidian', 'lsapi', 'budsin', 'nova', 'odyssey', 'bai', 'getunikey', 'aipm', 'hcnsec', 'aikeysapi', 'rumeng', 'tabi', 'seekai', 'xpeach', 'custom', 'a6api', 'media', 'gazai', 'local', 'plugins', 'health', 'models', 'api-gateway', 'routes', 'settings'];
+    const want = ['fin', 'league', 'ranking', 'github', 'outlook', 'google', 'gemini', 'agentrouter', 'gorouter', 'justwoker', 'kktoken', 'duduplus', 'openpool', 'hollow', 'jarvis', 'deepseek', 'openmo', 'nous', 'inferway', 'malibu', 'talos', 'uncensoredlabs', 'xingchi', 'freegg', 'apinex', 'kvotum', 'threerouter', 'premier', 'vani', 'dacall', 'cleanapis', 'artbloom', 'fxqidian', 'lsapi', 'budsin', 'nova', 'odyssey', 'bai', 'getunikey', 'aipm', 'hcnsec', 'aikeysapi', 'rumeng', 'tabi', 'seekai', 'xpeach', 'custom', 'a6api', 'media', 'gazai', 'local', 'plugins', 'health', 'models', 'api-gateway', 'routes', 'settings'];
     if (tabs.join(',') !== want.join(',')) return `набор разъехался: ${tabs.join(',')}`;
     return true;
 });

@@ -1,0 +1,118 @@
+'use strict';
+// Full dashboard, ephemeral Chromium contexts. Block all live network, including
+// indirect provider requests, and send rank requests through the real bridge.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const {chromium} = require('playwright');
+const {ORIGIN,snapshotSource,installFixture} = require('./tabs-manager-preview');
+const {aggregate} = require('../routing/lib/rank-stats');
+const {createRankService} = require('../routing/lib/rank-service');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(),'rank-ui-'));
+const model = 'gpt-5.5';
+const now = Math.floor(Date.now()/300000)*300000;
+const inventory = [
+    ['agentrouter','AgentRouter','ready'], ['freegg','FreeGG','ready'], ['xpeach','XPeach','none'],
+    ['hollow','Hollow','empty'], ['inferway','Inferway','unknown'], ['malibu','Malibu','ready'],
+    ['kktoken','KkToken','unknown'], ['openpool','OpenPool','unknown'],
+].map(([provider,label,access],index)=>({provider,label,access,models:index===7?[]:[model,'gemini-3-pro','claude-opus-4-6']}));
+const rows = inventory.slice(0,6).flatMap(({provider},i)=>[1,2,3,4,5].map(member=>({
+    provider,model,at:now-300000,success:i===4?0:12,failure:i===4?8:i===5?3:0,
+    limit:0,ttft:1100+i*260,tps:58-i*4,member:String(member)
+})));
+const marks = [{provider:'xpeach',model:'',registration:'open',recommended:true,note:'Условия проверены сегодня',updatedAt:now,expiresAt:now+86400000}];
+const reports = [{provider:'xpeach',model,success:8,closed:0,failed:0,paid:0,lastSuccess:now-3600000}];
+async function run(browser, mobile) {
+    const name = mobile?'phone':'desktop';
+    const ctx = await browser.newContext({viewport:mobile?{width:393,height:852}:{width:1440,height:920},isMobile:mobile,hasTouch:mobile});
+    const record = {requests:[],forbidden:[],blockedExternal:[],inputEvents:[],storageWrites:[],unimplemented:[]};
+    await installFixture(ctx,snapshotSource(),record,{native:false,initialActive:'fin'});
+    const events = [], errors = [];
+    let online = true;
+    const service = createRankService({file:path.join(dir,name+'.json'),now:()=>now,
+        config:()=>online?{url:'https://mock.invalid'}:null,guard:()=>true,readBody:req=>req.body,
+        reply:(_,status,json)=>({status,json}),local:{inventory:()=>inventory,readBuckets:()=>rows.slice(0,1)},
+        request:async(_,url,method,body)=>{
+            if (method==='PUT') events.push({url,body:JSON.parse(body)});
+            const period = new URL(url,ORIGIN).searchParams.get('period');
+            return {status:200,body:JSON.stringify({ok:true,pairs:aggregate(rows,period,now),marks,reports,admin:true})};
+        }});
+    await ctx.route(ORIGIN+'/__switch/api/rank**',async route=>{
+        const r = route.request(); const url = new URL(r.url());
+        const result = await service.handle({url:url.pathname+url.search,method:r.method(),body:r.postDataJSON()});
+        await route.fulfill(result);
+    });
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(6500);
+    page.on('pageerror',e=>errors.push(e.message));
+    const root = page.locator('#provider-rank');
+    const shot = async tag=>page.screenshot({path:path.join(dir,name+'-'+tag+'.png')});
+    try {
+        await page.goto(ORIGIN+'/');
+        await page.waitForFunction(()=>typeof showTab==='function'&&!document.documentElement.classList.contains('tw-boot'));
+        await page.locator('.nav-btn[data-tab="ranking"]').click();
+        await root.getByText('AgentRouter',{exact:false}).first().waitFor();
+        await page.evaluate(()=>document.fonts.ready);
+        await page.waitForFunction(()=>{
+            const r=document.querySelector('.pr-cards').getBoundingClientRect();
+            return r.top >= 0 && r.top < innerHeight-100;
+        });
+        await shot('overview');
+        assert.deepEqual(events,[]);
+        assert.ok(await root.evaluate(el=>el.scrollWidth<=el.clientWidth+2),'panel must fit the viewport');
+        assert.ok((await root.innerText()).includes('XPeach'));
+        const search = root.locator('input[type="search"]').first();
+        await search.fill('Inferway');
+        await root.getByText('Inferway',{exact:false}).first().waitFor();
+        await search.fill('');
+        await root.locator('.pr-model').selectOption(model);
+        assert.equal(await root.locator('.pr-row').count(),7);
+        await root.locator('.pr-filter').selectOption('connect');
+        assert.equal(await root.locator('.pr-row').count(),1);
+        await root.locator('.pr-filter').selectOption('all');
+        await root.locator('.pr-sort').selectOption('tps');
+        await root.locator('.pr-direction').click();
+        await root.locator('.pr-row[data-provider="agentrouter"] summary').click();
+        await root.locator('.pr-history').waitFor();
+        await shot('detail');
+        await root.locator('.pr-report').click();
+        await root.locator('[name=result]').selectOption('success');
+        await root.locator('[name=fresh]').check();
+        const submit = async () => {
+            await root.locator('dialog [type=submit]').click();
+            await root.locator('dialog').waitFor({state:'hidden'});
+            await page.waitForFunction(()=>!document.querySelector('.pr-live').textContent.includes('Обновляем'));
+        };
+        await submit();
+        assert.equal(events[0].body.result,'success');
+        await root.locator('.pr-admin').click();
+        await root.locator('[name=note]').fill('Только для теста');
+        await submit();
+        assert.equal(events[1].body.note,'Только для теста');
+        await root.locator('.pr-sharing').click();
+        await root.locator('dialog pre').waitFor();
+        await submit();
+        await root.getByText('Выключить отправку').click();
+        await root.getByText('Настроить отправку').waitFor();
+        await root.locator('.pr-period').selectOption('24h');
+        await page.waitForFunction(()=>!document.querySelector('.pr-live').textContent.includes('Обновляем'));
+        await root.locator('.pr-cards .pr-open').first().click();
+        await page.locator('[data-tab-content="agentrouter"].active').waitFor();
+        assert.equal(await page.locator('#ranking-viewport').count(),0);
+        assert.equal(record.forbidden.filter(r=>r.path.includes('model-tests')).length,0);
+        online = false;
+        await page.evaluate(()=>showTab('ranking'));
+        await root.getByText(/Лига не подключена|локальн|Мои данные|свои данные/i).first().waitFor();
+        await shot('offline');
+        assert.deepEqual(errors,[]);
+        console.log(`PASS ${name}: navigation, overview, search, offline, ${events.length} explicit actions`);
+    } catch(e) { await shot('error'); console.error(errors,(await root.innerText()).slice(0,540)); throw e; }
+    finally { await ctx.close(); }
+}
+(async()=>{
+    console.log('Screenshots:',dir);
+    const browser = await chromium.launch({headless:true});
+    try {for (const mobile of [false,true]) await run(browser,mobile);}
+    finally {await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

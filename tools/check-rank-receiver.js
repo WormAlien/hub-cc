@@ -77,7 +77,7 @@ for (const bundled of [false,true]) test(`actual League dispatcher, temporary DA
     const dir = temp(t);
     const file = require.resolve('../routing/league-receiver');
     const src = (bundled ? require('./bundle-league-rank').bundleReceiver(file) : fs.readFileSync(file,'utf8')).replace(/^#!.*/, '');
-    if (bundled) assert.ok(!src.includes("require('./lib/rank-receiver')"));
+    if (bundled) assert.doesNotMatch(src, /require\(['"]\.\/lib\/rank-receiver['"]\)/);
     let handler;
     const fakeRequire = name => {
         if (name === 'http') return {createServer(fn) { handler = fn; return {listen(){}}; }};

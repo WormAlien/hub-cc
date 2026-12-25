@@ -8375,6 +8375,12 @@ googleRoutes.setHub({ log: logLine, earlyFailure: sessionOpenEarlyFailure });
 const geminiRoutes = require('./lib/gemini-routes');
 const gazaiRoutes = require('./lib/gazai-routes');
 const localLlmRoutes = require('./lib/local-llm-routes');
+const rankService = require('./lib/rank-service').createRankService({
+    pickerSnapshot:p => p === 'premier' ? PM_MODEL_CATALOG.snapshot()
+        : p === 'talos' ? TQ_MODEL_CATALOG.snapshot() : pickerCatalogs.snapshot(p),
+    config() { const c = leagueConfig(); return leagueChatReady(c) ? c : null; },
+    request:leagueReq, guard:leagueWriteGuard, readBody:readJsonBody, reply:jsonRes,
+});
 // Два порта вкладки: движок (сам Antigravity-прокси, к нему ходит дашборд) и шлюз (keepalive,
 // к которому ходит Claude Code). Между ними и происходит перевод имён моделей.
 const GEMINI_ENGINE_PORT = geminiRoutes.PORT;
@@ -49870,6 +49876,7 @@ const server = http.createServer((req, res) => {
     // общим обзором. Выше стоять не может: `/chat` тоже начинается с `/league/`, а разбор путей
     // с параметром съел бы его. Ниже — тем более: общий обзор ловит `startsWith` по любому GET,
     // и `GET /league/me` начал бы отвечать срезом.
+    if (/^\/__switch\/api\/rank(?:[/?]|$)/.test(req.url)) return rankService.handle(req,res);
     if (req.url.startsWith(LEAGUE_API_BASE + '/') && leagueApiRoute(req, res)) return;
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/league')) return handleLeague(req, res);
 
@@ -51768,6 +51775,7 @@ const launchBootChildren = !skipBootChildren && !process.argv.includes('--preser
 server.listen(LISTEN_PORT, () => {
     console.log(`ABUSE HUB on http://localhost:${LISTEN_PORT}/__switch`);
     if (!skipBootChildren) {
+        rankService.start();
         // Подъём очереди чек-инов с диска. Делаем ДО первого запроса: карточка на вкладке
         // читает уже готовое состояние, а не «пусто, потом появится».
         // 🪤 Насос отсюда НЕ зовём: восстановленная пачка ждёт кнопки (решение владельца 21.09).

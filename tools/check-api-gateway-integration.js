@@ -640,13 +640,13 @@ test('scoped dashboard restart preserves child processes but keeps picker checks
             grokLauncherStart: job('grok'), arProxySpawn: job('converter'), AR_KEEPALIVE_PORT: 2, frontdoorPort: () => 3,
             keepaliveBring: port => job('child:' + port)(), bootSpawnActiveBackend: job('active'), bootSweepStaleChildren: job('sweep'),
             bootRecreateActiveCustomProxy: job('custom'), gazaiRoutes: { spawnShim: job('shim') }, frontdoorConfig: () => ({}),
-            writeBackendsRegistry: hit('registry'),
+            writeBackendsRegistry: hit('registry'), rankService:{start:hit('rankTimer')},
         };
         require('node:vm').runInNewContext(source.slice(start), ctx);
         await new Promise(resolve => setImmediate(resolve));
         return calls.sort();
     }
-    const services = ['restore', 'syncGenericCatalogs', 'catalog', 'periodic', 'quotaTimer', 'registry'];
+    const services = ['restore', 'syncGenericCatalogs', 'catalog', 'periodic', 'quotaTimer', 'rankTimer', 'registry'];
     assert.deepEqual(await boot(true, false), [...services].sort(), 'targeted boot must not spawn, kill or sweep siblings');
     assert.deepEqual(await boot(false, false), [...services, 'grok', 'converter', 'child:2', 'child:3', 'active', 'sweep', 'custom', 'shim'].sort());
     assert.deepEqual(await boot(true, true), ['registry'], 'the fixture guard still suppresses all timers');

@@ -111,6 +111,7 @@
      подписка — тир, квота и модели Gemini прямо в Claude Code. Классы свои (gm-*). -->
 <link rel="stylesheet" href="/vendor/gemini-tab.css">
 <link rel="stylesheet" href="/vendor/local-llm-tab.css">
+<link rel="stylesheet" href="/vendor/provider-rank.css">
 <!-- 🪤 Анти-FOUC: Tailwind собирается В БРАУЗЕРЕ, и это гонка с первой отрисовкой.
      Замер 10.09 в Chrome: CSS готов на 173 мс, первая отрисовка на 236 мс — запас всего
      63 мс. Zen (Firefox) на холодном кеше эту гонку ПРОИГРЫВАЕТ: страница успевает
@@ -1414,6 +1415,10 @@ function randomThemeId() {
              другое. Прячется классом, а не текстом, чтобы пустой кружок не висел. -->
         <span class="lgunread" id="nav-unread-league" title="непрочитанные в чате лиги"></span>
         <span class="text-[10px] font-mono text-faint" id="nav-count-league">—</span>
+      </button>
+      <button class="nav-btn group w-full text-left px-3 py-2 rounded-md text-sm flex items-center gap-2.5 text-muted hover:text-ink hover:bg-elevated transition" data-tab="ranking" title="Рейтинг провайдеров и моделей">
+        <span class="w-5 text-center text-[14px]">📊</span>
+        <span class="flex-1">Рейтинг</span>
       </button>
       <!-- Админка лиги. Скрыта КЛАССОМ по умолчанию и открывается только тогда, когда
            приёмник подтвердил роль (`GET /league/me` → role: 'admin'). Показывать её всем
@@ -6079,6 +6084,11 @@ window.finNavCount = async () => {
     </div>
     <div data-tab-content="a6api" id="tab-a6api"><div id="a6api-root"></div></div>
     <div data-tab-content="api-gateway" id="tab-api-gateway"><div id="api-gateway-root"></div></div>
+    <div data-tab-content="ranking" id="tab-ranking">
+      <div id="provider-rank" class="px-3 sm:px-6 py-5 min-w-0"></div>
+    </div>
+    <script src="/vendor/rank-view.js"></script>
+    <script src="/vendor/provider-rank.js"></script>
     <div data-tab-content="models">
       <div class="px-6 py-8 space-y-4">
         <header class="flex items-end justify-between gap-4 flex-wrap">
@@ -14849,6 +14859,45 @@ function pctColor(p) {
 }
 
 // ═══════════════════ NAV / TABS ══════════════════════════════════════
+// The legacy shell stacks the full sidebar before main on phones. Move to the
+// requested panel when opening a recommendation, without triggering a test.
+function rankOpenProvider(provider, model) {
+  if (!/^[a-z0-9_-]+$/.test(provider) || provider === 'ranking') return;
+  const panel = document.querySelector(`[data-tab-content="${provider}"]`);
+  if (!panel) { toast('Этой вкладки нет в установленной версии хаба'); return; }
+  showTab(provider);
+  panel.scrollIntoView({block:'start'});
+  if (!model) return;
+  const find = () => {
+    if (!panel.classList.contains('active')) return true;
+    const target = Array.from(panel.querySelectorAll('[data-mt-model]')).find(el => el.dataset.mtModel === model);
+    if (!target) return false;
+    target.scrollIntoView({block:'center'});
+    target.focus({preventScroll:true});
+    return true;
+  };
+  if (!find()) {
+    const observer = new MutationObserver(() => { if (find()) observer.disconnect(); });
+    observer.observe(panel, {childList:true,subtree:true});
+    setTimeout(() => observer.disconnect(), 6000);
+  }
+}
+function rankViewport(active) {
+  const tag = document.getElementById('ranking-viewport');
+  if (!active && tag) {
+    tag.content = tag.dataset.restore;
+    document.documentElement.getBoundingClientRect();
+    tag.remove();
+  } else if (active && !document.querySelector('meta[name="viewport"]') && screen.width < 980) {
+    const el = document.createElement('meta');
+    el.name = 'viewport'; el.id = 'ranking-viewport';
+    el.dataset.restore = `width=${innerWidth}, initial-scale=${window.visualViewport?.scale || 1}`;
+    el.content = 'width=device-width, initial-scale=1';
+    document.head.appendChild(el);
+  }
+}
+addEventListener('pagehide', () => rankViewport(false));
+addEventListener('pageshow', e => { if (e.persisted && $('tab-ranking').classList.contains('active')) rankViewport(true); });
 function showTab(name) {
   localStorage.setItem('opencode_active_tab', name);
   document.querySelectorAll('.nav-btn').forEach(b => {
@@ -14861,6 +14910,14 @@ function showTab(name) {
     p.classList.toggle('active', p.dataset.tabContent === name);
   });
   renderGlobalGauge();   // энергобар глобальный — обновляем при каждой смене вкладки
+  rankViewport(name === 'ranking');
+  if (name === 'ranking') {
+    if (window.ProviderRank) window.ProviderRank.show();
+    else $('provider-rank').textContent = 'Не удалось загрузить рейтинг. Обновите страницу.';
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if ($('tab-ranking').classList.contains('active') && innerWidth < 1024) $('tab-ranking').scrollIntoView({block:'start',behavior:'instant'});
+    }));
+  } else window.ProviderRank?.hide();
   // Открытая вкладка грузит себя сама, ниже в этой же функции. Из очереди предзагрузки
   // счётчиков её задание убираем, иначе очередь через секунду повторит тот же запрос.
   navCountDrop(name);
@@ -54662,7 +54719,7 @@ const TABS_CONFIG_KEY = 'dashboard-tabs-config-v1';
 // 10.09: `media` добавлена сразу за `custom` — она потребляет каталог моделей тех же
 // кастом-провайдеров. Заменила `video` и `image`, которых в этом списке не было НИКОГДА:
 // обе были хранилищами ключей без генерации и в сайдбаре по умолчанию не показывались.
-const DEFAULT_TABS_VISIBLE = ['fin', 'league', 'github', 'outlook', 'google', 'gemini', 'agentrouter', 'gorouter', 'justwoker', 'kktoken', 'duduplus', 'openpool', 'hollow', 'jarvis', 'deepseek', 'openmo', 'nous', 'inferway', 'malibu', 'talos', 'uncensoredlabs', 'xingchi', 'freegg', 'apinex', 'kvotum', 'threerouter', 'premier', 'vani', 'dacall', 'cleanapis', 'artbloom', 'fxqidian', 'lsapi', 'budsin', 'nova', 'odyssey', 'bai', 'getunikey', 'aipm', 'hcnsec', 'aikeysapi', 'rumeng', 'tabi', 'seekai', 'xpeach', 'custom', 'a6api', 'media', 'gazai', 'local', 'plugins', 'health', 'models', 'api-gateway', 'routes', 'settings'];
+const DEFAULT_TABS_VISIBLE = ['fin', 'league', 'ranking', 'github', 'outlook', 'google', 'gemini', 'agentrouter', 'gorouter', 'justwoker', 'kktoken', 'duduplus', 'openpool', 'hollow', 'jarvis', 'deepseek', 'openmo', 'nous', 'inferway', 'malibu', 'talos', 'uncensoredlabs', 'xingchi', 'freegg', 'apinex', 'kvotum', 'threerouter', 'premier', 'vani', 'dacall', 'cleanapis', 'artbloom', 'fxqidian', 'lsapi', 'budsin', 'nova', 'odyssey', 'bai', 'getunikey', 'aipm', 'hcnsec', 'aikeysapi', 'rumeng', 'tabi', 'seekai', 'xpeach', 'custom', 'a6api', 'media', 'gazai', 'local', 'plugins', 'health', 'models', 'api-gateway', 'routes', 'settings'];
 const EXTRA_NAV = [
   { key: 'whoami', icon: '🔍', label: 'Whoami' },
   { key: 'memory', icon: '🕯', label: 'Чтим память' },
@@ -61964,6 +62021,7 @@ const LAD_SHELL = `
     <p class="text-[11px] text-faint mb-2">Отметки «работает / лежит» видят все участники
       на вкладке «Лига». Список живёт на приёмнике, правит его только админ. Скорость -
       медиана токенов в секунду по журналу вкладки «Модели», к отметке отношения не имеет.</p>
+    <button type="button" class="text-xs rounded-lg px-3 py-2 bg-elevated text-ink mb-3" onclick="showTab('ranking'); window.ProviderRank?.showAdmin()">Рейтинг: условия подключения и рекомендации</button>
     <div id="lad-gw-list" class="space-y-1.5"></div>
     <div class="flex items-center gap-2 mt-3 flex-wrap">
       <input id="lad-gw-add" list="lad-gw-opts" type="text" autocomplete="off"

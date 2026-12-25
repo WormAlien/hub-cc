@@ -18,7 +18,7 @@ const SENTINEL = 'tabs-manager-fixture-owner-sentinel';
 // (fresh-defaults / reset-confirmed-defaults / malformed-storage-defaults) краснеют
 // на каждом заведении вкладки — и краснеют «не по делу», потому что drag-логика цела.
 // Поэтому список здесь полный и в том же порядке, что в дашборде.
-const DEFAULTS = ['fin', 'league', 'github', 'outlook', 'google', 'gemini', 'agentrouter', 'gorouter', 'justwoker', 'kktoken', 'nous', 'inferway', 'malibu', 'talos', 'uncensoredlabs', 'xingchi', 'freegg', 'apinex', 'kvotum', 'threerouter', 'premier', 'vani', 'dacall', 'cleanapis', 'artbloom', 'fxqidian', 'lsapi', 'budsin', 'nova', 'odyssey', 'bai', 'getunikey', 'aipm', 'hcnsec', 'aikeysapi', 'rumeng', 'tabi', 'seekai', 'custom', 'a6api', 'media', 'gazai', 'plugins', 'health', 'models', 'api-gateway', 'routes', 'settings'];
+const DEFAULTS = ['fin', 'league', 'ranking', 'github', 'outlook', 'google', 'gemini', 'agentrouter', 'gorouter', 'justwoker', 'kktoken', 'duduplus', 'openpool', 'hollow', 'jarvis', 'deepseek', 'openmo', 'nous', 'inferway', 'malibu', 'talos', 'uncensoredlabs', 'xingchi', 'freegg', 'apinex', 'kvotum', 'threerouter', 'premier', 'vani', 'dacall', 'cleanapis', 'artbloom', 'fxqidian', 'lsapi', 'budsin', 'nova', 'odyssey', 'bai', 'getunikey', 'aipm', 'hcnsec', 'aikeysapi', 'rumeng', 'tabi', 'seekai', 'xpeach', 'custom', 'a6api', 'media', 'gazai', 'local', 'plugins', 'health', 'models', 'api-gateway', 'routes', 'settings'];
 const EXTRA = ['whoami', 'memory'];
 
 function snapshotSource(filename = process.env.TABS_MANAGER_DASH || path.join(ROUTING, 'proxy-dashboard.html')) {

@@ -527,6 +527,7 @@ const GEMINI_HISTORY = {
     maxMessages: 600,
     maxChars: 1_500_000,
     maxImagesPerMessage: 16,
+    maxTotalImages: 6,
 };
 
 function geminiMessageCost(m) {
@@ -553,7 +554,10 @@ function trimGeminiHistory(openaiReq, limits = GEMINI_HISTORY) {
     const maxImg = limits.maxImagesPerMessage || GEMINI_HISTORY.maxImagesPerMessage;
 
     // 1. В одном сообщении Vertex принимает не больше 16 картинок (`too many images in
-    //    the message, max allowed is 16`). Лишние ранние заменяем текстом, свежие оставляем.
+    //    the message, max allowed is 16`), а в длинной сессии десятки старых скринов
+    //    раздувают тело и упираются в лимит размера/WAF. Поэтому ограничиваем и число
+    //    картинок на сообщение, и общее число свежих картинок в истории (по умолчанию 6).
+    const maxTotalImg = limits.maxTotalImages || GEMINI_HISTORY.maxTotalImages;
     let droppedImages = 0;
     for (const m of msgs) {
         if (!Array.isArray(m.content)) continue;
@@ -564,6 +568,17 @@ function trimGeminiHistory(openaiReq, limits = GEMINI_HISTORY) {
                 m.content[i] = { type: 'text', text: '[image omitted]' };
                 droppedImages += 1;
             }
+        }
+    }
+    const allImgs = [];
+    msgs.forEach((m, mi) => {
+        if (!Array.isArray(m.content)) return;
+        m.content.forEach((p, pi) => { if (p && p.type === 'image_url') allImgs.push([mi, pi]); });
+    });
+    if (maxTotalImg && allImgs.length > maxTotalImg) {
+        for (const [mi, pi] of allImgs.slice(0, allImgs.length - maxTotalImg)) {
+            msgs[mi].content[pi] = { type: 'text', text: '[image omitted]' };
+            droppedImages += 1;
         }
     }
 
@@ -1782,7 +1797,13 @@ function handleMessages(req, res, body) {
 
     // Сериализуем сами и прогоняем через content-filter санитайзер — upstreamRequest
     // строку не ре-сериализует, Content-Length считается уже от финального текста.
-    const sanitized = wafSanitize(JSON.stringify(openaiReq));
+    // Для Gemini на Antigravity-канале (chat/completions) картинки проходят целиком
+    // (живой замер 25.12.2026: 76КБ PNG → 200, модель читает текст со скрина); без
+    // keepImages wafSanitize менял каждый data-url на 1x1 PNG и модель видела пустой квадрат.
+    const geminiChat = isGeminiModel(claudeReq.model);
+    const sanitized = wafSanitize(JSON.stringify(openaiReq), {
+        keepImages: geminiChat && process.env.AR_KEEP_IMAGES !== '0',
+    });
     if (sanitized.hits) {
         stats.sanitized += sanitized.hits;
         // Молча менять текст запроса нельзя — срабатывание должно быть видно в логах.
@@ -1801,15 +1822,30 @@ function handleMessages(req, res, body) {
     const AR_GATE_RETRIES = 3;
     const AR_GATE_DELAY_MS = 1500;
     let arGateAttempt = 0;
+    let strippedImagesFallback = false;
+    let payloadText = sanitized.text;
     let upReq = null;
     const sendChat = () => {
-        upReq = upstreamRequest('/v1/chat/completions', apiKey, sanitized.text, (upRes) => {
+        upReq = upstreamRequest('/v1/chat/completions', apiKey, payloadText, (upRes) => {
             if (upRes.statusCode !== 200) {
                 let errBody = '';
                 upRes.on('data', c => errBody += c);
                 upRes.on('end', () => {
                     let message = errBody.slice(0, 500);
                     try { message = JSON.parse(errBody).error?.message || message; } catch {}
+                    // Если WAF всё же срезал тело с картинками на Gemini, один раз повторяем
+                    // без них (старый безопасный путь), чтобы сессия не падала целиком.
+                    if (geminiChat && !strippedImagesFallback && CONTENT_FILTER_RE.test(message) && !res.writableEnded) {
+                        const stripped = wafSanitize(JSON.stringify(openaiReq), { keepImages: false });
+                        if (stripped.b64 > 0) {
+                            strippedImagesFallback = true;
+                            payloadText = stripped.text;
+                            stats.sanitized += stripped.b64;
+                            logLine(`waf fallback: content-blocked на Gemini с картинками (${stripped.b64} шт.) — повтор без картинок`);
+                            sendChat();
+                            return;
+                        }
+                    }
                     // Отказы Antigravity-канала (thought_signature / unsupported client):
                     // полный текст нужен целиком, да и тело запроса — для разбора.
                     const arGate = /thought_signature|unsupported client/i.test(message);
@@ -1821,7 +1857,7 @@ function handleMessages(req, res, body) {
                     }
                     logLine(`upstream ${upRes.statusCode}: ${message.slice(0, arGate ? 1200 : 200)}`);
                     // Отказ content-filter'а: сохраняем тело как есть — иначе фразу не найти.
-                    if (CONTENT_FILTER_RE.test(message) || arGate) dumpBlocked(sanitized.text, upRes.statusCode);
+                    if (CONTENT_FILTER_RE.test(message) || arGate) dumpBlocked(payloadText, upRes.statusCode);
                     const errType = upRes.statusCode === 401 ? 'authentication_error'
                         : upRes.statusCode === 429 ? 'rate_limit_error'
                         : upRes.statusCode >= 500 ? 'api_error' : 'invalid_request_error';
@@ -2224,10 +2260,23 @@ if (process.argv[2] === 'selftest') {
                 { type: 'text', text: 'look' },
             ] },
         ] };
-        const ir = trimGeminiHistory(imgReq);
+        const ir = trimGeminiHistory(imgReq, { maxMessages: 600, maxChars: 1_500_000, maxImagesPerMessage: 16, maxTotalImages: 16 });
         assert.strictEqual(ir.droppedImages, 1, 'лишняя ранняя картинка заменена');
         assert.strictEqual(imgReq.messages[1].content.filter(p => p.type === 'image_url').length, 16, 'оставлено ровно 16');
         assert.ok(imgReq.messages[1].content.some(p => p.type === 'text' && p.text === 'look'), 'текст не тронут');
+
+        // Дефолтный лимит свежих картинок в истории (6): старые заменяются, последние 6 целы.
+        const histImgs = { messages: [
+            { role: 'system', content: 'sys' },
+            ...Array.from({ length: 8 }, (_, k) => ({
+                role: 'user',
+                content: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==' } }, { type: 'text', text: 'img' + k }],
+            })),
+        ] };
+        const hr = trimGeminiHistory(histImgs);
+        assert.strictEqual(hr.droppedImages, 2, 'выброшены 2 самые старые картинки');
+        assert.strictEqual(histImgs.messages[1].content[0].type, 'text', 'старая картинка заменена текстом');
+        assert.strictEqual(histImgs.messages[3].content[0].type, 'image_url', 'свежая шестёрка сохранена');
 
         // Хвост не начинается с результата инструмента: его tool_call выброшен вместе с историей.
         const toolReq = { messages: [

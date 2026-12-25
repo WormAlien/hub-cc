@@ -32,7 +32,8 @@
 #provider-rank :is(.pr-unstable,.pr-limited) { --tone:var(--color-amber) }
 #provider-rank .pr-down { --tone:var(--color-crimson) }
 #provider-rank :is(.pr-unknown,.pr-sparse) { --tone:color-mix(in srgb,var(--color-muted) 48%,var(--color-surface)) }
-#provider-rank :is(.pr-cards,.pr-local,.pr-other) { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,255px),1fr)); align-items:stretch; gap:16px }
+#provider-rank :is(.pr-cards,.pr-local,.pr-other) { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr)); align-items:stretch; gap:16px }
+#provider-rank .pr-row { container:provider / inline-size }
 /* Match the tallest closed card across rows. Expanding details only grows its row. */
 @container rank (min-width:526px) {
   #provider-rank :is(.pr-cards,.pr-local,.pr-other):not(:has(.pr-rest[open],.pr-detail)) { grid-auto-rows:1fr }
@@ -49,6 +50,15 @@
 #provider-rank .pr-head :is(h3,small), #provider-rank .pr-line-title b { text-overflow:ellipsis; white-space:nowrap; overflow:hidden }
 #provider-rank .pr-head .pr-status { max-width:99px; text-align:center }
 #provider-rank .pr-top { display:grid; gap:4px }
+#provider-rank .pr-breakdown { display:none }
+@container rank (min-width:526px) {
+  #provider-rank :is(.pr-local,.pr-cards):has(.pr-top > :nth-child(3)) .pr-breakdown {
+    display:grid; grid-template-columns:repeat(auto-fit,minmax(90px,1fr)); gap:10px 6px;
+    padding:12px 6px; margin:0; border-block:1px solid var(--color-line-soft);
+  }
+  #provider-rank .pr-breakdown dt { font-size:12px; color:var(--color-muted) }
+  #provider-rank .pr-breakdown dd { font-size:15px; font-weight:600; margin:2px 0 0 }
+}
 #provider-rank button.pr-model-line { display:grid; grid-template-columns:minmax(0,1fr); gap:4px; width:100%; border:0; background:transparent; padding:7px 6px; font:inherit; line-height:1.3; font-size:13px; transition:background .15s }
 #provider-rank .pr-line-title, #provider-rank .pr-line-stats { display:flex; align-items:baseline; justify-content:space-between; gap:6px }
 #provider-rank .pr-line-title b { font-weight:500 }
@@ -60,6 +70,12 @@
 #provider-rank .pr-history { display:flex; gap:2px; height:9px }
 #provider-rank .pr-history span { flex:1; border-radius:2px; background:var(--tone) }
 #provider-rank .pr-history span:hover { outline:1px solid var(--color-ink) }
+@container provider (min-width:355px) {
+  #provider-rank button.pr-model-line { gap:6px; padding:8px 10px }
+  #provider-rank .pr-line-title b { font-size:14px }
+  #provider-rank .pr-line-title strong { font-size:15px }
+  #provider-rank .pr-history { gap:3px; height:10px }
+}
 #provider-rank .pr-actions { display:flex; gap:8px; margin-top:auto; padding-top:3px }
 #provider-rank .pr-actions button { flex:1; padding:5px; min-height:32px; font-size:12px; border-color:var(--color-line-soft) }
 #provider-rank .pr-more { background:transparent; color:var(--color-muted) }

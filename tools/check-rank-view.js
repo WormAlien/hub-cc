@@ -200,6 +200,10 @@ function testModelUptimeOrder() {
   assert.equal(more[0].history[0],'down');
   assert.equal(more[1].history[0],'unknown');
   assert.deepEqual(RankView.modelListForCard(RankView.build(data,{model:'down'}).rows[0]).more,[]);
+  const sampled = RankView.build({inventory:data.inventory,localPairs:[pair('a','active','sparse',100,1),
+    {...pair('a','failed','sparse',0,1),success:0,failure:15}]}).rows[0];
+  assert.deepEqual(RankView.modelListForCard(sampled).visible.map(p=>p.model),['active','failed']);
+  assert.deepEqual(RankView.modelListForCard(sampled).more.map(p=>p.model),['catalog']);
 }
 testModelUptimeOrder();
 testQueryAndDetails();

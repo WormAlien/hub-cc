@@ -52,6 +52,14 @@
     }).join('')}</span>`;
   }
 
+  function сводка(p) {
+    const поле=(название,значение)=>`<div><dt>${название}</dt><dd>${значение}</dd></div>`;
+    return `<dl class="pr-breakdown" aria-label="${э(p.model)} за выбранный период">
+      ${поле('Успешно',число(p.success))}${поле('Сбои',число(p.failure))}${поле('Лимиты',число(p.limit))}
+      ${Number.isFinite(p.ttft)?поле('Первый токен',скорость(p)):''}
+    </dl>`;
+  }
+
   function карточка(r,метка) {
     const icon=значки.get(r.provider) || r.label.slice(0,2);
     const {visible,more}=modelListForCard(r);
@@ -63,7 +71,8 @@
         <div><h3 title="${э(r.label)}">${э(r.label)}</h3><small title="${э(строка)}">${э(строка)}</small></div>
         <span class="pr-status" title="${r.source==='league'?'Статус первой модели':э(подпись)}">${э(подпись)}</span></div>
       ${visible.length?`<div class="pr-top">${visible.map((p,i)=>модель(p,i===0)).join('')}</div>`:''}
-      ${more.length?`<details class="pr-rest"><summary>${visible.length?'Ещё':'Модели'} (${more.length})</summary><div class="pr-models"></div></details>`:''}
+      ${visible.length===1?сводка(visible[0]):''}
+      ${more.length?`<details class="pr-rest"><summary>${more.every(p=>p.source==='catalog')?'Без замеров':'Ещё'} (${more.length})</summary><div class="pr-models"></div></details>`:''}
       ${!r.pairs.length?'<small>Нет моделей в каталоге</small>':''}
       <div class="pr-actions">${открыть(r)}<button type="button" class="pr-more" aria-expanded="false" aria-label="Подробнее: ${э(r.label)}">Подробнее</button></div>
     </article>`;

@@ -48,6 +48,7 @@ async function run(browser, mobile) {
         config:()=>online?{url:'https://mock.invalid'}:null,guard:()=>true,readBody:req=>req.body,
         reply:(_,status,json)=>({status,json}),local:{inventory:()=>inventory,readBuckets:()=>[
             {...rows[0],success:26,tps:583000},{...rows[0],model:'gemini-3-pro',success:15,failure:9},
+            {...rows[0],model:'failed-model',success:0,failure:15,tps:null},
             {...rows[0],provider:'freegg',success:32,tps:114000}]},
         request:async(_,url,method,body)=>{
             if (method==='PUT') events.push({url,body:JSON.parse(body)});
@@ -95,9 +96,10 @@ async function run(browser, mobile) {
         if(!mobile) await equalCards('.pr-cards .pr-row');
         assert.equal(await first.locator('.pr-rest button').count(),0);
         await first.locator('.pr-rest summary').click();
-        await first.locator('.pr-rest .pr-history').waitFor();
-        assert.equal(await first.locator('.pr-rest .pr-history span').count(),24);
-        assert.ok(await first.locator('.pr-rest .pr-history .pr-down').count()>0);
+        const sixth = first.locator('.pr-rest [data-model="deepseek-v3"] .pr-history');
+        await sixth.waitFor();
+        assert.equal(await sixth.locator('span').count(),24);
+        assert.ok(await sixth.locator('.pr-down').count()>0);
         await shot('expanded');
         await first.getByText('deepseek-v3').click();
         assert.equal(await root.locator('.pr-query').inputValue(),'deepseek-v3');
@@ -173,11 +175,32 @@ async function run(browser, mobile) {
         assert.equal(await root.locator('.pr-local .pr-row').count(),2);
         await root.locator('.pr-query').fill('');
         await root.locator('.pr-toggle').click();
-        if (!mobile) await equalCards('.pr-local .pr-row');
+        if (!mobile) {
+            await equalCards('.pr-local .pr-row');
+            assert.ok(await root.locator('.pr-local').evaluate(grid=>grid.clientWidth-grid.lastElementChild.getBoundingClientRect().right+grid.getBoundingClientRect().left<2));
+        }
+        const local=root.locator('.pr-local');
+        const breakdown=local.locator('article[data-provider="freegg"] .pr-breakdown');
+        assert.equal(await breakdown.isVisible(),!mobile);
+        assert.match(await breakdown.textContent(),/Успешно32/);
+        assert.match(await breakdown.textContent(),/Первый токен/);
+        assert.equal(await local.locator('[data-provider="agentrouter"] .pr-top button').count(),3);
+        assert.equal(await local.locator('[data-provider="freegg"] .pr-top button').count(),1);
+        assert.match(await local.innerText(),/0\/15/);
+        assert.doesNotMatch(await local.innerText(),/Каталог/);
         assert.doesNotMatch(await root.locator('.pr-local').innerText(),/583|114/);
         assert.match(await root.locator('.pr-local').innerText(),/У меня/);
         assert.ok(await root.locator('.pr-unrated').isVisible());
         await shot('offline');
+        if (!mobile) {
+            await page.setViewportSize({width:1248,height:960});
+            await equalCards('.pr-local .pr-row');
+            await shot('two-providers');
+        }
+        const rest=local.locator('article[data-provider="freegg"] .pr-rest');
+        await rest.locator('summary').click();
+        await rest.getByText('claude-opus-4-6').click();
+        assert.equal(await search.inputValue(),'claude-opus-4-6');
         assert.deepEqual(errors,[]);
         console.log(`PASS ${name}: navigation, overview, search, offline, ${events.length} explicit actions`);
     } catch(e) { await shot('error'); console.error(errors,(await root.innerText()).slice(0,540)); throw e; }

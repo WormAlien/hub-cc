@@ -37,12 +37,17 @@
   // Match the ACTIVE display cutoff, including aggregates from older hubs.
   const validSpeed = n => Number.isFinite(n) && n > 0 && n <= 500 ? n : null;
   function modelListForCard(row) {
-    // Keep the ordered result of the model search, including outages and
-    // unmeasured entries. A filter can promote one matching model to the lead.
+    // A failed request is a measurement. Catalog-only names stay discoverable
+    // under the disclosure, without padding the top five with empty charts.
     const first = row.pairs.findIndex(p=>p.model===row.model);
     const ordered = row.pairs.slice();
     if (first > 0) ordered.unshift(...ordered.splice(first,1));
-    return {visible:ordered.slice(0,5), more:ordered.slice(5)};
+    const visible=[], more=[];
+    for (const p of ordered) {
+      const measured = p.success>0 || p.failure>0 || p.limit>0 || p.history?.some(s=>s!=='unknown');
+      (measured && visible.length<5 ? visible : more).push(p);
+    }
+    return {visible,more};
   }
 
   function comparePair(a, b) {

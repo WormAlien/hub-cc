@@ -376,6 +376,8 @@ function openInCamoufox(targetUrl, imported, mode) {
         }
         const env = {
             ...process.env,
+            PYTHONIOENCODING: 'utf-8',
+            PYTHONUTF8: '1',
             IW_LABEL: label,
             IW_MODE: mode,
             IW_TARGET_URL: targetUrl,

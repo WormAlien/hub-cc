@@ -34,6 +34,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
+# Windows при запуске из дашборда (cp1251/cp866) падает на эмодзи в print():
+# `'charmap' codec can't encode character '\U0001f419'` (25.12.2026).
+for _s in (sys.stdout, sys.stderr):
+    try:
+        if hasattr(_s, "reconfigure"):
+            _s.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 from camoufox import AsyncCamoufox
 
 DIR = Path(__file__).resolve().parent

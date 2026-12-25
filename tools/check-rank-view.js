@@ -188,6 +188,20 @@ function testProviderClosure() {
   assert.equal(RankView.build(data).connect.model, 'm');
 }
 
+function testModelUptimeOrder() {
+  const input = [pair('a','short','stable',99), {...pair('a','large','stable',99),success:150,tps:583000},
+    pair('a','slow','unstable',75),pair('a','down','down',0),pair('a','mid','stable',95),pair('a','best','stable',100)];
+  const data = {pairs:input,inventory:[{provider:'a',models:['catalog']}]};
+  const row = RankView.build(data).rows[0];
+  const {visible,more} = RankView.modelListForCard(row);
+  assert.deepEqual(visible.map(p=>p.model),['best','large','short','mid','slow']);
+  assert.equal(visible[1].tps,null);
+  assert.deepEqual(more.map(p=>p.model),['down','catalog']);
+  assert.equal(more[0].history[0],'down');
+  assert.equal(more[1].history[0],'unknown');
+  assert.deepEqual(RankView.modelListForCard(RankView.build(data,{model:'down'}).rows[0]).more,[]);
+}
+testModelUptimeOrder();
 testQueryAndDetails();
 testEmptyInventoryRow();
 testProviderClosure();

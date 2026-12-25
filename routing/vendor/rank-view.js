@@ -34,15 +34,15 @@
     if (measuredHere(r)) return 1;
     return r.source==='catalog' ? 3 : 2;
   }
-  // The featured pair stays first so the rate and history have a clear owner.
+  // Match the ACTIVE display cutoff, including aggregates from older hubs.
+  const validSpeed = n => Number.isFinite(n) && n > 0 && n <= 500 ? n : null;
   function modelListForCard(row) {
-    const featured = row.pairs.find(p=>p.model===row.model);
-    const visible = featured && featured.source!=='catalog' ? [featured] : [];
-    for (const p of row.pairs) {
-      if (visible.length===3) break;
-      if (p!==featured && p.success>0 && (rated(p) || measuredHere(p)) && p.source===row.source) visible.push(p);
-    }
-    return { visible, more:row.pairs.filter(p=>!visible.includes(p)) };
+    // Keep the ordered result of the model search, including outages and
+    // unmeasured entries. A filter can promote one matching model to the lead.
+    const first = row.pairs.findIndex(p=>p.model===row.model);
+    const ordered = row.pairs.slice();
+    if (first > 0) ordered.unshift(...ordered.splice(first,1));
+    return {visible:ordered.slice(0,5), more:ordered.slice(5)};
   }
 
   function comparePair(a, b) {
@@ -52,6 +52,7 @@
     const ar = statusRank[a.status] ?? 1;
     const br = statusRank[b.status] ?? 1;
     return br - ar || (b.rate ?? -1) - (a.rate ?? -1)
+      || (count(b.success)+count(b.failure)) - (count(a.success)+count(a.failure))
       || (a.ttft ?? Infinity) - (b.ttft ?? Infinity)
       || (b.tps ?? -1) - (a.tps ?? -1)
       || a.model.localeCompare(b.model);
@@ -138,7 +139,7 @@
           status: 'unknown', history: Array(24).fill('unknown')
         };
         const status = STATUSES.has(metrics.status) ? metrics.status : 'unknown';
-        const view = { ...metrics, status, mark, report, source: pair ? 'league' : local ? 'local' : 'catalog' };
+        const view = { ...metrics, tps:validSpeed(metrics.tps), status, mark, report, source: pair ? 'league' : local ? 'local' : 'catalog' };
         return { view, local };
       }).sort((a, b) => modelGroup(a.view)-modelGroup(b.view) || comparePair(a.view, b.view));
       const pairs = eligible.length ? ranked.map(x => x.view) : [];

@@ -21,7 +21,7 @@
 #provider-rank .pr-chip { font:12px/1.5 monospace; border-radius:6px; text-align:left; overflow-wrap:anywhere }
 #provider-rank .pr-suggest:not(:empty), #provider-rank #pr-options { margin-top:10px }
 #provider-rank .pr-toggle[aria-expanded=true] { border-color:var(--color-azure) }
-#provider-rank .pr-meta, #provider-rank .pr-legend, #provider-rank .pr-caption { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; justify-content:space-between; font-size:12px; color:var(--color-muted) }
+#provider-rank .pr-meta, #provider-rank .pr-legend { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; justify-content:space-between; font-size:12px; color:var(--color-muted) }
 #provider-rank .pr-meta { margin:14px 0 10px }
 #provider-rank .pr-legend span::before { content:''; display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:5px; background:var(--tone) }
 #provider-rank .pr-empty:empty { display:none }
@@ -31,8 +31,12 @@
 #provider-rank .pr-stable { --tone:var(--color-emerald) }
 #provider-rank :is(.pr-unstable,.pr-limited) { --tone:var(--color-amber) }
 #provider-rank .pr-down { --tone:var(--color-crimson) }
-#provider-rank :is(.pr-unknown,.pr-sparse) { --tone:var(--color-line) }
-#provider-rank :is(.pr-cards,.pr-local,.pr-other) { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,245px),1fr)); align-items:start; gap:16px }
+#provider-rank :is(.pr-unknown,.pr-sparse) { --tone:color-mix(in srgb,var(--color-muted) 48%,var(--color-surface)) }
+#provider-rank :is(.pr-cards,.pr-local,.pr-other) { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,255px),1fr)); align-items:stretch; gap:16px }
+/* Match the tallest closed card across rows. Expanding details only grows its row. */
+@container rank (min-width:526px) {
+  #provider-rank :is(.pr-cards,.pr-local,.pr-other):not(:has(.pr-rest[open],.pr-detail)) { grid-auto-rows:1fr }
+}
 #provider-rank .pr-local-title { margin:18px 0 10px }
 #provider-rank .pr-local .pr-row { --tone:var(--color-azure) }
 #provider-rank .pr-row { display:flex; flex-direction:column; gap:10px; border:1px solid var(--color-line-soft); background:var(--color-surface); padding:0 16px 14px; border-radius:8px; overflow:hidden; transition:border-color .15s }
@@ -42,18 +46,21 @@
 #provider-rank .pr-icon { display:grid; place-items:center; aspect-ratio:1; border-radius:6px; border:1px solid color-mix(in srgb,var(--tone) 50%,transparent); background:var(--color-elevated); font-size:18px }
 #provider-rank .pr-status { display:inline-block; padding:1px 5px; border:1px solid color-mix(in srgb,currentColor 25%,transparent); border-radius:4px; font-size:11px; background:color-mix(in srgb,currentColor 7%,transparent) }
 #provider-rank .pr-row:not(.pr-unknown,.pr-sparse) .pr-status { color:var(--tone) }
-#provider-rank .pr-head h3, #provider-rank .pr-model-line span { text-overflow:ellipsis; white-space:nowrap; overflow:hidden }
-#provider-rank .pr-caption b { font-weight:500; color:var(--color-azure) }
-#provider-rank .pr-top { display:grid; gap:3px }
-#provider-rank button.pr-model-line { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; border:0; background:transparent; padding:4px 8px; min-height:30px; font-size:12px }
-#provider-rank .pr-model-line small { flex-shrink:0; font:inherit }
-#provider-rank button.pr-primary, #provider-rank button.pr-model-line:hover { background:var(--color-elevated) }
-#provider-rank button.pr-primary small { color:var(--color-ink); font-weight:600 }
-#provider-rank .pr-rest summary { padding:3px 6px; font-size:12px }
-@media (pointer:coarse) { #provider-rank button.pr-model-line, #provider-rank .pr-rest summary { min-height:42px; padding:10px 8px } }
-#provider-rank .pr-history { display:flex; gap:3px; height:17px; margin-top:-5px }
+#provider-rank .pr-head :is(h3,small), #provider-rank .pr-line-title b { text-overflow:ellipsis; white-space:nowrap; overflow:hidden }
+#provider-rank .pr-head .pr-status { max-width:99px; text-align:center }
+#provider-rank .pr-top { display:grid; gap:4px }
+#provider-rank button.pr-model-line { display:grid; grid-template-columns:minmax(0,1fr); gap:4px; width:100%; border:0; background:transparent; padding:7px 6px; font:inherit; line-height:1.3; font-size:13px; transition:background .15s }
+#provider-rank .pr-line-title, #provider-rank .pr-line-stats { display:flex; align-items:baseline; justify-content:space-between; gap:6px }
+#provider-rank .pr-line-title b { font-weight:500 }
+#provider-rank .pr-line-stats { font-size:12px; color:var(--color-muted); flex-wrap:wrap; row-gap:2px }
+#provider-rank button.pr-primary { background:color-mix(in srgb,var(--color-elevated) 65%,transparent) }
+#provider-rank button.pr-model-line:hover { background:var(--color-elevated) }
+#provider-rank .pr-rest summary { padding:5px 6px; font-size:12px }
+@media (pointer:coarse) { #provider-rank .pr-rest summary { min-height:44px; padding:12px 6px } }
+#provider-rank .pr-history { display:flex; gap:2px; height:9px }
 #provider-rank .pr-history span { flex:1; border-radius:2px; background:var(--tone) }
-#provider-rank .pr-actions { display:flex; gap:8px; margin-top:3px }
+#provider-rank .pr-history span:hover { outline:1px solid var(--color-ink) }
+#provider-rank .pr-actions { display:flex; gap:8px; margin-top:auto; padding-top:3px }
 #provider-rank .pr-actions button { flex:1; padding:5px; min-height:32px; font-size:12px; border-color:var(--color-line-soft) }
 #provider-rank .pr-more { background:transparent; color:var(--color-muted) }
 #provider-rank .pr-detail { border-top:1px solid var(--color-line-soft); padding-top:10px; font-size:13px }
@@ -74,6 +81,10 @@
   #provider-rank :is(button,select,input:not([type=checkbox])), #provider-rank .pr-actions button { min-height:44px }
   #provider-rank .pr-sent { margin-left:0 }
   #provider-rank .pr-search input { font-size:16px }
-  #provider-rank .pr-legend { font-size:11px; gap:8px }
+  #provider-rank .pr-legend { font-size:12px; gap:6px 10px; justify-content:flex-start }
+  #provider-rank .pr-legend span:first-child { margin-left:auto }
+  #provider-rank .pr-legend { width:100% }
+  #provider-rank .pr-legend span { font-size:11px }
+  #provider-rank .pr-legend span::before { width:7px; height:7px; margin-right:3px }
   #provider-rank #pr-options label { flex:1 1 120px }
 }

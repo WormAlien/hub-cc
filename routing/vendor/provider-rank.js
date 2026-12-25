@@ -30,20 +30,26 @@
   const {rated:естьРейтинг,measuredHere,modelListForCard}=window.RankView;
 
   function модель(p,primary=false) {
-    const где=p.source==='catalog'?'Каталог':p.source==='local'?'У меня':'Лига';
-    const результат=p.rate==null?где:доля(p);
-    const hint=`${p.model} · ${где} · ${p.success} из ${p.success+p.failure} · Сравнить`;
-    return `<button class="pr-chip pr-model-line${primary?' pr-primary':''}" data-model="${э(p.model)}" title="${э(hint)}">
-      <span>${э(p.model)}</span><small>${результат}</small></button>`;
+    const попытки=p.success+p.failure;
+    const выборка=попытки?`${число(p.success)}/${число(попытки)}`:p.limit?'Лимиты':'Нет данных';
+    const результат=попытки && p.rate!=null?доля(p):'';
+    const источник=источники[p.source];
+    const скоростьМодели=p.tps!=null?`${число(p.tps)} ток/с`:'';
+    const hint=[p.model,источник,состояния[p.status],результат,выборка,скоростьМодели,'Сравнить'].filter(Boolean).join(' · ');
+    return `<button type="button" class="pr-chip pr-model-line${primary?' pr-primary':''}" data-model="${э(p.model)}" title="${э(hint)}" aria-label="${э(hint)}">
+      <span class="pr-line-title"><b>${э(p.model)}</b><strong>${результат}</strong></span>
+      ${история(p)}
+      <span class="pr-line-stats"><span>${источник} · ${выборка}</span><span>${скоростьМодели}</span></span>
+    </button>`;
   }
 
   function история(r) {
-    return `<div class="pr-history" role="group" aria-label="Доступность по часам за сутки">${Array.from({length:24},(_,i)=>{
+    return `<span class="pr-history" role="group" aria-label="${э(r.model)}: доступность за 24 часа">${Array.from({length:24},(_,i)=>{
       const s=r.history?.[i] || 'unknown';
       const t=new Date(данные.generatedAt-(23-i)*3600000);
-      const label=`${String(t.getHours()).padStart(2,'0')}:00 · ${состояния[s] || состояния.unknown}`;
+      const label=`${String(t.getHours()).padStart(2,'0')}:00 · ${s==='unknown'?'Нет данных':состояния[s] || состояния.unknown}`;
       return `<span class="pr-${э(s)}" role="img" title="${э(label)}" aria-label="${э(label)}"></span>`;
-    }).join('')}</div>`;
+    }).join('')}</span>`;
   }
 
   function карточка(r,метка) {
@@ -51,17 +57,14 @@
     const {visible,more}=modelListForCard(r);
     const локально=measuredHere(r);
     const подпись=r.source==='catalog'?'Только в каталоге':локально?'У меня':состояния[r.status];
-    const пояснение=r.source==='catalog'?'Ответов нет':локально?`${число(r.success)} из ${число(r.success+r.failure)} ответов`:доступ[r.access];
+    const строка=метка || (r.lastSeen?когда(r.lastSeen):'');
     return `<article class="pr-row pr-${э(r.status)}" ${пара(r)}>
       <div class="pr-head"><span class="pr-icon" aria-hidden="true">${э(icon)}</span>
-        <div><h3 title="${э(r.label)}">${э(r.label)}</h3><span class="pr-status">${э(подпись)}</span></div>
-        ${r.pairs.length?`<small>${r.pairs.length} мод.</small>`:''}</div>
-      <div class="pr-caption">${метка?`<b>${метка}</b>`:`<span>${э(пояснение)}</span>`}
-        <span>${r.tps!=null?число(r.tps)+' ток/с':''}</span></div>
+        <div><h3 title="${э(r.label)}">${э(r.label)}</h3><small title="${э(строка)}">${э(строка)}</small></div>
+        <span class="pr-status" title="${r.source==='league'?'Статус первой модели':э(подпись)}">${э(подпись)}</span></div>
       ${visible.length?`<div class="pr-top">${visible.map((p,i)=>модель(p,i===0)).join('')}</div>`:''}
       ${more.length?`<details class="pr-rest"><summary>${visible.length?'Ещё':'Модели'} (${more.length})</summary><div class="pr-models"></div></details>`:''}
       ${!r.pairs.length?'<small>Нет моделей в каталоге</small>':''}
-      ${r.lastSeen?`<div class="pr-caption" title="${э(r.model)}"><span>${visible.length>1?'Первая модель · 24 ч':'Аптайм за 24 ч'}</span><span>${когда(r.lastSeen)}</span></div>${история(r)}`:''}
       <div class="pr-actions">${открыть(r)}<button type="button" class="pr-more" aria-expanded="false" aria-label="Подробнее: ${э(r.label)}">Подробнее</button></div>
     </article>`;
   }
@@ -71,7 +74,8 @@
     const отметка = m ? `${typeof m.up==='boolean' ? (m.up?'Шлюз работает':'Шлюз недоступен') : условия[m.registration]}
       ${m.recommended?' · рекомендован':''} · ${дата(m.updatedAt)} ${m.expiresAt?'до '+дата(m.expiresAt):''}<br>${э(m.note)}` : 'Нет актуальной отметки';
     const публичный = каталог().find(x => x.provider===r.provider);
-    return `<div class="pr-detail"><section><h4>${э(источники[r.source])} · ${э(доступ[r.access])}</h4>
+    return `<div class="pr-detail"><section><h4>${э(r.model || r.label)} · ${э(источники[r.source])}</h4>
+      ${r.source==='catalog'?'':`<small>${э(доступ[r.access])}</small>`}
       ${r.lastSeen?`<p>Успехи: ${число(r.success)} · сбои: ${число(r.failure)} · лимиты: ${число(r.limit)}<br>До ответа: ${скорость(r)} · установок: ${число(r.members)}<br>Последний успех: ${дата(r.lastSuccess)}</p>`:''}
       ${l && r.source!=='local'?`<p>У меня: ${статус(l)} · ответы: ${число(l.success)} · лимиты: ${число(l.limit)}</p>`:''}</section>
       <section><h4>Владелец · ${m?.model?'модель':'провайдер'}</h4><p>${отметка}</p>
@@ -123,7 +127,7 @@
       ? window.RankView.build({...данные,pairs:данные.currentPairs,localPairs:данные.currentLocalPairs},{model:фильтры.model,query,filter:фильтры.filter})
       : view;
     const метки=new Map();
-    for (const [r,label] of [[best,'Лучший сейчас'],[backup,'Резерв'],[connect,'Для подключения']]) {
+    for (const [r,label] of [[best,'Лучший сейчас'],[backup,'Резерв'],[connect,'Подключение']]) {
       if (r && view.rows.some(x=>x.provider===r.provider && x.model===r.model)) метки.set(r.provider,label);
     }
     const строки = view.rows.filter(естьРейтинг);
@@ -135,7 +139,7 @@
     else if (направление<0) свои.reverse();
     найти('.pr-direction').textContent = направление>0?'↑ По возрастанию':'↓ По убыванию';
     const период=найти('.pr-period').selectedOptions[0].textContent;
-    найти('.pr-count').textContent = `${строки.length?'В рейтинге: '+строки.length:свои.length?'Мои результаты':'В рейтинге: 0'} · ${период}`;
+    найти('.pr-count').textContent = `${строки.length?'В рейтинге: '+строки.length:свои.length?'Мои результаты':'В рейтинге: 0'} · Успех за ${период}`;
     найти('.pr-alert').textContent=фильтры.model && строки.filter(r=>r.status==='down').length>=2 ? 'Сбой у нескольких провайдеров' : '';
     найти('.pr-empty').textContent=строки.length||свои.length?'':скрытые.length?'Пока мало данных для оценки.':'Совпадений нет. Измени поиск или фильтры.';
     найти('.pr-legend').hidden=!строки.length&&!свои.length;
@@ -289,7 +293,7 @@
         <button class="pr-admin" hidden>Отметки владельца</button>
       </div>
       <div class="pr-alert" role="status"></div>
-      <div class="pr-meta"><span class="pr-count" role="status"></span><div class="pr-legend" hidden><span class="pr-stable">Стабильно</span><span class="pr-unstable">Перебои</span><span class="pr-down">Сбой</span><span class="pr-unknown">Нет данных</span></div></div>
+      <div class="pr-meta"><span class="pr-count" role="status"></span><div class="pr-legend" hidden>Аптайм за 24 ч<span class="pr-stable">Стабильно</span><span class="pr-unstable">Перебои</span><span class="pr-down">Сбой</span><span class="pr-unknown">Нет данных</span></div></div>
       <div class="pr-list"><section class="pr-cards" aria-label="Провайдеры с рейтингом"></section><p class="pr-empty"></p>
         <h3 class="pr-local-title" hidden>Мои результаты</h3><section class="pr-local" aria-label="Только локальные измерения"></section>
         <details class="pr-unrated" hidden><summary></summary><div class="pr-other"></div></details></div>

@@ -30,7 +30,10 @@ for (let h=1;h<24;h++) {
 }
 for (const r of recent.slice(0,5)) rows.push({...r,model:'claude-opus-4-6',success:6,failure:2});
 for (const r of recent.slice(0,5)) {
-    rows.push({...r,model:'gemini-3-pro',success:9,failure:1},{...r,model:'deepseek-v3',success:7,failure:3});
+    rows.push({...r,model:'gemini-3-pro',success:9,failure:1},{...r,model:'deepseek-v3',success:7,failure:3},
+        {...r,model:'mistral-large',success:8,failure:2},{...r,model:'qwen-coder',success:17,failure:3});
+    rows.push({...r,model:'deepseek-v3',at:now-7200000,success:0,failure:8});
+    rows.push({...r,model:'gemini-3-pro',at:now-10800000,success:8,failure:0});
 }
 const marks = [{provider:'demo',model:'',registration:'open',recommended:true,note:'Условия проверены сегодня',updatedAt:now,expiresAt:now+86400000}];
 const reports = [{provider:'demo',model,success:8,closed:0,failed:0,paid:0,lastSuccess:now-3600000}];
@@ -43,7 +46,9 @@ async function run(browser, mobile) {
     let online = true;
     const service = createRankService({file:path.join(dir,name+'.json'),now:()=>now,
         config:()=>online?{url:'https://mock.invalid'}:null,guard:()=>true,readBody:req=>req.body,
-        reply:(_,status,json)=>({status,json}),local:{inventory:()=>inventory,readBuckets:()=>[{...rows[0],success:26}]},
+        reply:(_,status,json)=>({status,json}),local:{inventory:()=>inventory,readBuckets:()=>[
+            {...rows[0],success:26,tps:583000},{...rows[0],model:'gemini-3-pro',success:15,failure:9},
+            {...rows[0],provider:'freegg',success:32,tps:114000}]},
         request:async(_,url,method,body)=>{
             if (method==='PUT') events.push({url,body:JSON.parse(body)});
             const period = new URL(url,ORIGIN).searchParams.get('period');
@@ -74,9 +79,26 @@ async function run(browser, mobile) {
         assert.ok(await root.evaluate(el=>el.scrollWidth<=el.clientWidth+2),'panel must fit the viewport');
         assert.ok(!(await root.innerText()).includes('XPeach'));
         const first=root.locator('article[data-provider="agentrouter"]');
-        assert.deepEqual(await first.locator('.pr-top button').evaluateAll(list=>list.map(b=>b.dataset.model)),[model,'gemini-3-pro','claude-opus-4-6']);
+        assert.deepEqual(await first.locator('.pr-top button').evaluateAll(list=>list.map(b=>b.dataset.model)),[model,'gemini-3-pro','qwen-coder','mistral-large','claude-opus-4-6']);
+        const histories = await first.locator('.pr-top .pr-history').evaluateAll(list=>list.map(el=>Array.from(el.children,c=>c.className)));
+        assert.equal(histories.length,5);
+        assert.ok(histories.every(h=>h.length===24));
+        assert.notDeepEqual(histories[0],histories[1]);
+        const equalCards = async selector=>{
+            const boxes=await root.locator(selector).evaluateAll(cards=>cards.map(card=>({
+                height:card.offsetHeight,width:card.offsetWidth,
+                inset:Math.round(card.getBoundingClientRect().bottom-card.querySelector('.pr-actions').getBoundingClientRect().bottom)
+            })));
+            assert.ok(boxes.length>1);
+            for (const key of ['height','width','inset']) assert.ok(Math.max(...boxes.map(b=>b[key]))-Math.min(...boxes.map(b=>b[key]))<=1,JSON.stringify(boxes));
+        };
+        if(!mobile) await equalCards('.pr-cards .pr-row');
         assert.equal(await first.locator('.pr-rest button').count(),0);
         await first.locator('.pr-rest summary').click();
+        await first.locator('.pr-rest .pr-history').waitFor();
+        assert.equal(await first.locator('.pr-rest .pr-history span').count(),24);
+        assert.ok(await first.locator('.pr-rest .pr-history .pr-down').count()>0);
+        await shot('expanded');
         await first.getByText('deepseek-v3').click();
         assert.equal(await root.locator('.pr-query').inputValue(),'deepseek-v3');
         await root.locator('.pr-query').fill('');
@@ -148,7 +170,11 @@ async function run(browser, mobile) {
         await page.evaluate(()=>showTab('ranking'));
         await root.getByText(/Лига не подключена|локальн|Мои данные|свои данные/i).first().waitFor();
         assert.equal(await root.locator('.pr-cards .pr-row').count(),0);
-        assert.equal(await root.locator('.pr-local .pr-row').count(),1);
+        assert.equal(await root.locator('.pr-local .pr-row').count(),2);
+        await root.locator('.pr-query').fill('');
+        await root.locator('.pr-toggle').click();
+        if (!mobile) await equalCards('.pr-local .pr-row');
+        assert.doesNotMatch(await root.locator('.pr-local').innerText(),/583|114/);
         assert.match(await root.locator('.pr-local').innerText(),/У меня/);
         assert.ok(await root.locator('.pr-unrated').isVisible());
         await shot('offline');

@@ -28,12 +28,16 @@ function bucket(r, now) {
 // receiver's single event loop keeps a batch atomic, including after a replay.
 function createRankReceiver(dir, clock = Date.now) {
     fs.mkdirSync(dir, {recursive:true, mode:0o700});
+    // One shared, role-free snapshot per period. A successful write, a time
+    // boundary or an expired annotation ends its lifetime, whichever comes first.
+    const cache = new Map();
     function save(id, data) {
         const file = path.join(dir, id + '.json');
         const tmp = file + '.tmp';
         try {
             fs.writeFileSync(tmp, JSON.stringify(data), {mode:0o600});
             fs.renameSync(tmp, file);
+            cache.clear();
         } catch (e) {
             try { fs.unlinkSync(tmp); } catch {}
             throw e;
@@ -44,10 +48,11 @@ function createRankReceiver(dir, clock = Date.now) {
         let data;
         try { data = JSON.parse(fs.readFileSync(file, 'utf8')); }
         catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+        if (!Array.isArray(data)) throw new Error('invalid rank store');
         const live = data.filter(r => id === 'marks' ? r.expiresAt > now : r.at >= now - WEEK);
         if (live.length !== data.length) {
             if (live.length) save(id, live);
-            else fs.unlinkSync(file);
+            else { fs.unlinkSync(file); cache.clear(); }
         }
         return live;
     }
@@ -56,7 +61,9 @@ function createRankReceiver(dir, clock = Date.now) {
     }
     function sweep() {
         const now = clock();
-        for (const id of ['marks', ...members()]) load(id, now);
+        for (const id of ['marks', ...members()]) {
+            try { load(id, now); } catch { console.warn('rank: unreadable file during cleanup'); }
+        }
     }
     const timer = setInterval(() => {
         try { sweep(); } catch { console.warn('rank cleanup failed'); }
@@ -64,9 +71,17 @@ function createRankReceiver(dir, clock = Date.now) {
 
     function snapshot(period, admin, now) {
         if (!['30m','24h','7d'].includes(period)) return fail(400, 'invalid_period');
+        const hit = cache.get(period);
+        if (hit && now >= hit.data.generatedAt && now < hit.until) return [200,{...hit.data,admin}];
+        let until = Math.min(now + 60000, (Math.floor(now/STEP)+1)*STEP);
+        let partial = false;
         const rows = [], groups = new Map();
         for (const member of members()) {
-            for (const r of load(member, now)) {
+            let file;
+            try { file = load(member,now); }
+            catch { partial = true; continue; }
+            for (const r of file) {
+                until = Math.min(until,r.at+WEEK+1);
                 if (!r.result) { rows.push({...r, member}); continue; }
                 const {provider, model, result, at} = r;
                 const key = provider + '/' + model;
@@ -85,7 +100,21 @@ function createRankReceiver(dir, clock = Date.now) {
             }
             reports.push(summary);
         }
-        return [200, {ok:true, pairs:aggregate(rows, period, now, false), reports, marks:load('marks', now), admin}];
+        const marks = load('marks',now);
+        for (const m of marks) until = Math.min(until,m.expiresAt);
+        const data = {ok:true,generatedAt:now,partial,pairs:aggregate(rows,period,now,false),reports,marks};
+        if (period !== '30m') {
+            const recent = cache.get('30m');
+            if (recent && now >= recent.data.generatedAt && now < recent.until) {
+                data.currentPairs = recent.data.pairs;
+                until = Math.min(until,recent.until);
+            } else {
+                data.currentPairs = aggregate(rows,'30m',now,false);
+                cache.set('30m',{until,data:{ok:true,generatedAt:now,partial,pairs:data.currentPairs,reports,marks}});
+            }
+        }
+        cache.set(period,{until,data});
+        return [200, {...data,admin}];
     }
     function request(url, member, admin, body) {
         if (typeof member !== 'string' || !/^[a-f0-9]{64}$/.test(member)) return fail(401, 'unauthorized');
@@ -108,14 +137,21 @@ function createRankReceiver(dir, clock = Date.now) {
             if (data.filter(r => r.result).length >= 128) return fail(413,'too_many_reports');
             save(member,[...data,{...body,at:now}]);
         } else {
-            if (!fields(body,['rows']) || !Array.isArray(body.rows)) return invalid();
+            if (!fields(body,['rows']) || !Array.isArray(body.rows) || !body.rows.length) return invalid();
             if (body.rows.length > 40) return fail(413,'too_many_rows');
             if (!body.rows.every(r => bucket(r,now))) return invalid();
             const key = r => r.result ? 'report/' + r.provider : `${r.at}/${r.provider}/${r.model}`;
-            const data = new Map(load(member,now).map(r => [key(r),r]));
+            const existing = load(member,now);
+            const data = new Map(existing.map(r => [key(r),r]));
             for (const r of body.rows) data.set(key(r),r);
-            if (data.size > 8192) return fail(413,'too_many_intervals');
-            save(member,[...data.values()]);
+            // A busy member must still be able to send current data when the
+            // week fills up. Preserve reports and retain the newest intervals.
+            const reports = [], intervals = [];
+            for (const r of data.values()) (r.result ? reports : intervals).push(r);
+            if (intervals.length > 8192) intervals.sort((a,b)=>b.at-a.at).length = 8192;
+            const next = [...reports,...intervals];
+            if (next.length !== existing.length || next.some((r,i) => r !== existing[i] &&
+                !Object.keys(r).every(k => r[k] === existing[i][k]))) save(member,next);
         }
         return [200,{ok:true}];
     }

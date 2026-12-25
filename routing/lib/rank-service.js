@@ -91,11 +91,15 @@ function createRankService({config, request, guard, readBody, reply, pickerSnaps
     async function snapshot(period) {
         period = periodOf(period);
         const c = config();
-        const [community, legacy, current] = await Promise.allSettled([
+        const [community, legacy] = await Promise.allSettled([
             remote(c, '/rank?period=' + period), remote(c, '/gateways'),
-            period === '30m' ? null : remote(c, '/rank?period=30m'),
         ]);
         const data = community.value;
+        let recent = data?.currentPairs;
+        if (data && period !== '30m' && !Array.isArray(recent)) {
+            // Compatible with receivers predating the combined snapshot.
+            recent = await remote(c,'/rank?period=30m').then(r => r.pairs, () => []);
+        }
         const generatedAt = now();
         const inventory = local.inventory({pickerSnapshot});
         const rows = local.readBuckets(generatedAt-WEEK);
@@ -106,7 +110,7 @@ function createRankService({config, request, guard, readBody, reply, pickerSnaps
         const marks = (data?.marks || []).filter(m => m.expiresAt > generatedAt);
         const localRows = rows.map(r => ({...r,member:'local'}));
         const currentStats = period === '30m' ? {} : {
-            currentPairs:(current.value?.pairs || []).filter(p => known.has(p.provider)),
+            currentPairs:(recent || []).filter(p => known.has(p.provider)),
             currentLocalPairs:aggregate(localRows,'30m',generatedAt,true),
         };
         return {ok:true, generatedAt, period, inventory, pairs:(data?.pairs || []).filter(p => known.has(p.provider)),
@@ -114,7 +118,8 @@ function createRankService({config, request, guard, readBody, reply, pickerSnaps
             reports:data?.reports || [], marks:marks.concat(legacyMarks(legacy.value,marks)),
             confirmed:[...confirmed.values()], admin:data?.admin === true, online:!!data,
             sharing:active(c), lastSent:active(c) ? consent.lastSent : null,
-            preview:approved.sort((a,b) => b.at-a.at).slice(0,3), error:community.reason?.message || sendError || undefined};
+            preview:approved.sort((a,b) => b.at-a.at).slice(0,3),
+            error:community.reason?.message || sendError || (data?.partial ? 'Часть данных Лиги временно недоступна.' : undefined)};
     }
     async function publish(kind, body) {
         const {provider, model = ''} = body;

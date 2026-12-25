@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs'), path = require('path'), os = require('os');
 const {EventEmitter} = require('events');
 const {createRankReceiver} = require('../routing/lib/rank-receiver');
+const {createRankService} = require('../routing/lib/rank-service');
 const start = 1800000000000;
 const row = {provider:'demo',model:'org/Model-v1',at:start,success:4,failure:1,limit:0,ttft:52,tps:null};
 const report = {provider:row.provider,model:row.model,result:'success'};
@@ -52,6 +53,45 @@ test('report threshold per model, one latest per member/provider, independent of
     assert.deepEqual(f.get().reports,[]);
     f.advance(7*86400000+1);
     assert.deepEqual(fs.readdirSync(f.dir),[]);
+});
+test('three dashboard bridges, opt-in, replay, snapshot cache, roles and expiry', async t => {
+    const dir = temp(t);
+    let now = start;
+    const receiver = createRankReceiver(path.join(dir,'receiver'),()=>now);
+    t.after(()=>receiver.close());
+    const reads = [];
+    function client(id) {
+        const service = createRankService({now:()=>now,file:path.join(dir,id+'.json'),
+            config:()=>({url:'https://fixture.invalid'}),guard:()=>true,readBody:req=>req.body,
+            reply:(_,status,data)=>{assert.equal(status,200); return data;},
+            local:{inventory:()=>[{provider:row.provider,models:[row.model]}],
+                readBuckets:()=>[{...row,success:9,failure:0}]},
+            async request(_,url,method,text) {
+                if (method==='GET') reads.push(url);
+                if (url==='/gateways') return {status:200,body:'{"ok":true,"items":[]}'};
+                const [status,body]=receiver.request(new URL(url,'https://fixture.invalid'),id.repeat(64),id==='a',text?JSON.parse(text):undefined);
+                return {status,body:JSON.stringify(body)};
+            }});
+        return {send:service.send, get:()=>service.handle({method:'GET',url:'/__switch/api/rank?period=7d'}),
+            enable:()=>service.handle({method:'POST',url:'/__switch/api/rank/sharing',body:{enabled:true}})};
+    }
+    const [a,b,c]=['a','b','c'].map(client);
+    await Promise.all([a.enable(),b.enable(),c.enable()]);
+    now+=300000;
+    await a.send(); await b.send();
+    assert.deepEqual((await a.get()).pairs,[]);
+    await c.send(); await a.send();
+    const result=await b.get();
+    assert.equal(result.pairs[0].success,27);
+    assert.equal(result.currentPairs[0].status,'stable');
+    assert.equal(result.admin,false); assert.equal((await a.get()).admin,true);
+    assert.ok(!reads.includes('/rank?period=30m'));
+    now+=3600000;
+    const later=await b.get();
+    assert.equal(later.pairs[0].success,27); assert.deepEqual(later.currentPairs,[]);
+    fs.writeFileSync(path.join(dir,'receiver','d'.repeat(64)+'.json'),'{');
+    now+=60000;
+    assert.match((await b.get()).error,/Часть данных/);
 });
 test('mark admin, scope, server time and expiry', t => {
     const f = fixture(t);

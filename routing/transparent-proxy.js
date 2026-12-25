@@ -8375,6 +8375,7 @@ googleRoutes.setHub({ log: logLine, earlyFailure: sessionOpenEarlyFailure });
 const geminiRoutes = require('./lib/gemini-routes');
 const gazaiRoutes = require('./lib/gazai-routes');
 const localLlmRoutes = require('./lib/local-llm-routes');
+const dashboardUpdates = require('./lib/dashboard-update-check').createUpdateCheck();
 const rankService = require('./lib/rank-service').createRankService({
     pickerSnapshot:p => p === 'premier' ? PM_MODEL_CATALOG.snapshot()
         : p === 'talos' ? TQ_MODEL_CATALOG.snapshot() : pickerCatalogs.snapshot(p),
@@ -49093,18 +49094,9 @@ const server = http.createServer((req, res) => {
         return;
     }
 
-    // Проверка обновлений кода дашборда: git fetch + сколько коммитов отстаём от origin.
-    if (req.method === 'GET' && req.url === '/__switch/api/dashboard/update-check') {
-        try {
-            const repo = path.join(__dirname, '..');
-            const git = (...a) => execFileSync('git', a, { cwd: repo, encoding: 'utf8' }).trim();
-            const branch = git('rev-parse', '--abbrev-ref', 'HEAD');
-            git('fetch', '--quiet', 'origin', branch);
-            const behind = parseInt(git('rev-list', '--count', `HEAD..origin/${branch}`) || '0', 10);
-            const local = git('rev-parse', '--short', 'HEAD');
-            const remote = git('rev-parse', '--short', `origin/${branch}`);
-            return jsonRes(res, 200, { branch, behind, local, remote, upToDate: behind === 0 });
-        } catch (e) { return jsonRes(res, 500, { error: e.message }); }
+    // Share background checks between open dashboards; manual checks bypass the cache.
+    if (req.method === 'GET' && req.url.split('?')[0] === '/__switch/api/dashboard/update-check') {
+        return dashboardUpdates.check(req.url.endsWith('?force=1')).then(({status,data})=>jsonRes(res,status,data));
     }
 
     // POST /__switch/api/keepalive/restart {port} — пересоздать keepalive-инстанс
@@ -49184,6 +49176,7 @@ const server = http.createServer((req, res) => {
                 }
                 if (r.preserved.length) logLine(`dashboard git pull: локальные настройки возвращены (${r.preserved.join(', ')})`);
                 if (r.stashed && r.stashed.length) logLine(`dashboard git pull: правки кода спрятаны в git stash (${r.stashed.join(', ')}) — вернуть: git stash pop`);
+                dashboardUpdates.invalidate();
                 logLine(`dashboard git pull:\n${r.output}`);
                 return jsonRes(res, 200, {
                     ok: true, output: r.output, preserved: r.preserved,

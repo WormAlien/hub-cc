@@ -87,9 +87,12 @@ function installerBlock(file) {
 }
 function runInstallerBlock(file, skip) {
     const helpers = `set -u\nb(){ :; }\nstep(){ :; }\nok(){ :; }\nnoask(){ return 0; }\nask(){ return 0; }\nbash(){ printf 'LAUNCH\\n'; return 0; }\nstart(){ printf 'LAUNCH\\n'; return 0; }\n`;
-    const r = spawnSync('bash', ['-c', helpers + installerBlock(file)], {
+    // Feed the script via stdin: the Windows WSL launcher expands variables
+    // in a -c command before the fixture can set HUB_SKIP_START.
+    const flags = skip === '1' ? 'export HUB_SKIP_START=1 AUTO=1\n' : 'export HUB_SKIP_START= AUTO=1\n';
+    const r = spawnSync('bash', ['-s'], {
+        input: flags + helpers + installerBlock(file).replace(/\r\n/g, '\n'),
         encoding: 'utf8', timeout: 5000,
-        env: { ...process.env, AUTO: '1', HUB_SKIP_START: skip },
     });
     assert.equal(r.status, 0, r.stderr);
     return r.stdout;

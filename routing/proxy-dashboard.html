@@ -1494,6 +1494,7 @@ function randomThemeId() {
       <button class="nav-btn group w-full text-left px-3 py-2 rounded-md text-sm flex items-center gap-2.5 text-muted hover:text-ink hover:bg-elevated transition" data-tab="settings">
         <span class="text-base">⚙</span>
         <span class="flex-1">Настройки</span>
+        <span id="hub-update-dot" hidden class="text-emerald text-[11px]" title="Доступно обновление хаба">⬇ Новое</span>
       </button>
       <!-- Whoami -->
       <div data-extra-nav="whoami" class="mt-4 pt-3 border-t border-line-soft">
@@ -6223,18 +6224,18 @@ window.finNavCount = async () => {
           <div id="theme-picker" class="hidden space-y-4"></div>
         </div>
 
-        <div class="rounded-xl bg-surface border border-line-soft p-5 space-y-4">
-          <div class="flex items-center justify-between gap-3">
+        <div id="dash-update-card" class="rounded-xl bg-surface border border-line-soft p-5 space-y-4" tabindex="-1">
+          <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 class="text-sm font-semibold">Обновление дашборда</h2>
-              <p class="text-xs text-muted mt-0.5">Тянет свежий код из <code class="font-mono text-emerald text-xs">origin/master</code> (<code class="font-mono text-emerald text-xs">git pull --ff-only</code>). После обновления перезапусти прокси — <code class="font-mono text-emerald text-xs">restart-dashboard.bat</code>.</p>
+              <h2 class="text-sm font-semibold">Обновление хаба</h2>
+              <p id="dash-update-hint" class="text-xs text-muted mt-0.5">После подтверждения хаб загрузит изменения из текущей ветки origin (git pull --ff-only) и предложит перезапуск.</p>
             </div>
-            <span id="dash-update-badge" class="shrink-0 text-xs text-faint">—</span>
+            <span id="dash-update-badge" role="status" class="text-xs text-faint">Версия ещё не проверена</span>
           </div>
-          <div class="flex gap-2">
+          <div class="flex flex-wrap gap-2">
             <button onclick="checkDashboardUpdate()" class="px-4 py-2 bg-elevated border border-line-soft text-sm rounded-lg hover:border-emerald/60 transition">🔍 Проверить</button>
             <button id="dash-update-btn" onclick="pullDashboardUpdate()" disabled
-              class="px-4 py-2 bg-emerald text-sm font-medium rounded-lg hover:opacity-90 transition disabled:opacity-40 disabled:cursor-not-allowed">⬇ Обновить дашборд</button>
+              class="px-4 py-2 bg-emerald text-sm font-medium rounded-lg hover:opacity-90 transition disabled:opacity-40 disabled:cursor-not-allowed">⬇ Обновить хаб</button>
           </div>
           <div class="text-xs text-muted pt-1">
             Репозиторий и история обновлений:
@@ -54193,30 +54194,12 @@ async function toggleSkill(name, currentlyOn) {
 }
 
 // ═══════════════════ SETTINGS TAB ═════════════════════════════════════
-async function checkDashboardUpdate() {
-  const badge = $('dash-update-badge'), btn = $('dash-update-btn');
-  badge.textContent = 'проверяю…'; badge.className = 'shrink-0 text-xs text-faint';
-  btn.disabled = true;
-  try {
-    const res = await fetch('/__switch/api/dashboard/update-check');
-    const d = await res.json();
-    if (!res.ok) throw new Error(d.error || 'fail');
-    if (d.upToDate) {
-      badge.textContent = `✓ актуально · ${d.local}`;
-      badge.className = 'shrink-0 text-xs text-emerald';
-    } else {
-      badge.textContent = `⬇ доступно ${d.behind} коммит(ов) · ${d.local} → ${d.remote}`;
-      badge.className = 'shrink-0 text-xs text-amber font-medium';
-      btn.disabled = false;
-    }
-  } catch (e) {
-    badge.textContent = '✗ ' + e.message; badge.className = 'shrink-0 text-xs text-crimson';
-  }
-}
+function checkDashboardUpdate() { return window.HubUpdates.check(true); }
 
 async function pullDashboardUpdate(stash) {
   const badge = $('dash-update-badge'), btn = $('dash-update-btn');
   if (!stash && !confirm('git pull --ff-only свежий код дашборда?\n\nПосле — перезапусти прокси (restart-dashboard.bat).')) return;
+  window.HubUpdates?.pause();
   btn.disabled = true; badge.textContent = 'обновляю…'; badge.className = 'shrink-0 text-xs text-faint';
   try {
     const res = await fetch('/__switch/api/dashboard/update-pull', {
@@ -54258,6 +54241,7 @@ async function pullDashboardUpdate(stash) {
     }
     if (!res.ok) throw new Error(d.error || 'fail');
     badge.textContent = '✓ обновлено — нужен перезапуск';
+    window.HubUpdates?.installed();
     badge.className = 'shrink-0 text-xs text-emerald';
     // Локальные правки маппинга/активного бэкенда мешали бы pull'у — прокси их
     // откатил, подтянул код и вписал назад. Говорим об этом, чтобы не выглядело магией.
@@ -54273,7 +54257,7 @@ async function pullDashboardUpdate(stash) {
     badge.textContent = '✗ ' + e.message; badge.className = 'shrink-0 text-xs text-crimson';
     btn.disabled = false;
     toast('Обновление: ' + e.message, 'error');
-  }
+  } finally { window.HubUpdates?.resume(); }
 }
 
 // Поп-ап «дашборд обновлён» → кнопка перезапуска прокси (restart-dashboard.bat).
@@ -62167,6 +62151,35 @@ setTimeout(() => { ladProbeRole(); }, 2500);
 <!-- Вкладка «Свои прокси» — тем же приёмом: код (window.PROXIES) во внешней паре файлов.
      Регресс — tools/check-proxy-mapping.js (логика пула) и tools/check-proxy-admin.js. -->
 <script src="/vendor/proxies-tab.js"></script>
+
+<style>
+#hub-update-notice {position:fixed;top:max(16px,env(safe-area-inset-top));right:20px;z-index:38;
+  width:min(346px,calc(100vw - 32px));padding:14px 14px 10px;border-radius:14px;
+  background:var(--color-surface);color:var(--color-ink);border:1px solid var(--color-line);
+  box-shadow:0 8px 32px #0003; font-size:14px;line-height:1.45}
+#hub-update-notice:not([hidden]) {display:grid;grid-template-columns:32px 1fr 32px;gap:4px 10px;align-items:center}
+#hub-update-notice button {cursor:pointer;color:var(--color-muted);border-radius:8px;min-height:38px}
+#hub-update-notice button:hover {background:var(--color-elevated);color:var(--color-ink)}
+#hub-update-notice button:focus-visible {outline:2px solid var(--color-azure)}
+#hub-update-notice .update-symbol {color:var(--color-emerald);background:color-mix(in srgb,currentColor 12%,transparent);font-size:21px;text-align:center;border-radius:9px}
+#hub-update-notice .update-body {grid-column:2/-1;color:var(--color-muted);font-size:13px}
+#hub-update-open {grid-column:2;justify-self:start;color:var(--color-emerald)!important;padding:0 8px;margin-left:-8px;font-weight:600}
+#hub-update-close {font-size:20px}
+@media (pointer:coarse) {
+  #dash-update-card {overflow-wrap:anywhere}
+  #dash-update-card button {min-height:44px;max-width:100%}
+  #hub-update-notice {right:12px;top:max(12px,env(safe-area-inset-top));grid-template-columns:32px 1fr 44px!important}
+  #hub-update-notice button {min-height:44px}
+}
+</style>
+<section id="hub-update-notice" hidden aria-label="Обновление хаба">
+  <span class="update-symbol" aria-hidden="true">↓</span>
+  <strong>Доступно обновление хаба</strong>
+  <button id="hub-update-close" type="button" aria-label="Скрыть уведомление об этой версии">×</button>
+  <div class="update-body" role="status"></div>
+  <button id="hub-update-open" type="button">Подробнее →</button>
+</section>
+<script src="/vendor/hub-updates.js"></script>
 
 </body>
 </html>

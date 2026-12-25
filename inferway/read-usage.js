@@ -62,7 +62,10 @@ function copyProfile(profileDir) {
 }
 
 function parseUsageText(text) {
-    const t = String(text || '').replace(/ /g, ' ');
+    // 25.12.2026: Inferway переверстал карточку Free daily - модель, «!», остаток, расход и
+    // лимит теперь идут РАЗНЫМИ строками, а не одной строкой через «·». Схлопываем пробелы
+    // и переводы строк в один пробел, тогда один регексп понимает и старую, и новую вёрстку.
+    const t = String(text || '').replace(/[\u00a0\u202f]/g, ' ').replace(/\s+/g, ' ');
     const models = [];
     const num = s => Number(String(s).replace(/[^0-9.]/g, ''));
     // Карточки идут парами: «<модель> ... <N> used today · <M> tokens ... in all ... <K> left».
@@ -70,10 +73,10 @@ function parseUsageText(text) {
     // Порядок в innerText: «Qwen3.8 27B Uncensored ! 599,972 left 28 used today · 600,000 tokens (input plus output) in all».
     // 22.12.2026: после смены тарифа Qwen4 пишет «1,500,000 token-equivalents in all»,
     // поэтому хвост после числа - и «tokens», и «token-equivalents».
-    const re = /([A-Za-z0-9 .\-]{3,40}?)\s*!?\s*([\d,]+)\s+left\s+([\d,]+)\s+used today\s+·\s+([\d,]+)\s+(?:tokens?|token[-\s]?equivalents?)/gi;
+    const re = /([A-Za-z0-9 .\-]{3,40}?)\s*!?\s*([\d,]+)\s+left\s+([\d,]+)\s+used today\s*(?:·\s*)?([\d,]+)\s+(?:tokens?|token[-\s]?equivalents?)/gi;
     let m;
     while ((m = re.exec(t))) {
-        const label = m[1].trim();
+        const label = m[1].trim().replace(/^.*?(?=(?:qwen|glm|gpt|claude|deepseek))/i, '') || m[1].trim();
         const remaining = num(m[2]);
         const used = num(m[3]);
         const limit = num(m[4]);
@@ -227,6 +230,14 @@ async function readFrom(dir, snapOpts) {
             // честная причина.
             const hasUsagePage = /Today \(UTC\)|REQUESTS|TOKENS/i.test(text);
             if (attempt === 0) { log('блок «Model tokens» не найден - перезагружаю страницу ещё раз'); await page.waitForTimeout(2500); continue; }
+            // 25.12.2026: отличаем «бенефит отключён» от «вёрстка изменилась». Если заголовок
+            // «Model tokens» на странице ЕСТЬ, а цифры не разобрались - это сломанный парсер
+            // (утром 25.12 переверстали карточку, и все аккаунты разом получили
+            // «нет карточки Free daily» → benefitsRestricted → 0% → каскад zero-cache).
+            // Такой аккаунт НЕ помечаем restricted.
+            if (/Model tokens/i.test(text)) {
+                return { ok: false, error: 'карточка Free daily есть, но цифры не разобрались (вёрстка изменилась?)' };
+            }
             if (hasUsagePage) {
                 return { ok: false, error: 'в кабинете нет карточки Free daily (бесплатная квота аккаунта, похоже, отключена)' };
             }

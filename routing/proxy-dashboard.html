@@ -508,6 +508,19 @@ function randomThemeId() {
   }
   /* Title spark — dimmer now, the bright bolt lives on the bar tip */
   .energy-spark { display: inline-block; opacity: 0.55; animation: energy-pulse 1.5s ease-in-out infinite; will-change: transform, opacity; }
+  #global-energy { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:5px 16px }
+  #global-energy > :first-child { margin:0 }
+  #global-energy > :last-child { grid-column:1/-1; margin:0; gap:4px 14px }
+  #global-energy .energy-track { height:20px }
+  #global-energy-toggle { display:inline-flex; align-items:center; gap:6px; min-height:26px; color:var(--color-ink); cursor:pointer }
+  #global-energy-toggle::after { content:''; width:6px; height:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(45deg); margin-bottom:3px }
+  #global-energy-toggle[aria-expanded=true]::after { transform:rotate(225deg); margin:3px 0 0 }
+  #global-energy-toggle:hover, #global-energy-toggle:focus-visible { color:var(--color-azure) }
+  #global-energy-list[hidden] { display:none }
+  @media(max-width:640px) {
+    #global-energy { grid-template-columns:1fr }
+    #global-energy-toggle { min-height:36px }
+  }
   /* faint moving scanline over the track for a "current flowing" feel */
   .energy-track::after {
     content: '';
@@ -1693,10 +1706,10 @@ function randomThemeId() {
     <div id="toasts" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-none"></div>
 
     <!-- Global energy gauge — виден на всех вкладках -->
-    <div class="px-6 pt-6">
-      <div class="rounded-xl bg-surface border border-line-soft p-5 relative overflow-hidden">
-        <div class="absolute -top-24 -right-24 size-56 rounded-full bg-emerald/10 blur-3xl pointer-events-none"></div>
+    <div class="px-3 sm:px-6 pt-3">
+      <div class="rounded-xl bg-surface border border-line-soft px-4 py-2.5">
         <div id="global-energy" class="relative"></div>
+        <div id="global-energy-list" hidden></div>
       </div>
     </div>
 
@@ -51366,7 +51379,18 @@ function moneyTabHidden(id, hiddenTabs) {
   return !!section && hiddenTabs.has(section.dataset.extraNav);
 }
 
+// Store the preference independently of the gauge, whose markup is replaced
+// when balances change. The provider count doubles as the disclosure button.
+let energyListOpen = false;
+try { energyListOpen = localStorage.getItem('hub-energy-list-open') === '1'; } catch {}
+function toggleEnergyProviders(button) {
+  energyListOpen = !energyListOpen;
+  button.setAttribute('aria-expanded', String(energyListOpen));
+  $('global-energy-list').hidden = !energyListOpen;
+  try { localStorage.setItem('hub-energy-list-open', energyListOpen ? '1' : '0'); } catch {}
+}
 async function renderGlobalGauge() {
+  const pass = renderGlobalGauge.pending = {};
   // Правдивые провайдеры — из общей карты MONEY_PROVIDERS. Добавить нового = одна
   // запись там. fetchData возвращает массив аккаунтов вида
   // { api_key, status, balance, grant }.
@@ -51385,6 +51409,7 @@ async function renderGlobalGauge() {
     if (moneyTabHidden(p.id, hiddenTabs)) { hiddenCount++; continue; }
     let acc;
     try { acc = await p.fetchData(); } catch { acc = []; }
+    if (renderGlobalGauge.pending !== pass) return;
     const st = p.stat(acc);
     if (!st.total) continue;
     providers++;
@@ -51414,7 +51439,7 @@ async function renderGlobalGauge() {
   const sub = providers > 0
     ? [
         `<span><span class="text-ink font-semibold">${accounts}</span> акк</span>`,
-        `<span>${providers} ${providers === 1 ? 'провайдер' : 'провайдера'}</span>`,
+        `<button id="global-energy-toggle" type="button" aria-controls="global-energy-list" aria-expanded="${energyListOpen}" onclick="toggleEnergyProviders(this)">Провайдеры (${providers})</button>`,
         sumBalance > 0 ? `<span class="text-emerald">$${sumBalance.toFixed(2)} доступно из $${sumGrant.toFixed(0)}</span>` : '',
         hiddenNote,
       ].filter(Boolean).join('')
@@ -51422,12 +51447,16 @@ async function renderGlobalGauge() {
         ? `<span class="text-faint">все правдивые провайдеры скрыты (${hiddenCount})</span>`
         : '<span class="text-faint">правдивых провайдеров нет</span>');
 
+  const restoreFocus = document.activeElement?.id === 'global-energy-toggle';
   renderEnergyGauge($('global-energy'), {
     title: 'Общий запас free-tier',
     pct,
     sub,
-    extra,
   });
+  const list = $('global-energy-list');
+  list.hidden = !energyListOpen || !providers;
+  if (list._rendered !== extra) { list.innerHTML = extra; list._rendered = extra; }
+  if (restoreFocus) $('global-energy-toggle')?.focus({preventScroll:true});
 }
 
 // ═══════════ FREEMODEL АВТО-ПОДМЕНА ($0 → следующий с балансом) ══════

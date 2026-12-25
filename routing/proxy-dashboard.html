@@ -1594,27 +1594,35 @@ function randomThemeId() {
     </div>
 
     <!-- Sidebar footer: launchers + глобальная авторотация пулов (Вариант A) -->
-    <div class="p-3 mx-2 mb-2 rounded-md bg-elevated/40 border border-line-soft space-y-1.5">
-      <div id="side-auto" class="w-full px-2.5 py-1.5 rounded-lg bg-bg border border-line-soft flex items-center justify-between gap-2 text-xs">
-        <div class="flex items-center gap-2 min-w-0">
-          <span class="text-azure shrink-0" aria-hidden="true">↻</span>
-          <span id="side-auto-label" class="text-muted font-medium truncate">Авторотация</span>
-          <span id="side-auto-count" class="font-mono text-[10px] text-dim shrink-0"></span>
+    <div id="sidebar-footer-card" class="mx-2 mb-2 rounded-md bg-elevated/40 border border-line-soft overflow-hidden">
+      <button id="sidebar-footer-toggle" type="button" onclick="toggleSidebarFooter()"
+              aria-expanded="true" aria-controls="sidebar-footer-body"
+              class="w-full px-3 py-1.5 flex items-center justify-between gap-2 text-[10px] uppercase tracking-widest text-dim hover:text-ink transition cursor-pointer">
+        <span>Управление</span>
+        <span id="sidebar-footer-chevron" class="text-xs leading-none transition-transform duration-150" aria-hidden="true">▾</span>
+      </button>
+      <div id="sidebar-footer-body" class="px-3 pb-3 space-y-1.5">
+        <div id="side-auto" class="w-full px-2.5 py-1.5 rounded-lg bg-bg border border-line-soft flex items-center justify-between gap-2 text-xs">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-azure shrink-0" aria-hidden="true">↻</span>
+            <span id="side-auto-label" class="text-muted font-medium truncate">Авторотация</span>
+            <span id="side-auto-count" class="font-mono text-[10px] text-dim shrink-0"></span>
+          </div>
+          <button id="side-auto-toggle" type="button" role="switch" aria-checked="false" aria-label="Авторотация пулов на всех шлюзах" onclick="sideAutoToggle()"
+                  class="shrink-0 relative w-8 h-[18px] rounded-full border transition-colors disabled:opacity-50 bg-elevated border-line-soft hover:border-azure/50">
+            <span id="side-auto-knob" class="absolute top-1/2 -translate-y-1/2 w-3 h-3 rounded-full transition-all duration-200 left-[2px] bg-dim"></span>
+          </button>
         </div>
-        <button id="side-auto-toggle" type="button" role="switch" aria-checked="false" aria-label="Авторотация пулов на всех шлюзах" onclick="sideAutoToggle()"
-                class="shrink-0 relative w-8 h-[18px] rounded-full border transition-colors disabled:opacity-50 bg-elevated border-line-soft hover:border-azure/50">
-          <span id="side-auto-knob" class="absolute top-1/2 -translate-y-1/2 w-3 h-3 rounded-full transition-all duration-200 left-[2px] bg-dim"></span>
+        <button id="log-toggle-btn" onclick="toggleLogPanel()" class="w-full text-left px-2.5 py-2 rounded-lg bg-bg border border-line-soft hover:border-emerald/60 hover:text-emerald transition text-xs flex items-center gap-2" title="Логи">
+          <span>📜</span> Логи
+        </button>
+        <button onclick="openTabsManager()" class="w-full text-left px-2.5 py-2 rounded-lg bg-bg border border-line-soft hover:border-violet/60 hover:text-violet transition text-xs flex items-center gap-2" title="Настроить порядок и видимость вкладок">
+          <span class="text-violet">⋮</span> Настроить вкладки
+        </button>
+        <button onclick="launchBat('restart-dashboard.bat')" class="w-full text-left px-2.5 py-2 rounded-lg bg-bg border border-line-soft hover:border-emerald/60 hover:text-emerald transition text-xs flex items-center gap-2">
+          <span class="text-emerald">🔄</span> Рестарт дешборда
         </button>
       </div>
-      <button id="log-toggle-btn" onclick="toggleLogPanel()" class="w-full text-left px-2.5 py-2 rounded-lg bg-bg border border-line-soft hover:border-emerald/60 hover:text-emerald transition text-xs flex items-center gap-2" title="Логи">
-        <span>📜</span> Логи
-      </button>
-      <button onclick="openTabsManager()" class="w-full text-left px-2.5 py-2 rounded-lg bg-bg border border-line-soft hover:border-violet/60 hover:text-violet transition text-xs flex items-center gap-2" title="Настроить порядок и видимость вкладок">
-        <span class="text-violet">⋮</span> Настроить вкладки
-      </button>
-      <button onclick="launchBat('restart-dashboard.bat')" class="w-full text-left px-2.5 py-2 rounded-lg bg-bg border border-line-soft hover:border-emerald/60 hover:text-emerald transition text-xs flex items-center gap-2">
-        <span class="text-emerald">🔄</span> Рестарт дешборда
-      </button>
     </div>
 
   </aside>
@@ -53868,6 +53876,28 @@ function restoreLogPanel() {
   if (_lsGet(LOG_PANEL_LS) === '1') toggleLogPanel();
 }
 
+const SIDEBAR_FOOTER_LS = 'hub-sidebar-footer-collapsed';
+function applySidebarFooterState(collapsed) {
+  const body = $('sidebar-footer-body');
+  const btn = $('sidebar-footer-toggle');
+  const chev = $('sidebar-footer-chevron');
+  if (!body || !btn) return;
+  body.hidden = !!collapsed;
+  btn.setAttribute('aria-expanded', String(!collapsed));
+  btn.title = collapsed ? 'Развернуть блок управления' : 'Свернуть блок управления';
+  if (chev) chev.style.transform = collapsed ? 'rotate(-90deg)' : '';
+}
+function toggleSidebarFooter() {
+  const body = $('sidebar-footer-body');
+  if (!body) return;
+  const next = !body.hidden;
+  _lsSet(SIDEBAR_FOOTER_LS, next ? '1' : '0');
+  applySidebarFooterState(next);
+}
+function restoreSidebarFooter() {
+  applySidebarFooterState(_lsGet(SIDEBAR_FOOTER_LS) === '1');
+}
+
 function stopLogPoll() {
   if (logPollInterval) { clearInterval(logPollInterval); logPollInterval = null; }
 }
@@ -56583,6 +56613,7 @@ setThemeListOpen(localStorage.getItem(THEME_LIST_OPEN_KEY) === '1');
 
 // Панель логов: по умолчанию свёрнута, разворачивается только если владелец так оставил.
 document.addEventListener('DOMContentLoaded', restoreLogPanel);
+document.addEventListener('DOMContentLoaded', restoreSidebarFooter);
 // Журнал подмен собираем СРАЗУ по всем пяти шлюзам, а не только по открытой вкладке.
 // Карточка была привязана к вкладке — историю привязывать нельзя: подмена случается на
 // АКТИВНОМ шлюзе, а сидеть в этот момент можно на любом. Пять статусов — чтение памяти

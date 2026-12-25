@@ -894,6 +894,15 @@ function rollback() {
 // функции, без ssh и без ноды. Требование к самому файлу одно — не открывать
 // соединений при загрузке; его и держим.
 function main() {
+if (!ROLLBACK && !has('list-backups') && fs.existsSync(C.src)) {
+  const bundled = require('./bundle-league-rank').bundleReceiver(C.src);
+  if (bundled !== fs.readFileSync(C.src, 'utf8')) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'league-bundle-'));
+    C.src = path.join(dir, 'league-receiver.js');
+    fs.writeFileSync(C.src, bundled, 'utf8');
+    process.on('exit', () => { fs.rmSync(C.src, {force:true}); fs.rmdirSync(dir); });
+  }
+}
 if (DRY) dryRun();
 
 if (has('list-backups')) {

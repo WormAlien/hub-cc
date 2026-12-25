@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 // ─────────────────────────────────────────────────────────────────────────────
-//  league-receiver.js — приёмник срезов «Лиги». Один файл, ноль зависимостей.
+//  league-receiver.js - приёмник срезов Лиги. Для /rank нужны lib/rank-{receiver,stats}.js.
 //
 //  Живёт НЕ на машине владельца, а на общей ноде (сейчас планируется финская).
 //  Хабы присылают ему свой срез, он раздаёт всем остальным чужие. Всё.
@@ -3390,6 +3390,26 @@ function handleLeave(req, res, me) {
 // поле не отдаём» — это и есть забытый фильтр, о котором предупреждает дизайн.
 const jsonBody = raw => { try { const j = JSON.parse(raw); return (j && typeof j === 'object' && !Array.isArray(j)) ? j : null; } catch { return null; } };
 const badBody = res => json(res, 400, { error: 'тело не JSON-объект' });
+// Older standalone copies still serve all existing endpoints without the rank modules.
+let ranking;
+function handleRank(req, res, u, me) {
+    const run = raw => {
+        try {
+            // A role or membership can change while a PUT body is streaming.
+            const current = raw === undefined ? me : authOf(req);
+            if (!current || current.memberId !== me.memberId) return json(res, 401, {ok:false,error:'unauthorized'});
+            if (u.pathname === '/rank/mark' && !adminGate(res, current)) return;
+            if (!ranking) ranking = require('./lib/rank-receiver').createRankReceiver(path.join(DATA, 'rank'));
+            const member = sha256(addrSalt() + '|rank|' + current.memberId);
+            const [status, body] = ranking.request(u, member, isAdmin(current), raw === undefined ? undefined : jsonBody(raw));
+            return json(res, status, body);
+        } catch { return json(res, 503, {ok:false,error:'rank_unavailable'}); }
+    };
+    if (req.method === 'GET' && u.pathname === '/rank') return run();
+    if (req.method !== 'PUT') return json(res, 405, {ok:false,error:'method_not_allowed'});
+    if (u.pathname === '/rank/mark' && !adminGate(res, me)) return;
+    return readBody(req, res, u.pathname === '/rank' ? 24 * 1024 : 4096, run);
+}
 function handler(req, res) {
     const u = new URL(req.url, `http://127.0.0.1:${PORT}`);
     // `/health` намеренно БЕЗ ключа и в обоих режимах: на нём висят приёмка выката,
@@ -3506,6 +3526,7 @@ function handler(req, res) {
                 + ' либо она отозвана',
             hint: 'вход в лигу — заявка (POST /apply) либо приглашение админа (POST /join)' });
     }
+    if (['/rank', '/rank/report', '/rank/mark'].includes(u.pathname)) return handleRank(req, res, u, me);
     if (req.method === 'DELETE' && u.pathname === '/me') return handleLeave(req, res, me);
     if (req.method === 'GET' && u.pathname === '/admin/members') return handleAdminMembers(req, res, me);
     // Отметки шлюзов: читает любой принятый участник, пишет только админ. Права

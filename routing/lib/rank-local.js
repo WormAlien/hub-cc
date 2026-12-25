@@ -12,6 +12,8 @@ const providerId = s => typeof s === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.te
 const modelId = s => typeof s === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._+:/@-]{0,255}$/.test(s)
     && !s.includes('//') && !/(^|\/)sk-|@|^https?:/i.test(s);
 const metric = n => Number.isFinite(n) && n >= 0;
+// Use ACTIVE's ceiling for buffered responses, including older on-disk samples.
+const validRate = n => metric(n) && n > 0 && n <= 500;
 const hourOf = at => Math.floor(at / HOUR) * HOUR;
 const shard = (dir, hour) => path.join(dir, `local-${hour}.json`);
 
@@ -62,7 +64,7 @@ function record(event, { dir = DATA_DIR, now = Date.now() } = {}) {
         if (!Number.isSafeInteger(++row[outcome])) return false;
         // Bounded numeric samples survive restarts; no request metadata or bodies.
         for (const [samples, value] of [[row.ttft, ttft], [row.tps, tps]]) {
-            if (value == null) continue;
+            if (value == null || (samples === row.tps && !validRate(value))) continue;
             samples.push(value);
             if (samples.length > 101) samples.shift();
         }
@@ -97,7 +99,7 @@ function readBuckets(since = 0, { dir = DATA_DIR, now = Date.now() } = {}) {
         try {
             for (const row of load(dir, hour)) {
                 if (row.at >= cutoff && row.at <= now) {
-                    result.push({ ...row, ttft: median(row.ttft), tps: median(row.tps) });
+                    result.push({ ...row, ttft: median(row.ttft), tps: median(row.tps.filter(validRate)) });
                 }
             }
         } catch { /* isolate unreadable hours */ }

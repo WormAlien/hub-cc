@@ -20,6 +20,9 @@ try {
         limit: 1, ttft: 200, tps: 40 }]);
     assert(add({ ttft: 120 }));
     assert.equal(rank.readBuckets(now, opts)[0].ttft, 120);
+    assert(add({tps:583000}));
+    assert.equal(rank.readBuckets(now, opts)[0].tps,40);
+    assert.equal(rank.readBuckets(now, opts)[0].success,3);
     assert(add({ at: now - 1, ttft: null, tps: null }));
     assert.equal(rank.readBuckets(0, opts)[0].at, now - rank.BUCKET_MS);
     assert.equal(rank.readBuckets(now, opts).length, 1);

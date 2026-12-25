@@ -35,6 +35,7 @@ function summarize(rows, metricThreshold = 0) {
     m.limit += row.limit;
     if (metricThreshold && row.success) {
       for (const key of ['ttft', 'tps']) {
+        if (key === 'tps' && (row[key] <= 0 || row[key] > 500)) continue;
         if (Number.isFinite(row[key]) && row[key] >= 0) m[key].push(row[key]);
       }
     }

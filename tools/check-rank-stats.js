@@ -16,6 +16,8 @@ function rowsFor(members, at, outcome = 'success', extra = {}) {
 }
 
 // Public data is fully hidden below three distinct installations, even when counts are large.
+assert.equal(aggregate(rowsFor(['a','b','c'],now,'success',{tps:583000}),'30m',now)[0].tps,null);
+assert.equal(aggregate(rowsFor(['a','b','c'],now,'success',{tps:500}),'30m',now)[0].tps,500);
 assert.deepEqual(aggregate([...rowsFor(['a', 'b'], now - 1000), ...rowsFor(['a', 'b'], now - 500)], '30m', now), []);
 const localPair = aggregate(rowsFor(['a'], now - 1000), '30m', now, true)[0];
 assert.equal(localPair.status, 'sparse');

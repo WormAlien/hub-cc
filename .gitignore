@@ -1,5 +1,6 @@
 # Node modules
 node_modules/
+/routing/rank-data/
 
 # Root-level probe payloads and downloaded responses are local working artefacts.
 /_tmp-*.json

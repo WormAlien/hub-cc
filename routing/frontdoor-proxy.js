@@ -47,6 +47,7 @@ const CLAUDE_DIR = path.join(os.homedir(), '.claude');
 const { createLogger } = require('./proxy-logger.js');
 const { logLine } = createLogger('frontdoor');
 const { createTap } = require('./usage-tap.js');
+const { createRankTap } = require('./lib/rank-tap.js');
 const pickerVisibility = require('./lib/picker-visibility.js');
 const { prepareFreeggVision } = require('./lib/freegg-vision.js');
 const {
@@ -1036,7 +1037,23 @@ function statusForSidecarStatus(status, bodyText) {
     return statusForSidecar(status);
 }
 
-function createDelegatedOpenAiSseRestorer({ publicModel, maxLineBytes = OPENAI_SSE_LINE_MAX_BYTES }) {
+const rankResponses = new WeakMap();
+function trackPublishedResponse(res, upstream, provider, model, start) {
+    try {
+        // Read-only: recording a result must never take a publication lock or
+        // trigger a manifest/Claude settings recovery.
+        const { models } = readManifest({manifestPath: API_GATEWAY_FILE, backendsPath: REGISTRY_FILE});
+        const actual = upstream.headers?.['x-actual-model'];
+        if (actual && actual !== model) model = actual;
+        const tap = createRankTap(res, { provider, model, models, start });
+        if (!tap) return;
+        rankResponses.set(res, tap);
+        upstream.once('aborted', tap.upstreamError);
+        upstream.once('error', tap.upstreamError);
+    } catch { /* Unknown publication: skip telemetry. */ }
+}
+
+function createDelegatedOpenAiSseRestorer({ publicModel, maxLineBytes = OPENAI_SSE_LINE_MAX_BYTES, rank }) {
     let pending = Buffer.alloc(0);
     let sawJsonObject = false;
     let sawErrorObject = false;
@@ -1071,6 +1088,7 @@ function createDelegatedOpenAiSseRestorer({ publicModel, maxLineBytes = OPENAI_S
             fail('Delegated SSE failed after model output.');
         }
         const restored = restoreDelegatedOpenAiObject(value, publicModel);
+        rank?.observe(value);
         sawJsonObject = true;
         if (value.error !== null && value.error !== undefined) sawErrorObject = true;
         return Buffer.from(`data: ${JSON.stringify(restored)}${ending.toString('binary')}`, 'utf8');
@@ -1317,6 +1335,7 @@ function forwardDelegatedJson(upstreamResponse, req, res, handle, publicModel, {
                 return;
             }
             const projected = restoreDelegatedOpenAiObject(value, publicModel);
+            rankResponses.get(res)?.observe(value);
             const responseBody = Buffer.from(JSON.stringify(projected), 'utf8');
             settled = true;
             callbackPublicErrorCodes.delete(handle);
@@ -1333,6 +1352,7 @@ function forwardDelegatedJson(upstreamResponse, req, res, handle, publicModel, {
 }
 
 function forwardOpenAi(req, res, validated) {
+    const rankStart = Date.now();
     let begun;
     try {
         begun = requestCancellationRegistry.begin({
@@ -1385,6 +1405,7 @@ function forwardOpenAi(req, res, validated) {
         timeout: UPSTREAM_TIMEOUT_MS,
     }, upstreamResponse => {
         sidecarConnected = true;
+        trackPublishedResponse(res, upstreamResponse, validated.provider, validated.bareModel, rankStart);
         upstreamResponse.on('end', finishOuter);
         if (callbackPublicDiagnosis(handle, validated.publicModel)) {
             return forwardDelegatedJson(upstreamResponse, req, res, handle, validated.publicModel);
@@ -1412,7 +1433,7 @@ function forwardOpenAi(req, res, validated) {
                 return openAiError(res, 503, 'upstream_unavailable', '', validated.publicModel);
             }
             res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
-            const restorer = createDelegatedOpenAiSseRestorer({ publicModel: validated.publicModel });
+            const restorer = createDelegatedOpenAiSseRestorer({ publicModel: validated.publicModel, rank: rankResponses.get(res) });
             pipeline(upstreamResponse, restorer, res, error => {
                 if (error) {
                     requestCancellationRegistry.cancel(handle, 'protocol_failure');
@@ -1968,7 +1989,7 @@ function restoreCanonicalNativeObject(value, publicModel) {
     return restored;
 }
 
-function createCanonicalNativeSseRestorer(publicModel) {
+function createCanonicalNativeSseRestorer(publicModel, rank) {
     let pending = Buffer.alloc(0);
     let eventType = '';
     let dataLines = [];
@@ -2003,6 +2024,7 @@ function createCanonicalNativeSseRestorer(publicModel) {
         if (payload === '[DONE]') throw new Error('Anthropic canonical SSE must not use [DONE].');
         const value = JSON.parse(payload);
         const restored = restoreObject(value);
+        rank?.observe(value);
         sawDataObject = true;
         const objectType = typeof value.type === 'string' ? value.type : '';
         if (eventType === 'message_stop' || objectType === 'message_stop') {
@@ -2094,7 +2116,7 @@ function forwardCanonicalNativeResponse(upRes, res, publicModel) {
         delete headers['content-length'];
         delete headers['content-encoding'];
         res.writeHead(upRes.statusCode || 502, headers);
-        const restorer = createCanonicalNativeSseRestorer(publicModel);
+        const restorer = createCanonicalNativeSseRestorer(publicModel, rankResponses.get(res));
         const streams = decoder ? [upRes, decoder, restorer, res] : [upRes, restorer, res];
         pipeline(...streams, error => {
             if (error && !res.destroyed) res.destroy();
@@ -2132,6 +2154,7 @@ function forwardCanonicalNativeResponse(upRes, res, publicModel) {
                 JSON.parse(Buffer.concat(chunks).toString('utf8')),
                 publicModel,
             );
+            rankResponses.get(res)?.observe(restored);
             const body = Buffer.from(JSON.stringify(restored), 'utf8');
             const headers = { ...upRes.headers, 'content-length': String(body.length) };
             delete headers['transfer-encoding'];
@@ -2143,6 +2166,7 @@ function forwardCanonicalNativeResponse(upRes, res, publicModel) {
 }
 
 function forward(req, res, state, reqBody, reqPath, routed, retried) {
+    const rankStart = Date.now();
     const u = state.url;
     const requester = u.protocol === 'https:' ? https.request : http.request;
     let headers = routed && routed.exact && !state.local
@@ -2250,6 +2274,9 @@ function forward(req, res, state, reqBody, reqPath, routed, retried) {
             upRes.on('aborted', tap.end);       // клиент ушёл — считаем то, что успело прийти
         }
         if (routed && routed.exact) {
+            if (req.method === 'POST' && /^\/v1\/messages(?:\?|$)/.test(reqPath)) {
+                trackPublishedResponse(res, upRes, state.backend, routed.to, rankStart);
+            }
             return forwardCanonicalNativeResponse(upRes, res, routed.from);
         }
         // Тело не трогаем вообще: SSE, gzip/zstd, MODEL_ECHO — не наша забота,

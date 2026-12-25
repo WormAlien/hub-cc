@@ -11,6 +11,7 @@
   const REG = {
     agentrouter: ['ar', 'agentrouter'], gorouter: ['go', 'gorouter'], justwoker: ['jw', 'justwoker'],
     seekai: ['sk', 'seekai'], truesota: ['ts', 'truesota'], kktoken: ['kk', 'kktoken'],
+    duduplus: ['du', 'duduplus'], openpool: ['op', 'openpool'],
     hollow: ['hl', 'hollow'], deepseek: ['ds', 'deepseek'], openmo: ['opm', 'openmo'],
     nous: ['ns', 'nous'], inferway: ['iw', 'inferway'], malibu: ['mb', 'malibu'],
     talos: ['tq', 'talos'], uncensoredlabs: ['uc', 'uncensoredlabs'], freegg: ['fg', 'freegg'],
@@ -23,6 +24,7 @@
     tabi: ['tb', 'tabi'], xpeach: ['xp', 'xpeach'],
     cun: ['cun', 'cun'], ourtoken: ['ot', 'ourtoken'], conduit: ['cdt', 'conduit'],
     svrtr: ['sr', 'svrtr'], helpcoder: ['hc', 'helpcoder'], vyce_openai: ['vyceai', 'vyceaiKeys'],
+    local: ['loc', 'localLlm'],
   };
   const SKIP = new Set(['xingchi', 'jarvis']);
   const S = { results: {}, accounts: {}, accountId: {}, pending: new Set(), sequence: {}, readError: {} };

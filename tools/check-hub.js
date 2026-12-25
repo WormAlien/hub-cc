@@ -936,7 +936,7 @@ t('последний известный запас пулов считаетс�
     const src = read('internal/hub-balance.js');
     if (!/status[\s\S]{0,40}dead/.test(src)) return 'мёртвые ключи попадают в сумму';
     if (!/balanceCheckedAt/.test(src)) return 'неопрошенные ключи считаются нулём';
-    if (b.pools.some(p => /xpeach/i.test(p.id + p.file))) return 'XPeach вернулся в сумму — он легаси';
+    if (!b.pools.some(p => p.id === 'xp')) return 'XPeach не попал в сумму пулов (выведен из легаси)';
     // Сумма должна биться с суммой пулов: расхождение = потерянный или удвоенный пул.
     const sum = b.pools.reduce((s, p) => s + p.available, 0);
     if (Math.abs(sum - b.available) > 0.01) return `итог ${b.available} не равен сумме пулов ${sum}`;
@@ -973,7 +973,7 @@ t('вкладки не зовут функций, которых нет: све�
     // `switchTab` зовёт такую функцию первой — открытие вкладки падает ReferenceError и
     // не доходит до конца, то есть пустая вкладка вместо содержимого.
     const src = read('routing/proxy-dashboard.html');
-    const PREF = '(?:ar|go|tb|xp|jw|sk|ts|kk|hl|jv|ds|opm|ns|iw|mb|tq|uc|xc|fg|ax|kv|tr|pm|vn|dc|cp|ab|fx|ls|od|uk|bai|nv|bd|hn|ol)';
+    const PREF = '(?:ar|go|tb|xp|jw|sk|ts|kk|du|op|hl|jv|ds|opm|ns|iw|mb|tq|uc|xc|fg|ax|kv|tr|pm|vn|dc|cp|ab|fx|ls|od|uk|bai|nv|bd|hn|ol)';
     const called = new Set([...src.matchAll(new RegExp('\\b(' + PREF + '[A-Z][A-Za-z0-9]*)\\s*\\(', 'g'))].map(m => m[1]));
     const defined = new Set();
     for (const re of [
@@ -1027,7 +1027,8 @@ t('дефолтный набор вкладок дашборда — как на
     // добавленные 23.10: 'seekai' (шлюз SeekAi) и 'a6api' (пульт Claude Code поверх
     // маркетплейса a6api, сразу за 'custom'). Обе настроены и живым рестартом принимались
     // отдельно - расхождение было в тесте, а не в наборе.
-    const want = ['fin', 'league', 'github', 'outlook', 'google', 'gemini', 'agentrouter', 'gorouter', 'justwoker', 'kktoken', 'hollow', 'jarvis', 'deepseek', 'openmo', 'nous', 'inferway', 'malibu', 'talos', 'uncensoredlabs', 'xingchi', 'freegg', 'apinex', 'kvotum', 'threerouter', 'premier', 'vani', 'dacall', 'cleanapis', 'artbloom', 'fxqidian', 'lsapi', 'budsin', 'nova', 'odyssey', 'bai', 'getunikey', 'aipm', 'hcnsec', 'aikeysapi', 'rumeng', 'tabi', 'seekai', 'custom', 'a6api', 'media', 'gazai', 'plugins', 'health', 'models', 'api-gateway', 'routes', 'settings'];
+    // 25.12: добавилась 'local' (вкладка «Локальные LLM» / Strata :20333) - сразу за 'gazai'.
+    const want = ['fin', 'league', 'github', 'outlook', 'google', 'gemini', 'agentrouter', 'gorouter', 'justwoker', 'kktoken', 'duduplus', 'openpool', 'hollow', 'jarvis', 'deepseek', 'openmo', 'nous', 'inferway', 'malibu', 'talos', 'uncensoredlabs', 'xingchi', 'freegg', 'apinex', 'kvotum', 'threerouter', 'premier', 'vani', 'dacall', 'cleanapis', 'artbloom', 'fxqidian', 'lsapi', 'budsin', 'nova', 'odyssey', 'bai', 'getunikey', 'aipm', 'hcnsec', 'aikeysapi', 'rumeng', 'tabi', 'seekai', 'xpeach', 'custom', 'a6api', 'media', 'gazai', 'local', 'plugins', 'health', 'models', 'api-gateway', 'routes', 'settings'];
     if (tabs.join(',') !== want.join(',')) return `набор разъехался: ${tabs.join(',')}`;
     return true;
 });

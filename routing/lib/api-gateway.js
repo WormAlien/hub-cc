@@ -862,6 +862,16 @@ const A6API_PUBLIC_ERRORS = Object.freeze({
         type: 'invalid_request_error',
         message: model => `a6api: у модели ${model} нет доступного продавца. Выбранный продавец недоступен или удалён. Выберите другого продавца в кабинете a6api или смените модель.`,
     }),
+    local_llm_paused: Object.freeze({
+        status: 503,
+        type: 'api_error',
+        message: () => 'Локальная LLM на паузе. Нажмите «Вернуть модель» на вкладке «Локальные LLM» (:8200).',
+    }),
+    local_llm_stopped: Object.freeze({
+        status: 503,
+        type: 'api_error',
+        message: () => 'Локальный LLM-сервер не запущен. Нажмите «Запустить» на вкладке «Локальные LLM» (:8200).',
+    }),
 });
 
 function readA6apiPublicErrorCode(raw, status, headers = {}) {
@@ -882,7 +892,7 @@ function readA6apiPublicErrorCode(raw, status, headers = {}) {
 function makeA6apiPublicError(code, publicModel, { native = false } = {}) {
     if (typeof code !== 'string' || !Object.hasOwn(A6API_PUBLIC_ERRORS, code)) return null;
     let recognized;
-    try { recognized = parseCanonicalId(publicModel, new Set(['a6api'])); } catch { return null; }
+    try { recognized = parseCanonicalId(publicModel, new Set(['a6api', 'local'])); } catch { return null; }
     const detail = A6API_PUBLIC_ERRORS[code];
     return {
         status: detail.status,

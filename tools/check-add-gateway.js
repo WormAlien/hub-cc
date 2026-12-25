@@ -103,7 +103,9 @@ function subst(text, gw) {
         .replace(/%FOLDER%/g, gw.FOLDER || gw.full)
         .replace(/%ICON%/g, gw.ICON || '')
         .replace(/%COLOR%/g, gw.COLOR || '')
-        .replace(/%REF%/g, gw.REF || '');
+        .replace(/%REF%/g, gw.REF || '')
+        .replace(/%SESSIONSFILE%/g, gw.SESSIONS_FILE || `$ROUTING/${gw.full}-sessions.json`)
+        .replace(/%KEYFILE%/g, gw.KEY_FILE || `$PROF/.claude/${gw.full}-active-key.txt`);
 }
 
 /** Адрес точки: как в инструменте — сначала ключ `spec.files`, иначе литеральный путь от корня. */
@@ -339,8 +341,9 @@ section('прогон `add-gateway.js check` · эталон и остальны
         // ломает карту спавна keepalive молча), и он тоже даёт 1. Читаем её из вывода, а не
         // из кода: тест повторяет контракт, а не реализацию.
         const clash = /🔴 ПОРТ \d+ ЗАНЯТ ЧУЖИМ ШЛЮЗОМ/.test(res.out);
-        check((q.missed === 0 && !clash) === (res.code === 0),
-            `«${name}»: код ${res.code} соответствует ${q.missed} пропускам${clash ? ' + занятому порту' : ''} (0 пропусков и свободный порт ⟺ код 0)`);
+        const badKey = /🔴 ФОРМА КЛЮЧА .* НЕ ЗАШИТА/.test(res.out);
+        check((q.missed === 0 && !clash && !badKey) === (res.code === 0),
+            `«${name}»: код ${res.code} соответствует ${q.missed} пропускам${clash ? ' + занятому порту' : ''}${badKey ? ' + незашитой форме ключа' : ''} (0 пропусков, свободный порт и форма ключа ⟺ код 0)`);
         console.log(`  · ${name}: ${q.ok}/${q.total} на месте, ${q.absent} ослаблений, ${q.missed} пропусков — цифра к сведению, вердикт не отсюда`);
     }
 }

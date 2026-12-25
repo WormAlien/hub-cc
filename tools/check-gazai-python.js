@@ -75,6 +75,18 @@ test('Windows: detached-сервис получает pythonw.exe, если он
     }), 'C:\\Python314\\pythonw.exe');
 });
 
+test('ownership: pythonw.exe — наш GAZAI-шим, а не чужой порт', () => {
+    const L = require(path.join(ROOT, 'routing', 'lifecycle.js'));
+    const svc = {
+        port: 20196, name: 'GAZAI шим', respawn: true, runtime: 'python',
+        script: path.join('gazai', 'gazai_shim.py'),
+    };
+    const shim = path.join(ROOT, 'routing', 'gazai', 'gazai_shim.py');
+    assert.equal(L.isOursForService(svc, 'pythonw.exe', '', `"C:\\Python314\\pythonw.exe" "${shim}"`), true);
+    assert.equal(L.isOursForService(svc, 'python.exe', '', `"C:\\Python314\\python.exe" "${shim}"`), true);
+    assert.equal(L.isOursForService(svc, 'pythonw.exe', '', `"C:\\Python314\\pythonw.exe" "C:\\other\\shim.py"`), false);
+});
+
 test('gazai-routes не запускает голый `python`', () => {
     const source = fs.readFileSync(path.join(ROOT, 'routing', 'lib', 'gazai-routes.js'), 'utf8');
     // Именно вызов: `process.env.PYTHON || 'python'` на Linux не находит бинарник.

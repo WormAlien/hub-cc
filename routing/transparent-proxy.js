@@ -155,6 +155,8 @@ const AR_KEEPALIVE_URL_EARLY = 'http://localhost:20133';
 // BACKENDS объявлен выше подключения модуля. При смене портов править оба места.
 // 02.10: 20177 занят dacall.AI keepalive, поэтому шлюз переехал на 20179, а движок - на 20178.
 const GEMINI_KEEPALIVE_URL_EARLY = 'http://127.0.0.1:20179';
+const LOCAL_LLM_PROXY_PORT = Number(process.env.LOCAL_LLM_PROXY_PORT || 20332);
+const LOCAL_LLM_PROXY_URL = `http://127.0.0.1:${LOCAL_LLM_PROXY_PORT}`;
 
 const { createGateway: createA6Gateway, PORT: A6_KEEPALIVE_PORT, CONVERTER_PORT: A6_CONVERTER_PORT } = require('./lib/a6api-gateway');
 const A6_KEEPALIVE_URL = `http://127.0.0.1:${A6_KEEPALIVE_PORT}`;
@@ -163,6 +165,9 @@ const a6Routes = require('./lib/a6api-routes');
 a6Routes.setGateway(a6Gateway, observeA6PickerState);
 
 const BACKENDS = {
+    local: {
+        label: 'Локальные LLM', base_url: LOCAL_LLM_PROXY_URL, api_key: 'dummy', model: null, clear_helper: true,
+    },
     a6api: {
         label: 'a6api', base_url: A6_KEEPALIVE_URL, api_key: 'dummy', model: null, clear_helper: true,
     },
@@ -249,6 +254,32 @@ const BACKENDS = {
         // ключ живёт в kktoken-active-key.txt и инжектится прокси на каждый запрос.
         // 🪤 Через keepalive обязательно: у kktoken каждый четвёртый ответ — пустой 403,
         // ретраи моста это гасят, прямой baseUrl отдал бы отказ Claude Code в лицо.
+    },
+    duduplus: {
+        label: 'DuduPlus',
+        base_url: 'http://localhost:20206',
+        api_key: 'dummy',           // real key keepalive reads from duduplus-active-key.txt
+        model: null,
+        clear_helper: true,
+        // SSE keepalive-прокси (keepalive-proxy.js :20206) → api.duduplus.cv (БЕЗ /v1).
+        // Активация через handleDuActivate (пишет ANTHROPIC_AUTH_TOKEN='dummy'),
+        // ключ живёт в duduplus-active-key.txt и инжектится прокси на каждый запрос.
+        // 🪤 Через keepalive обязательно: у duduplus каждый четвёртый ответ — пустой 403,
+        // ретраи моста это гасят, прямой baseUrl отдал бы отказ Claude Code в лицо.
+    },
+    openpool: {
+        label: 'OpenPool',
+        base_url: 'http://localhost:20204',
+        api_key: 'dummy',           // real key keepalive reads from openpool-active-key.txt
+        model: null,
+        clear_helper: true,
+        // SSE keepalive-прокси (keepalive-proxy.js :20204) → свой конвертер :20205 →
+        // https://openpool.top/v1. Активация через handleOpActivate (пишет
+        // ANTHROPIC_AUTH_TOKEN='dummy'), ключ живёт в openpool-active-key.txt.
+        // 🪤 Площадка говорит только OpenAI Chat Completions: /v1/messages → 405, поэтому
+        // без конвертера custom-openai-proxy.js запросы Claude Code умирали бы в лицо.
+        // Вход на сайт ручной: OpenPool Guard (4 фигуры + Turnstile) в браузере, затем
+        // Telegram-бот @openpool_bot присылает 6-значный код после подписки @openpoolai.
     },
     hollow: {
         label: 'Hollow',
@@ -807,6 +838,8 @@ const CC_MODEL_PREFIX = {
     seekai: 'seekai',
     truesota: 'truesota',
     kktoken: 'kktoken',
+    duduplus: 'duduplus',
+    openpool: 'openpool',
     hollow: 'hollow',
     jarvis: 'jarvis',
     deepseek: 'deepseek',
@@ -1111,7 +1144,7 @@ const BACKENDS_REGISTRY_FILE = path.join(os.homedir(), '.claude', 'backends.json
 const BACKEND_ALIASES = {
     a6: 'a6api',
     ar: 'agentrouter', go: 'gorouter', tb: 'tabi', xp: 'xpeach', jw: 'justwoker',
-    sk: 'seekai', ts: 'truesota', kk: 'kktoken', hl: 'hollow', jv: 'jarvis', ds: 'deepseek', opm: 'openmo', ns: 'nous', iw: 'inferway', mb: 'malibu', tq: 'talos', uc: 'uncensoredlabs', xc: 'xingchi', fg: 'freegg', ax: 'apinex', kv: 'kvotum', tr: 'threerouter', pm: 'premier', vn: 'vani', dc: 'dacall', cp: 'cleanapis', ab: 'artbloom', fx: 'fxqidian', ls: 'lsapi', bd: 'budsin', nv: 'nova', od: 'odyssey', bai: 'bai', uk: 'getunikey', hn: 'hcnsec', ap: 'aipm',
+    sk: 'seekai', ts: 'truesota', kk: 'kktoken', du: 'duduplus', op: 'openpool', hl: 'hollow', jv: 'jarvis', ds: 'deepseek', opm: 'openmo', ns: 'nous', iw: 'inferway', mb: 'malibu', tq: 'talos', uc: 'uncensoredlabs', xc: 'xingchi', fg: 'freegg', ax: 'apinex', kv: 'kvotum', tr: 'threerouter', pm: 'premier', vn: 'vani', dc: 'dacall', cp: 'cleanapis', ab: 'artbloom', fx: 'fxqidian', ls: 'lsapi', bd: 'budsin', nv: 'nova', od: 'odyssey', bai: 'bai', uk: 'getunikey', hn: 'hcnsec', ap: 'aipm',
     ak: 'aikeysapi',
     gm: 'gemini',
     rm: 'rumeng',
@@ -1290,7 +1323,7 @@ const ROUTE_TIERS = ['default', 'opus', 'sonnet', 'haiku', 'gpt'];
 // (CC_MODEL_PREFIX.gorouter='gorouter'), а эндпоинт — `/go/models`. Держим обе карты.
 const ROUTE_EP = {
     a6api: 'a6api',
-    agentrouter: 'ar', gorouter: 'go', kktoken: 'kk', hollow: 'hl', jarvis: 'jv', deepseek: 'ds', openmo: 'opm', nous: 'ns', inferway: 'iw', malibu: 'mb', talos: 'tq', uncensoredlabs: 'uc', xingchi: 'xc', freegg: 'fg', apinex: 'ax', kvotum: 'kv', threerouter: 'tr', premier: 'pm', vani: 'vn', dacall: 'dc', cleanapis: 'cp', artbloom: 'ab', fxqidian: 'fx', lsapi: 'ls', budsin: 'bd', nova: 'nv', odyssey: 'od', bai: 'bai', getunikey: 'uk', aipm: 'ap', hcnsec: 'hn',
+    agentrouter: 'ar', gorouter: 'go', kktoken: 'kk', duduplus: 'du', openpool: 'op', hollow: 'hl', jarvis: 'jv', deepseek: 'ds', openmo: 'opm', nous: 'ns', inferway: 'iw', malibu: 'mb', talos: 'tq', uncensoredlabs: 'uc', xingchi: 'xc', freegg: 'fg', apinex: 'ax', kvotum: 'kv', threerouter: 'tr', premier: 'pm', vani: 'vn', dacall: 'dc', cleanapis: 'cp', artbloom: 'ab', fxqidian: 'fx', lsapi: 'ls', budsin: 'bd', nova: 'nv', odyssey: 'od', bai: 'bai', getunikey: 'uk', aipm: 'ap', hcnsec: 'hn',
     aikeysapi: 'ak',
     rumeng: 'rm',
     tabi: 'tb', xpeach: 'xp', justwoker: 'jw', seekai: 'sk', truesota: 'ts',
@@ -1830,6 +1863,10 @@ async function routesCandidateSnapshotModels(provider) {
 }
 
 async function routesCandidateConfiguredModels(provider) {
+    if (provider === 'local') {
+        try { return routesCatalogLib.textOnly(localLlmRoutes.configuredModels().map(m => m.id)); }
+        catch { return []; }
+    }
     const values = [];
     for (const map of [routeTierMap(provider, true), routeTierMap(provider)]) {
         for (const value of Object.values(map || {})) if (value) values.push(value);
@@ -2431,6 +2468,8 @@ const keepaliveJw = makeKeepaliveHandlers(Number(process.env.JW_KEEPALIVE_PORT |
 const keepaliveSk = makeKeepaliveHandlers(Number(process.env.SK_KEEPALIVE_PORT || 20159));
 const keepaliveTs = makeKeepaliveHandlers(Number(process.env.TS_KEEPALIVE_PORT || 20160));
 const keepaliveKk = makeKeepaliveHandlers(Number(process.env.KK_KEEPALIVE_PORT || 20161));
+const keepaliveDu = makeKeepaliveHandlers(Number(process.env.DU_KEEPALIVE_PORT || 20206));
+const keepaliveOp = makeKeepaliveHandlers(Number(process.env.OP_KEEPALIVE_PORT || 20204));
 const keepaliveHl = makeKeepaliveHandlers(Number(process.env.HL_KEEPALIVE_PORT || 20203));
 const keepaliveJv = makeKeepaliveHandlers(Number(process.env.JV_KEEPALIVE_PORT || 20201));
 const keepaliveDs = makeKeepaliveHandlers(Number(process.env.DS_KEEPALIVE_PORT || 20200));
@@ -5542,6 +5581,8 @@ async function handleHealth(res) {
         { name: 'Keepalive SeekAi',   port: Number(process.env.SK_KEEPALIVE_PORT || 20159), path: '/__keepalive/api/status', keepalive: true },
         { name: 'Keepalive TrueSOTA', port: Number(process.env.TS_KEEPALIVE_PORT || 20160), path: '/__keepalive/api/status', keepalive: true },
         { name: 'Keepalive KKtoken',  port: Number(process.env.KK_KEEPALIVE_PORT || 20161), path: '/__keepalive/api/status', keepalive: true },
+        { name: 'Keepalive DuduPlus',  port: Number(process.env.DU_KEEPALIVE_PORT || 20206), path: '/__keepalive/api/status', keepalive: true },
+        { name: 'Keepalive OpenPool',  port: Number(process.env.OP_KEEPALIVE_PORT || 20204), path: '/__keepalive/api/status', keepalive: true },
         { name: 'Keepalive Hollow',  port: Number(process.env.HL_KEEPALIVE_PORT || 20203), path: '/__keepalive/api/status', keepalive: true },
         { name: 'Keepalive JarvisAI',  port: Number(process.env.JV_KEEPALIVE_PORT || 20201), path: '/__keepalive/api/status', keepalive: true },
         { name: 'Keepalive DeepSeek',  port: Number(process.env.DS_KEEPALIVE_PORT || 20200), path: '/__keepalive/api/status', keepalive: true },
@@ -5587,6 +5628,7 @@ async function handleHealth(res) {
         // (осиротел)» и down, а владельцу предлагалось его убить - то есть оборвать своё окно.
         { name: 'Gemini движок',      port: GEMINI_ENGINE_PORT, path: '/__keepalive/api/status', keepalive: true },
         { name: 'Gemini шлюз',        port: GEMINI_KEEPALIVE_PORT, path: '/__keepalive/api/status', keepalive: true },
+        { name: 'Локальные LLM шлюз', port: LOCAL_LLM_PROXY_PORT, path: '/__keepalive/api/status', keepalive: true },
     ];
     const knownPorts = new Set(checks.map(c => c.port));
 
@@ -8332,6 +8374,7 @@ googleRoutes.setHub({ log: logLine, earlyFailure: sessionOpenEarlyFailure });
 // обязано жить в этом файле, потому что трогает `settings.json` и фронт-дверь.
 const geminiRoutes = require('./lib/gemini-routes');
 const gazaiRoutes = require('./lib/gazai-routes');
+const localLlmRoutes = require('./lib/local-llm-routes');
 // Два порта вкладки: движок (сам Antigravity-прокси, к нему ходит дашборд) и шлюз (keepalive,
 // к которому ходит Claude Code). Между ними и происходит перевод имён моделей.
 const GEMINI_ENGINE_PORT = geminiRoutes.PORT;
@@ -9544,7 +9587,9 @@ function isRealKey(k) {
     // inferway_ live|test (12.12.2026): своя панель (Next.js + Clerk), ключ вида
     // `inferway_live_<base64url>`; nous-sk- (12.12.2026): тоже своя панель, уникальный
     // префикс, ни с чем не пересекается.
-    return /^sk-/.test(s) || /^vani_[A-Za-z0-9]{40,}$/.test(s) || /^prm_[A-Za-z0-9_-]{40,}$/.test(s) || /^ul_[0-9a-f]{64}$/.test(s) || /^mp_[A-Za-z0-9_-]{20,}$/.test(s) || /^inferway_(live|test)_[A-Za-z0-9_-]{20,}$/.test(s) || /^nous-sk-[A-Za-z0-9_-]{16,}$/.test(s);
+    // openpool (24.12.2026): своя панель, ключ вида `op_` + base64url (выдаёт
+    // POST /api/keys). Префикс узкий, с New-API `sk-` не пересекается.
+    return /^sk-/.test(s) || /^vani_[A-Za-z0-9]{40,}$/.test(s) || /^prm_[A-Za-z0-9_-]{40,}$/.test(s) || /^ul_[0-9a-f]{64}$/.test(s) || /^mp_[A-Za-z0-9_-]{20,}$/.test(s) || /^inferway_(live|test)_[A-Za-z0-9_-]{20,}$/.test(s) || /^nous-sk-[A-Za-z0-9_-]{16,}$/.test(s) || /^op_[A-Za-z0-9_-]{20,}$/.test(s);
 }
 function makeNoKeyStub() {
     return 'no-key-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -9885,6 +9930,8 @@ const NEWAPI_PROFILE_DIRS = {
     'true-sota.com':   path.join(__dirname, '..', 'truesota', 'profiles'),
     // KKtoken: панель и API на одном `kktoken.cc`, поддомена нет.
     'kktoken.cc':      path.join(__dirname, '..', 'kktoken', 'profiles'),
+    'api.duduplus.cv':      path.join(__dirname, '..', 'duduplus', 'profiles'),
+    'openpool.top':      path.join(__dirname, '..', 'openpool', 'profiles'),
     'hollow.kz.ci':      path.join(__dirname, '..', 'hollow', 'profiles'),
     'jarvisai.to':      path.join(__dirname, '..', 'jarvis', 'profiles'),
     'api.deepseek.com':      path.join(__dirname, '..', 'deepseek', 'profiles'),
@@ -10069,7 +10116,7 @@ function newapiLkBusy(profileLabel) {
     if (!label) return false;
     // Живость pid'а — один общий предикат, а не `<prefix>PidAlive`: у части пулов своей
     // функции нет (aipm зовёт kkPidAlive), и разнобой имён здесь уже стоил детекта.
-    const pools = [arLkPids, goLkPids, tbLkPids, jwLkPids, kkLkPids, hlLkPids, jvLkPids, dsLkPids, opmLkPids, nsLkPids, iwLkPids, mbLkPids, tqLkPids, ucLkPids, xcLkPids, fgLkPids, axLkPids, kvLkPids, trLkPids, pmLkPids, vnLkPids, dcLkPids, cpLkPids, abLkPids, fxLkPids, lsLkPids, bdLkPids, nvLkPids, odLkPids, baiLkPids, ukLkPids, apLkPids, hnLkPids, akLkPids, rmLkPids, skLkPids, tsLkPids, xpLkPids];
+    const pools = [arLkPids, goLkPids, tbLkPids, jwLkPids, kkLkPids, duLkPids, opLkPids, hlLkPids, jvLkPids, dsLkPids, opmLkPids, nsLkPids, iwLkPids, mbLkPids, tqLkPids, ucLkPids, xcLkPids, fgLkPids, axLkPids, kvLkPids, trLkPids, pmLkPids, vnLkPids, dcLkPids, cpLkPids, abLkPids, fxLkPids, lsLkPids, bdLkPids, nvLkPids, odLkPids, baiLkPids, ukLkPids, apLkPids, hnLkPids, akLkPids, rmLkPids, skLkPids, tsLkPids, xpLkPids];
     for (const pids of pools) {
         if (!pids || typeof pids.get !== 'function') continue;
         const pid = pids.get(label);
@@ -16166,8 +16213,24 @@ async function handleArModels(req, res) {
     let modelsKey = '';
     try {
         const url = new URL(req.url, `http://${req.headers.host}`);
-        const api_key = url.searchParams.get('api_key');
         const force = url.searchParams.get('force') === '1';
+        if (url.searchParams.get('union') === '1') {
+            const merged = await arUnionCatalogForPicker({ force });
+            if (!merged) {
+                return jsonRes(res, 502, { ok: false, models: [], complete: false,
+                    cached: false, stale: false, source: 'none', error: 'каталог недоступен' });
+            }
+            return jsonRes(res, 200, {
+                ok: true,
+                models: catalogRows(merged.data),
+                complete: merged.complete !== false,
+                groups: merged.groups || [],
+                cached: !force,
+                source: force ? 'live' : 'union',
+                stale: false,
+            });
+        }
+        const api_key = url.searchParams.get('api_key');
         if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
         modelsKey = api_key;
 
@@ -17094,6 +17157,61 @@ const KK_GRANT_STEP = 5;
 const KK_DEFAULT_GRANT = 5;
 const KK_MODELS_CACHE = { data: null, ts: 0, TTL: 300_000 };
 
+const DU_SESSIONS_FILE = path.join(__dirname, 'duduplus-sessions.json');
+const DU_ACTIVE_KEY_FILE = path.join(os.homedir(), '.claude', 'duduplus-active-key.txt');
+const DU_ACTIVE_MODEL_FILE = path.join(os.homedir(), '.claude', 'duduplus-active-model.txt');
+const DU_BASE_URL = 'https://api.duduplus.cv/v1';
+// SSE keepalive proxy для duduplus (как у tabi :20155): форвардит напрямую в
+// api.duduplus.cv, режет [1m]-суффиксы и держит SSE-паузы thinking-моделей.
+// 🪤 Здесь keepalive нужен не только за паузы: у duduplus КАЖДЫЙ ЧЕТВЁРТЫЙ
+// `POST /v1/messages` отдаёт пустой 403 от кромки Cloudflare (замер 31.08: отказы на
+// позициях 4/8/12/16/20 из 20, пауза 6 с не помогает, параллельно 2 из 8). Ретрай
+// лечит это полностью — 12/12 с четырьмя лишними попытками, — а `shouldRetryStatus`
+// в keepalive-proxy.js уже включает 403. Без keepalive каждый четвёртый запрос CC
+// умирал бы в лицо.
+// UPSTREAM БЕЗ /v1 — keepalive сам добавляет /v1/messages к корню (см. keepalive-proxy.js:427).
+const DU_UPSTREAM = 'https://api.duduplus.cv';
+const DU_KEEPALIVE_PORT = 20206;
+const DU_KEEPALIVE_URL = `http://localhost:${DU_KEEPALIVE_PORT}`;
+const DU_MODELMAP_FILE = path.join(__dirname, 'duduplus-modelmap.json');
+// Резерв «угадать грант» (см. newapiBalance). У duduplus гранта НЕТ: панель платная,
+// бонуса при регистрации не заявлено, деньги вносит владелец. Поэтому резерв просто
+// округляет расход вверх до $5 и честно светится бейджем `~` — врать про $70, как
+// это делают шлюзы с грантом, здесь нельзя: авторотация предпочла бы такой аккаунт
+// живому. Точная цифра приходит из /api/user/self куками профиля.
+const DU_GRANT_STEP = 5;
+const DU_DEFAULT_GRANT = 5;
+const DU_MODELS_CACHE = { data: null, ts: 0, TTL: 300_000 };
+
+const OP_SESSIONS_FILE = path.join(__dirname, 'openpool-sessions.json');
+const OP_ACTIVE_KEY_FILE = path.join(os.homedir(), '.claude', 'openpool-active-key.txt');
+const OP_ACTIVE_MODEL_FILE = path.join(os.homedir(), '.claude', 'openpool-active-model.txt');
+const OP_SITE_URL = 'https://openpool.top';
+// OpenAI-совместимый API площадки (Bearer op_...). Anthropic-формы (/v1/messages)
+// у неё нет вовсе - 405 Method Not Allowed (замер 24.12.2026): Claude Code и
+// keepalive ходят только через свой конвертер custom-openai-proxy.js :20205.
+const OP_BASE_URL = 'https://openpool.top/v1';
+// Сайт OpenPool - своя панель, не New API. Вход только через Telegram-бота
+// @openpool_bot: OpenPool Guard (4 фигуры + Cloudflare Turnstile, вручную в
+// браузере), затем подписка на @openpoolai и 6-значный код от бота.
+// Денежного баланса нет: ранг Новичок - rpm 20, 4 параллельно, без суточной квоты;
+// Прошаренный - 120/16 (5 инвайтов или 2 ключа), Проксик - 240/24 (50/8).
+const OP_CONVERTER_PORT = Number(process.env.OP_CONVERTER_PORT || 20205);
+const OP_CONVERTER_URL = `http://127.0.0.1:${OP_CONVERTER_PORT}`;
+const OP_CONVERTER_CONFIG = path.join(os.homedir(), '.claude', 'openpool-openai-proxy.json');
+// keepalive :20204 ходит в СВОЙ конвертер :20205 (Anthropic → OpenAI chat), а не в
+// openpool.top напрямую: нативный /v1/messages у площадки 405. UPSTREAM - с http://,
+// без /v1: keepalive сам добавляет /v1/messages к корню конвертера.
+const OP_UPSTREAM = OP_CONVERTER_URL;
+const OP_KEEPALIVE_PORT = 20204;
+const OP_KEEPALIVE_URL = `http://localhost:${OP_KEEPALIVE_PORT}`;
+const OP_MODELMAP_FILE = path.join(__dirname, 'openpool-modelmap.json');
+// Заглушки для совместимости с common-полями: денежного запаса у OpenPool нет,
+// opBalance только пингует ключ, поэтому в расчёт суммы хаба эти числа не идут.
+const OP_GRANT_STEP = 5;
+const OP_DEFAULT_GRANT = 5;
+const OP_MODELS_CACHE = { data: null, ts: 0, TTL: 300_000 };
+
 const HL_SESSIONS_FILE = path.join(__dirname, 'hollow-sessions.json');
 const HL_ACTIVE_KEY_FILE = path.join(os.homedir(), '.claude', 'hollow-active-key.txt');
 const HL_ACTIVE_MODEL_FILE = path.join(os.homedir(), '.claude', 'hollow-active-model.txt');
@@ -17655,7 +17773,7 @@ function agentRouterCatalogScope() {
 // Конвертер (`:20132`) ходит одним активным ключом, поэтому при default-аккаунте gemini
 // числились «недоступными» в публикации, хотя шлюз их отдаёт. Спрашиваем по одному ключу
 // на группу (по-ключевой кеш уже есть в arModelsCacheGet/Set) и объединяем.
-async function arUnionCatalogForPicker() {
+async function arUnionCatalogForPicker({ force = false } = {}) {
     let pool = [];
     try { pool = arLoad() || []; } catch { return null; }
     const perGroup = new Map();
@@ -17667,8 +17785,8 @@ async function arUnionCatalogForPicker() {
     if (!perGroup.size) return null;
     const models = new Map();
     let complete = true;
-    for (const s of perGroup.values()) {
-        let rows = arModelsCacheGet(s.api_key);
+    for (const [g, s] of perGroup.entries()) {
+        let rows = force ? null : arModelsCacheGet(s.api_key);
         if (!rows) {
             try {
                 const resp = await fetch(`${AR_BASE_URL}/v1/models`, {
@@ -17678,14 +17796,30 @@ async function arUnionCatalogForPicker() {
                 if (resp.status !== 200) { complete = false; continue; }
                 const body = await resp.json();
                 if (!body || !Array.isArray(body.data)) { complete = false; continue; }
-                rows = body.data.filter(m => m && typeof m.id === 'string' && m.id);
+                rows = body.data.filter(m => m && typeof m.id === 'string' && m.id).map(m => ({
+                    id: m.id,
+                    owned_by: m.owned_by,
+                    supported_endpoint_types: m.supported_endpoint_types || [],
+                }));
                 arModelsCacheSet(s.api_key, rows);
             } catch { complete = false; continue; }
         }
-        for (const m of rows) if (!models.has(m.id)) models.set(m.id, m);
+        for (const m of rows) {
+            const existing = models.get(m.id);
+            if (!existing) {
+                models.set(m.id, {
+                    id: m.id,
+                    owned_by: m.owned_by,
+                    supported_endpoint_types: m.supported_endpoint_types || [],
+                    groups: [g],
+                });
+            } else if (!existing.groups.includes(g)) {
+                existing.groups.push(g);
+            }
+        }
     }
-    if (!models.size) return null;
-    return { data: [...models.values()], complete };
+    if (!models.size && !complete) return null;
+    return { data: [...models.values()], complete, groups: [...perGroup.keys()] };
 }
 
 const pickerCatalogs = createPickerCatalogRegistry({
@@ -17752,7 +17886,7 @@ function schedulePickerCatalogRefresh(provider) {
 // и объединяем их списки. Пока published ID не найден на первом ключе - идём дальше
 // (до 11 с). Нашёлся раньше - останавливаемся, лишние запросы не нужны. Один
 // неудачный ключ делает снимок неполным, и тогда ничего не скрывается.
-const GENERIC_PICKER_SKIP = new Set(['premier', 'talos', 'agentrouter', 'a6api', 'fxqidian']);
+const GENERIC_PICKER_SKIP = new Set(['premier', 'talos', 'agentrouter', 'a6api', 'fxqidian', 'local']);
 const genericPickerCatalogs = new Map();
 
 function pickerProviderRow(provider) {
@@ -18160,6 +18294,20 @@ const KK_CC_HEADERS = {
     'anthropic-dangerous-direct-browser-access': 'true',
     'x-app': 'cli',
 };
+const DU_CC_HEADERS = {
+    'user-agent': 'claude-cli/2.1.158 (external, sdk-cli)',
+    'anthropic-version': '2023-06-01',
+    'anthropic-beta': 'claude-code-20250219,interleaved-thinking-2025-05-14,effort-2025-11-24,redact-thinking-2026-02-12',
+    'anthropic-dangerous-direct-browser-access': 'true',
+    'x-app': 'cli',
+};
+const OP_CC_HEADERS = {
+    'user-agent': 'claude-cli/2.1.158 (external, sdk-cli)',
+    'anthropic-version': '2023-06-01',
+    'anthropic-beta': 'claude-code-20250219,interleaved-thinking-2025-05-14,effort-2025-11-24,redact-thinking-2026-02-12',
+    'anthropic-dangerous-direct-browser-access': 'true',
+    'x-app': 'cli',
+};
 const HL_CC_HEADERS = {
     'user-agent': 'claude-cli/2.1.158 (external, sdk-cli)',
     'anthropic-version': '2023-06-01',
@@ -18433,6 +18581,58 @@ function kkLoad() {
         if (newapiMigrateAnchors(arr)) changed = true;
         if (changed) {
             try { kkSave(arr); } catch {}
+        }
+        return arr;
+    } catch { return []; }
+}
+function duLoad() {
+    try {
+        const raw = fs.readFileSync(DU_SESSIONS_FILE, 'utf8');
+        assertNotZeroed(raw, 'DuduPlus');
+        const arr = JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+        if (!Array.isArray(arr)) return [];
+        // id-миграция: старые аккаунты жили только по api_key. Присваиваем стабильный id
+        // (email может повторяться, ключ может меняться). Дублируем id — не трогаем, первый побеждает.
+        let changed = false;
+        const seen = new Set();
+        arr.forEach((s, i) => {
+            if (!s.id || seen.has(s.id)) {
+                const base = 'du_' + Date.now() + '_' + i;
+                s.id = base + '_' + Math.random().toString(36).slice(2, 6);
+                changed = true;
+            }
+            seen.add(s.id);
+        });
+        // Разовый перенос ручных grantManual/bonus/referral в анкер (см. newapiMigrateAnchors).
+        if (newapiMigrateAnchors(arr)) changed = true;
+        if (changed) {
+            try { duSave(arr); } catch {}
+        }
+        return arr;
+    } catch { return []; }
+}
+function opLoad() {
+    try {
+        const raw = fs.readFileSync(OP_SESSIONS_FILE, 'utf8');
+        assertNotZeroed(raw, 'OpenPool');
+        const arr = JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+        if (!Array.isArray(arr)) return [];
+        // id-миграция: старые аккаунты жили только по api_key. Присваиваем стабильный id
+        // (email может повторяться, ключ может меняться). Дублируем id — не трогаем, первый побеждает.
+        let changed = false;
+        const seen = new Set();
+        arr.forEach((s, i) => {
+            if (!s.id || seen.has(s.id)) {
+                const base = 'op_' + Date.now() + '_' + i;
+                s.id = base + '_' + Math.random().toString(36).slice(2, 6);
+                changed = true;
+            }
+            seen.add(s.id);
+        });
+        // Разовый перенос ручных grantManual/bonus/referral в анкер (см. newapiMigrateAnchors).
+        if (newapiMigrateAnchors(arr)) changed = true;
+        if (changed) {
+            try { opSave(arr); } catch {}
         }
         return arr;
     } catch { return []; }
@@ -19181,6 +19381,12 @@ function baiLoad() {
 function kkSave(arr) {
     durableWriteJson(KK_SESSIONS_FILE, arr);
 }
+function duSave(arr) {
+    durableWriteJson(DU_SESSIONS_FILE, arr);
+}
+function opSave(arr) {
+    durableWriteJson(OP_SESSIONS_FILE, arr);
+}
 function hlSave(arr) {
     // Перед записью зеркалим у каждой записи `keys[]` → плоские поля, чтобы ни один конвейер
     // (keepalive, чек-ин, балансы) не читал устаревший `api_key`/`status`.
@@ -19343,6 +19549,14 @@ function kkReadActiveModel() {
     try { return fs.readFileSync(KK_ACTIVE_MODEL_FILE, 'utf8').trim() || null; }
     catch { return null; }
 }
+function duReadActiveModel() {
+    try { return fs.readFileSync(DU_ACTIVE_MODEL_FILE, 'utf8').trim() || null; }
+    catch { return null; }
+}
+function opReadActiveModel() {
+    try { return fs.readFileSync(OP_ACTIVE_MODEL_FILE, 'utf8').trim() || null; }
+    catch { return null; }
+}
 function hlReadActiveModel() {
     try { return fs.readFileSync(HL_ACTIVE_MODEL_FILE, 'utf8').trim() || null; }
     catch { return null; }
@@ -19445,6 +19659,14 @@ function baiReadActiveModel() {
 }
 function kkReadActiveKey() {
     try { return fs.readFileSync(KK_ACTIVE_KEY_FILE, 'utf8').trim() || null; }
+    catch { return null; }
+}
+function duReadActiveKey() {
+    try { return fs.readFileSync(DU_ACTIVE_KEY_FILE, 'utf8').trim() || null; }
+    catch { return null; }
+}
+function opReadActiveKey() {
+    try { return fs.readFileSync(OP_ACTIVE_KEY_FILE, 'utf8').trim() || null; }
     catch { return null; }
 }
 function hlReadActiveKey() {
@@ -19578,6 +19800,112 @@ async function kkKeepaliveSpawn() {
         return { ok: true, pid: child.pid };
     } catch (e) {
         logLine(`kktoken keepalive proxy spawn FAILED: ${e.message}`);
+        return { ok: false, error: e.message };
+    }
+}
+async function duKeepaliveSpawn() {
+    try {
+        const net = require('net');
+        const free = await new Promise(resolve => {
+            const sock = net.createServer();
+            sock.once('error', () => resolve(false));
+            sock.listen(DU_KEEPALIVE_PORT, '127.0.0.1', () => { sock.close(); resolve(true); });
+        });
+        if (!free) return { ok: true, already: true };
+        const { spawn } = require('child_process');
+        const child = spawn(process.execPath, [path.join(__dirname, KEEPALIVE_PROXY_FILE)], {
+            detached: true, stdio: 'ignore', env: {
+                ...process.env,
+                PORT: String(DU_KEEPALIVE_PORT),
+                UPSTREAM: DU_UPSTREAM,
+                KEY_FILE: DU_ACTIVE_KEY_FILE,
+                SESSIONS_FILE: DU_SESSIONS_FILE,
+                MODELMAP_FILE: DU_MODELMAP_FILE,
+                ...(process.env.DU_PRE_COMMIT_MS ? { PRE_COMMIT_MS: process.env.DU_PRE_COMMIT_MS } : {}),
+            },
+        });
+        watchChildExit(child, 'keepalive DuduPlus', DU_KEEPALIVE_PORT);
+        child.unref();
+        logLine(`duduplus keepalive proxy spawn: :${DU_KEEPALIVE_PORT} (pid ${child.pid})`);
+        return { ok: true, pid: child.pid };
+    } catch (e) {
+        logLine(`duduplus keepalive proxy spawn FAILED: ${e.message}`);
+        return { ok: false, error: e.message };
+    }
+}
+async function opConverterSpawn() {
+    // Площадка говорит только OpenAI Chat Completions: POST /v1/messages → 405
+    // Method Not Allowed (замер 24.12.2026). Апстримом keepalive служит СВОЙ
+    // конвертер custom-openai-proxy.js :20205: Anthropic → chat/completions →
+    // https://openpool.top/v1. Тот же приём, что у KVOTUM/UncensoredLabs.
+    try {
+        const net = require('net');
+        const free = await new Promise(resolve => {
+            const sock = net.createServer();
+            sock.once('error', () => resolve(false));
+            sock.listen(OP_CONVERTER_PORT, '127.0.0.1', () => { sock.close(); resolve(true); });
+        });
+        if (!free) return { ok: true, already: true };
+        fs.writeFileSync(OP_CONVERTER_CONFIG, JSON.stringify({
+            port: OP_CONVERTER_PORT,
+            upstream: OP_BASE_URL,
+            keyFile: OP_ACTIVE_KEY_FILE,
+            modelMap: opReadModelMap(),
+            providerId: 'openpool',
+            providerName: 'OpenPool',
+            localHopSecretPath: LOCAL_HOP_SECRET_FILE,
+        }, null, 2), 'utf8');
+        const { spawn } = require('child_process');
+        const child = spawn(process.execPath, [path.join(__dirname, 'custom-openai-proxy.js'), OP_CONVERTER_CONFIG], {
+            detached: true, stdio: 'ignore', env: { ...process.env },
+        });
+        watchChildExit(child, 'конвертер OpenPool', OP_CONVERTER_PORT);
+        child.unref();
+        logLine(`openpool конвертер spawn: :${OP_CONVERTER_PORT} (pid ${child.pid})`);
+        return { ok: true, pid: child.pid };
+    } catch (e) {
+        logLine(`openpool конвертер spawn FAILED: ${e.message}`);
+        return { ok: false, error: e.message };
+    }
+}
+async function opKeepaliveSpawn() {
+    try {
+        // Конвертер поднимаем ВМЕСТЕ с keepalive (прецедент kvotum/uncensoredlabs):
+        // без него /v1/messages уехал бы нативным путём и получил 405.
+        await opConverterSpawn();
+        const net = require('net');
+        const free = await new Promise(resolve => {
+            const sock = net.createServer();
+            sock.once('error', () => resolve(false));
+            sock.listen(OP_KEEPALIVE_PORT, '127.0.0.1', () => { sock.close(); resolve(true); });
+        });
+        if (!free) return { ok: true, already: true };
+        const { spawn } = require('child_process');
+        const child = spawn(process.execPath, [path.join(__dirname, KEEPALIVE_PROXY_FILE)], {
+            detached: true, stdio: 'ignore', env: {
+                ...process.env,
+                PORT: String(OP_KEEPALIVE_PORT),
+                // Апстрим - СВОЙ конвертер :20205; без hop-авторизации он отвечает 403.
+                UPSTREAM: OP_CONVERTER_URL,
+                KEY_FILE: OP_ACTIVE_KEY_FILE,
+                SESSIONS_FILE: OP_SESSIONS_FILE,
+                MODELMAP_FILE: OP_MODELMAP_FILE,
+                LOCAL_EXACT_ADAPTER: '1',
+                ABUSE_HUB_LOCAL_HOP_KEY_FILE: LOCAL_HOP_SECRET_FILE,
+                CUSTOM_PROVIDER_ID: 'openpool', CUSTOM_PROVIDER_NAME: 'OpenPool',
+                // keepalive выводит провайдера ротации из хоста апстрима, а тут петля
+                // 127.0.0.1:20205 - в GW_BY_HOST её нет. Явный env, как у UC.
+                ROTATE_PROVIDER: 'op',
+                MAX_HEDGES: '0',
+                ...(process.env.OP_PRE_COMMIT_MS ? { PRE_COMMIT_MS: process.env.OP_PRE_COMMIT_MS } : {}),
+            },
+        });
+        watchChildExit(child, 'keepalive OpenPool', OP_KEEPALIVE_PORT);
+        child.unref();
+        logLine(`openpool keepalive proxy spawn: :${OP_KEEPALIVE_PORT} (pid ${child.pid}) → конвертер :${OP_CONVERTER_PORT}`);
+        return { ok: true, pid: child.pid };
+    } catch (e) {
+        logLine(`openpool keepalive proxy spawn FAILED: ${e.message}`);
         return { ok: false, error: e.message };
     }
 }
@@ -20658,6 +20986,32 @@ async function kkProbe(apiKey) {
         return 'unknown';
     } catch { return 'unknown'; }
 }
+async function duProbe(apiKey) {
+    if (!isRealKey(apiKey)) return 'no_key';   // заглушка вместо ключа — пинговать нечего
+    try {
+        const r = await fetch(`${DU_BASE_URL}/models`, {
+            method: 'GET',
+            headers: { ...DU_CC_HEADERS, 'Authorization': `Bearer ${apiKey}` },
+            signal: AbortSignal.timeout(15000),
+        });
+        if (r.status === 200) return 'live';
+        if (r.status === 401 || r.status === 403) return 'dead';
+        return 'unknown';
+    } catch { return 'unknown'; }
+}
+async function opProbe(apiKey) {
+    if (!isRealKey(apiKey)) return 'no_key';   // заглушка вместо ключа — пинговать нечего
+    try {
+        const r = await fetch(`${OP_BASE_URL}/models`, {
+            method: 'GET',
+            headers: { ...OP_CC_HEADERS, 'Authorization': `Bearer ${apiKey}` },
+            signal: AbortSignal.timeout(15000),
+        });
+        if (r.status === 200) return 'live';
+        if (r.status === 401 || r.status === 403) return 'dead';
+        return 'unknown';
+    } catch { return 'unknown'; }
+}
 async function hlProbe(apiKey) {
     if (!isRealKey(apiKey)) return 'no_key';   // заглушка вместо ключа — пинговать нечего
     try {
@@ -20999,6 +21353,55 @@ async function kkBalance(target, opts = {}) {
         guessGrant: spent => Math.max(KK_DEFAULT_GRANT, Math.ceil(spent / KK_GRANT_STEP) * KK_GRANT_STEP),
         force: !!opts.force,
     });
+}
+async function duBalance(target, opts = {}) {
+    // DuduPlus: New API, но /v1/dashboard/billing/* и /api/user/self отвечают 404 (замер 25.12.2026).
+    // Баланс читается КЛЮЧОМ из GET /v1/usage: {balance, remaining, unit:"USD", planName, isValid, mode}.
+    // Остаток - remaining ?? balance. `spent` НЕ отдаём: usage.total - расход ОДНОГО ключа, а не
+    // аккаунта (та же грабля, что у artbloom/threerouter), иначе фронт посчитает «снято» неверно.
+    const t = typeof target === 'string' ? { api_key: target } : (target || {});
+    const apiKey = t.api_key;
+    if (!isRealKey(apiKey)) return { status: 'no_key', error: 'ключа ещё нет' };
+    const lib = newapiLib();
+    const gated = fn => (lib && lib.hostGate) ? lib.hostGate('api.duduplus.cv', fn) : fn();
+    let res;
+    try {
+        res = await gated(() => fetch('https://api.duduplus.cv/v1/usage', {
+            headers: { 'Authorization': `Bearer ${apiKey}`, 'Accept': 'application/json' },
+            signal: AbortSignal.timeout(15000),
+        }));
+    } catch (e) { return { status: 'unknown', error: e.message }; }
+    if (res.status === 401 || res.status === 403) return { status: 'dead', error: `HTTP ${res.status}` };
+    if (res.status !== 200) return { status: 'unknown', error: `HTTP ${res.status}` };
+    let d = {};
+    try { d = await res.json(); } catch (e) { return { status: 'unknown', error: 'ответ не JSON' }; }
+    // `isValid:false` — ключ отвергнут панелью, хотя HTTP 200. Это dead, а не «нет цифры».
+    if (d.isValid === false) return { status: 'dead', error: 'ключ невалиден (isValid=false)' };
+    const bal = (typeof d.remaining === 'number') ? d.remaining
+        : (typeof d.balance === 'number' ? d.balance : null);
+    if (bal == null) return { status: 'unknown', error: 'в ответе нет баланса' };
+    return {
+        status: 'live',
+        balanceSource: 'key',
+        balance: bal,
+        planName: d.planName || null,
+        isValid: d.isValid !== false,
+    };
+}
+async function opBalance(target, opts = {}) {
+    // У OpenPool нет денежного баланса и billing-ручек New API: ранг даёт лимиты
+    // rpm/parallel без суточной квоты. Поэтому «баланс» = пинг ключа через /v1/models,
+    // цифру не выдумываем (никакого guessGrant): balance:null, в сумму запаса не идёт.
+    // Ранг приходит с сайта (GET /api/account с сессией) и живёт в снимке профиля.
+    const apiKey = target && typeof target === 'object' ? target.api_key : target;
+    const status = await opProbe(apiKey);
+    if (status === 'no_key') return { status: 'no_key', error: 'ключа ещё нет' };
+    return {
+        status,
+        balance: null,
+        balanceSource: 'unknown',
+        ...(status === 'live' ? {} : { error: 'ключ отклонён openpool.top' }),
+    };
 }
 // Баланс Hollow. New API, но чужие ручки `/v1/dashboard/billing/*` и `/api/user/self`
 // по ключу отвечают 401/пусто (замер 22.12.2026), поэтому newapiBalance тут не годится:
@@ -22991,6 +23394,8 @@ async function baiBalance(target, opts = {}) {
 }
 
 function kkApplyBalance(target, bal) { return newapiApplyBalance(target, bal, { provider: 'kktoken' }); }
+function duApplyBalance(target, bal) { return newapiApplyBalance(target, bal, { provider: 'duduplus' }); }
+function opApplyBalance(target, bal) { return newapiApplyBalance(target, bal, { provider: 'openpool' }); }
 function hlApplyBalance(target, bal) { return newapiApplyBalance(target, bal, { provider: 'hollow' }); }
 function jvApplyBalance(target, bal) { return newapiApplyBalance(target, bal, { provider: 'jarvis' }); }
 function dsApplyBalance(target, bal) {
@@ -23405,6 +23810,52 @@ async function handleKkSessions(req, res) {
             kkSave(sessions);
         }
         jsonRes(res, 200, { sessions, activeModel: kkReadActiveModel() });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+    finally { stopKeepalive(); }
+}
+async function handleDuSessions(req, res) {
+    const stopKeepalive = jsonKeepalive(res);
+    try {
+        const params = new URL(req.url, `http://localhost:${LISTEN_PORT}`).searchParams;
+        const probe = params.get('probe') === '1';
+        const balance = params.get('balance') === '1';
+        const sessions = duLoad();
+        if (probe) {
+            for (let i = 0; i < sessions.length; i += 3) {
+                await Promise.all(sessions.slice(i, i + 3).map(async s => { s.status = await duProbe(s.api_key); }));
+            }
+            duSave(sessions);
+        }
+        if (balance) {
+            for (let i = 0; i < sessions.length; i += 3) {
+                await Promise.all(sessions.slice(i, i + 3).map(async s => duApplyBalance(s, await duBalance(s))));
+            }
+            duSave(sessions);
+        }
+        jsonRes(res, 200, { sessions, activeModel: duReadActiveModel() });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+    finally { stopKeepalive(); }
+}
+async function handleOpSessions(req, res) {
+    const stopKeepalive = jsonKeepalive(res);
+    try {
+        const params = new URL(req.url, `http://localhost:${LISTEN_PORT}`).searchParams;
+        const probe = params.get('probe') === '1';
+        const balance = params.get('balance') === '1';
+        const sessions = opLoad();
+        if (probe) {
+            for (let i = 0; i < sessions.length; i += 3) {
+                await Promise.all(sessions.slice(i, i + 3).map(async s => { s.status = await opProbe(s.api_key); }));
+            }
+            opSave(sessions);
+        }
+        if (balance) {
+            for (let i = 0; i < sessions.length; i += 3) {
+                await Promise.all(sessions.slice(i, i + 3).map(async s => opApplyBalance(s, await opBalance(s))));
+            }
+            opSave(sessions);
+        }
+        jsonRes(res, 200, { sessions, activeModel: opReadActiveModel() });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
     finally { stopKeepalive(); }
 }
@@ -24215,6 +24666,30 @@ async function handleKkPing(req, res) {
         jsonRes(res, 200, { status });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleDuPing(req, res) {
+    try {
+        const q = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
+        const api_key = q.searchParams.get('api_key');
+        if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
+        const status = await duProbe(api_key);
+        const sessions = duLoad();
+        const target = sessions.find(s => s.api_key === api_key);
+        if (target) { target.status = status; duSave(sessions); }
+        jsonRes(res, 200, { status });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleOpPing(req, res) {
+    try {
+        const q = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
+        const api_key = q.searchParams.get('api_key');
+        if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
+        const status = await opProbe(api_key);
+        const sessions = opLoad();
+        const target = sessions.find(s => s.api_key === api_key);
+        if (target) { target.status = status; opSave(sessions); }
+        jsonRes(res, 200, { status });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleHlPing(req, res) {
     try {
         const q = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
@@ -24672,6 +25147,50 @@ async function handleKkBalance(req, res) {
         // его фоновый curl не доживает до ответа медленного billing-эндпоинта.
         if (q.searchParams.get('nudge') === '1') {
             const queued = nudgeBalanceOnce('kk:' + api_key, recalc);
+            return jsonRes(res, 200, { ok: true, queued });
+        }
+        // Клик по цифре — force: кеш мог быть снят до чек-ина на сайте.
+        jsonRes(res, 200, await recalc(true));
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleDuBalance(req, res) {
+    try {
+        const q = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
+        const api_key = q.searchParams.get('api_key');
+        if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
+        const recalc = async (force = false) => {
+            const sessions = duLoad();
+            const target = sessions.find(s => s.api_key === api_key);
+            const bal = await duBalance(target || { api_key }, { force });
+            if (target) { duApplyBalance(target, bal); duSave(sessions); }
+            return bal;
+        };
+        // nudge=1: отвечаем мгновенно, считаем в своём процессе. Статусбар живёт ~50мс,
+        // его фоновый curl не доживает до ответа медленного billing-эндпоинта.
+        if (q.searchParams.get('nudge') === '1') {
+            const queued = nudgeBalanceOnce('du:' + api_key, recalc);
+            return jsonRes(res, 200, { ok: true, queued });
+        }
+        // Клик по цифре — force: кеш мог быть снят до чек-ина на сайте.
+        jsonRes(res, 200, await recalc(true));
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleOpBalance(req, res) {
+    try {
+        const q = new URL(req.url, `http://localhost:${LISTEN_PORT}`);
+        const api_key = q.searchParams.get('api_key');
+        if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
+        const recalc = async (force = false) => {
+            const sessions = opLoad();
+            const target = sessions.find(s => s.api_key === api_key);
+            const bal = await opBalance(target || { api_key }, { force });
+            if (target) { opApplyBalance(target, bal); opSave(sessions); }
+            return bal;
+        };
+        // nudge=1: отвечаем мгновенно, считаем в своём процессе. Статусбар живёт ~50мс,
+        // его фоновый curl не доживает до ответа медленного billing-эндпоинта.
+        if (q.searchParams.get('nudge') === '1') {
+            const queued = nudgeBalanceOnce('op:' + api_key, recalc);
             return jsonRes(res, 200, { ok: true, queued });
         }
         // Клик по цифре — force: кеш мог быть снят до чек-ина на сайте.
@@ -25324,6 +25843,12 @@ async function handleBaiBalance(req, res) {
 function handleKkSetBalance(req, res) {
     return newapiSetBalance(req, res, { tag: 'kktoken', load: kkLoad, save: kkSave, balanceFn: kkBalance, applyFn: kkApplyBalance });
 }
+function handleDuSetBalance(req, res) {
+    return newapiSetBalance(req, res, { tag: 'duduplus', load: duLoad, save: duSave, balanceFn: duBalance, applyFn: duApplyBalance });
+}
+function handleOpSetBalance(req, res) {
+    return newapiSetBalance(req, res, { tag: 'openpool', load: opLoad, save: opSave, balanceFn: opBalance, applyFn: opApplyBalance });
+}
 function handleHlSetBalance(req, res) {
     return newapiSetBalance(req, res, { tag: 'hollow', load: hlLoad, save: hlSave, balanceFn: hlBalance, applyFn: hlApplyBalance });
 }
@@ -25401,6 +25926,8 @@ function handleBaiSetBalance(req, res) {
 }
 
 const kkLkPids = new Map();
+const duLkPids = new Map();
+const opLkPids = new Map();
 const hlLkPids = new Map();
 const jvLkPids = new Map();
 const dsLkPids = new Map();
@@ -25427,6 +25954,14 @@ const nvLkPids = new Map();
 const odLkPids = new Map();
 const baiLkPids = new Map();
 function kkPidAlive(pid) {
+    if (!pid) return false;
+    try { process.kill(pid, 0); return true; } catch { return false; }
+}
+function duPidAlive(pid) {
+    if (!pid) return false;
+    try { process.kill(pid, 0); return true; } catch { return false; }
+}
+function opPidAlive(pid) {
     if (!pid) return false;
     try { process.kill(pid, 0); return true; } catch { return false; }
 }
@@ -25581,6 +26116,112 @@ async function handleKkSessionOpen(req, res) {
         }
         newapiLkVisited(label);   // в ЛК могли пополнить/чекнуться — кеш точной цифры снят
         logLine(`kktoken session/open: ${label} mode=${mode} (pid ${proc.pid})`);
+        jsonRes(res, 200, { ok: true, label, pid: proc.pid, mode });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleDuSessionOpen(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = duLoad();
+        const idx = sessions.findIndex(s => s.id === id);
+        if (idx < 0) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        const target = sessions[idx];
+        // Профиль браузера привязываем к СТАБИЛЬНОМУ id аккаунта, а не к name/email:
+        // переименование аккаунта не должно рвать привязку к сохранённому профилю.
+        const label = 'acct_' + id;
+
+        const prevPid = duLkPids.get(label);
+        if (duPidAlive(prevPid)) {
+            logLine(`duduplus session/open: ${label} — уже открыт (pid ${prevPid})`);
+            return jsonRes(res, 200, { ok: true, label, already: true, pid: prevPid });
+        }
+
+        const script = path.join(__dirname, '..', 'duduplus', 'open-session.js');
+        // Ротированные куки — в профиль, иначе браузер стартует с погашенной сессией.
+        newapiSyncProfile('api.duduplus.cv', label, 'перед ЛК');
+        // Ключа ещё нет → гоним на регистрацию по рефке; есть — сразу на баланс.
+        // `mode` из тела перебивает это правило: у безключевой записи, заселённой поверх
+        // предупреждения о засвете, аккаунт у провайдера скорее всего УЖЕ есть, и рефка
+        // ему не нужна — нужен вход. Регистрация вместо входа там отвечает «аккаунт уже
+        // создан», и выглядит это как поломка дашборда (разбор 2026-08-21).
+        const wantMode = String(body.mode || '').trim();
+        const mode = (wantMode === 'console' || wantMode === 'register') ? wantMode
+            : isRealKey(target.api_key) ? 'console' : 'register';
+        const proc = spawn(process.execPath, [script, label, mode], { detached: true, stdio: 'pipe' });
+        proc.stdout.on('data', d => logLine(`duduplus session/open [${label}]: ${String(d).trim()}`));
+        proc.stderr.on('data', d => logLine(`duduplus session/open ERR [${label}]: ${String(d).trim()}`));
+        proc.on('error', e => logLine(`duduplus session/open spawn error: ${e.message}`));
+        proc.on('exit', (code, sig) => {
+            duLkPids.delete(label);
+            logLine(`duduplus session/open: ${label} — exited (code ${code}, sig ${sig})`);
+            // Замок с куки снят — точный баланс стал читаемым (см. newapiRecheckAfterLk).
+            newapiRecheckAfterLk('du', id);
+        });
+        proc.unref();
+        duLkPids.set(label, proc.pid);
+        const failed = await sessionOpenEarlyFailure(proc);
+        if (failed) {
+            duLkPids.delete(label);
+            logLine(`duduplus session/open FAIL [${label}]: ${failed}`);
+            return jsonRes(res, 502, { error: failed });
+        }
+        newapiLkVisited(label);   // в ЛК могли пополнить/чекнуться — кеш точной цифры снят
+        logLine(`duduplus session/open: ${label} mode=${mode} (pid ${proc.pid})`);
+        jsonRes(res, 200, { ok: true, label, pid: proc.pid, mode });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleOpSessionOpen(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = opLoad();
+        const idx = sessions.findIndex(s => s.id === id);
+        if (idx < 0) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        const target = sessions[idx];
+        // Профиль браузера привязываем к СТАБИЛЬНОМУ id аккаунта, а не к name/email:
+        // переименование аккаунта не должно рвать привязку к сохранённому профилю.
+        const label = 'acct_' + id;
+
+        const prevPid = opLkPids.get(label);
+        if (opPidAlive(prevPid)) {
+            logLine(`openpool session/open: ${label} — уже открыт (pid ${prevPid})`);
+            return jsonRes(res, 200, { ok: true, label, already: true, pid: prevPid });
+        }
+
+        const script = path.join(__dirname, '..', 'openpool', 'open-session.js');
+        // Ротированные куки — в профиль, иначе браузер стартует с погашенной сессией.
+        newapiSyncProfile('openpool.top', label, 'перед ЛК');
+        // Ключа ещё нет → гоним на регистрацию по рефке; есть — сразу на баланс.
+        // `mode` из тела перебивает это правило: у безключевой записи, заселённой поверх
+        // предупреждения о засвете, аккаунт у провайдера скорее всего УЖЕ есть, и рефка
+        // ему не нужна — нужен вход. Регистрация вместо входа там отвечает «аккаунт уже
+        // создан», и выглядит это как поломка дашборда (разбор 2026-08-21).
+        const wantMode = String(body.mode || '').trim();
+        const mode = (wantMode === 'console' || wantMode === 'register') ? wantMode
+            : isRealKey(target.api_key) ? 'console' : 'register';
+        const proc = spawn(process.execPath, [script, label, mode], { detached: true, stdio: 'pipe' });
+        proc.stdout.on('data', d => logLine(`openpool session/open [${label}]: ${String(d).trim()}`));
+        proc.stderr.on('data', d => logLine(`openpool session/open ERR [${label}]: ${String(d).trim()}`));
+        proc.on('error', e => logLine(`openpool session/open spawn error: ${e.message}`));
+        proc.on('exit', (code, sig) => {
+            opLkPids.delete(label);
+            logLine(`openpool session/open: ${label} — exited (code ${code}, sig ${sig})`);
+            // Замок с куки снят — точный баланс стал читаемым (см. newapiRecheckAfterLk).
+            newapiRecheckAfterLk('op', id);
+        });
+        proc.unref();
+        opLkPids.set(label, proc.pid);
+        const failed = await sessionOpenEarlyFailure(proc);
+        if (failed) {
+            opLkPids.delete(label);
+            logLine(`openpool session/open FAIL [${label}]: ${failed}`);
+            return jsonRes(res, 502, { error: failed });
+        }
+        newapiLkVisited(label);   // в ЛК могли пополнить/чекнуться — кеш точной цифры снят
+        logLine(`openpool session/open: ${label} mode=${mode} (pid ${proc.pid})`);
         jsonRes(res, 200, { ok: true, label, pid: proc.pid, mode });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
@@ -27012,6 +27653,8 @@ const DC_SHARE_SCRIPT = path.join(__dirname, '..', 'dacall', 'share-session.js')
 const FX_SHARE_SCRIPT = path.join(__dirname, '..', 'fxqidian', 'share-session.js');
 const BAI_SHARE_SCRIPT = path.join(__dirname, '..', 'bai', 'share-session.js');
 const KK_SESSIONS_DIR = path.join(__dirname, '..', 'kktoken', 'sessions');
+const DU_SESSIONS_DIR = path.join(__dirname, '..', 'duduplus', 'sessions');
+const OP_SESSIONS_DIR = path.join(__dirname, '..', 'openpool', 'sessions');
 const HL_SESSIONS_DIR = path.join(__dirname, '..', 'hollow', 'sessions');
 const JV_SESSIONS_DIR = path.join(__dirname, '..', 'jarvis', 'sessions');
 const DS_SESSIONS_DIR = path.join(__dirname, '..', 'deepseek', 'sessions');
@@ -27042,6 +27685,20 @@ function kkB64UrlEncode(str) {
     return Buffer.from(str, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 function kkB64UrlDecode(str) {
+    const pad = str.length % 4 === 0 ? '' : '='.repeat(4 - (str.length % 4));
+    return Buffer.from(str.replace(/-/g, '+').replace(/_/g, '/') + pad, 'base64').toString('utf8');
+}
+function duB64UrlEncode(str) {
+    return Buffer.from(str, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function duB64UrlDecode(str) {
+    const pad = str.length % 4 === 0 ? '' : '='.repeat(4 - (str.length % 4));
+    return Buffer.from(str.replace(/-/g, '+').replace(/_/g, '/') + pad, 'base64').toString('utf8');
+}
+function opB64UrlEncode(str) {
+    return Buffer.from(str, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function opB64UrlDecode(str) {
     const pad = str.length % 4 === 0 ? '' : '='.repeat(4 - (str.length % 4));
     return Buffer.from(str.replace(/-/g, '+').replace(/_/g, '/') + pad, 'base64').toString('utf8');
 }
@@ -27469,6 +28126,87 @@ async function handleLsShare(req, res) {
         };
         const share = lsB64UrlEncode(JSON.stringify(payload));
         logLine(`lsapi share [${label}]: ${target.email} (cookies ${cookieCount}, origins ${originCount}, len ${share.length})`);
+        jsonRes(res, 200, { ok: true, share, hasSession: cookieCount > 0 || originCount > 0, cookieCount, originCount });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleDuShare(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = duLoad();
+        const target = sessions.find(s => s.id === id);
+        if (!target) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        const label = 'acct_' + id;
+
+        const prevPid = duLkPids.get(label);
+        if (duPidAlive(prevPid)) {
+            return jsonRes(res, 409, { error: 'Браузер аккаунта открыт. Закрой его (Ctrl+C) и попробуй ещё раз.' });
+        }
+
+        // Снимок читаем С ДИСКА, а не снимаем headless-скриптом (как это делает kktoken
+        // через share-session.js): снимок состояния входа кладёт сам авторег —
+        // `writeProfileSession()` пишет `duduplus/sessions/acct_<id>.json` ровно с тем, что
+        // нужно для «открыть ЛК уже залогиненным». Отдельного скрипта у du нет и не надо.
+        // 🪤 Файла может не быть (аккаунт заведён руками, авторег по нему не бегал) —
+        // тогда отдаём пустой снимок: сам аккаунт передаётся, теряется только вход без
+        // пароля, и это видно по `hasSession` в ответе. Падать тут не за что.
+        let session = { cookies: [], origins: [] };
+        try { session = JSON.parse(fs.readFileSync(path.join(DU_SESSIONS_DIR, label + '.json'), 'utf8')); } catch {}
+        const cookieCount = (session.cookies || []).length;
+        const originCount = (session.origins || []).length;
+
+        const payload = {
+            v: 1,
+            provider: 'duduplus',
+            email: target.email || '',
+            name: target.name || '',
+            api_key: target.api_key || '',
+            meta: sharePickMeta(target),
+            session,
+        };
+        const share = duB64UrlEncode(JSON.stringify(payload));
+        logLine(`duduplus share [${label}]: ${target.email} (cookies ${cookieCount}, origins ${originCount}, len ${share.length})`);
+        jsonRes(res, 200, { ok: true, share, hasSession: cookieCount > 0 || originCount > 0, cookieCount, originCount });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleOpShare(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = opLoad();
+        const target = sessions.find(s => s.id === id);
+        if (!target) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        const label = 'acct_' + id;
+
+        const prevPid = opLkPids.get(label);
+        if (opPidAlive(prevPid)) {
+            return jsonRes(res, 409, { error: 'Браузер аккаунта открыт. Закрой его (Ctrl+C) и попробуй ещё раз.' });
+        }
+
+        // Снимок читаем С ДИСКА: его пишет openpool/open-session.js после входа через
+        // Telegram-бота — `openpool/sessions/acct_<id>.json` (куки OpenPool) ровно с тем,
+        // что нужно для «открыть ЛК уже залогиненным». Авторег-скрипта у OpenPool нет.
+        // 🪤 Файла может не быть (аккаунт заведён руками, вход не проходили) —
+        // тогда отдаём пустой снимок: сам аккаунт передаётся, теряется только вход, и это
+        // видно по `hasSession` в ответе. Падать тут не за что.
+        let session = { cookies: [], origins: [] };
+        try { session = JSON.parse(fs.readFileSync(path.join(OP_SESSIONS_DIR, label + '.json'), 'utf8')); } catch {}
+        const cookieCount = (session.cookies || []).length;
+        const originCount = (session.origins || []).length;
+
+        const payload = {
+            v: 1,
+            provider: 'openpool',
+            email: target.email || '',
+            name: target.name || '',
+            api_key: target.api_key || '',
+            meta: sharePickMeta(target),
+            session,
+        };
+        const share = opB64UrlEncode(JSON.stringify(payload));
+        logLine(`openpool share [${label}]: ${target.email} (cookies ${cookieCount}, origins ${originCount}, len ${share.length})`);
         jsonRes(res, 200, { ok: true, share, hasSession: cookieCount > 0 || originCount > 0, cookieCount, originCount });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
@@ -28419,6 +29157,124 @@ async function handleKkImport(req, res) {
         } catch (e) { logLine(`kktoken import: не смогли сохранить сессию ${label}: ${e.message}`); }
 
         logLine(`kktoken import: ${mail} (***${key.slice(-6)}${session.cookies.length ? ', cookies ' + session.cookies.length : ''}${typeof rec.balance === 'number' ? ', balance $' + rec.balance : ''})`);
+        jsonRes(res, 200, {
+            ok: true,
+            id,
+            email: mail,
+            hasSession: session.cookies.length > 0 || session.origins.length > 0,
+            balance: typeof rec.balance === 'number' ? rec.balance : null,
+            grant: typeof rec.grant === 'number' ? rec.grant : null,
+        });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleDuImport(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const share = String(body.share || '').trim();
+        if (!share) return jsonRes(res, 400, { error: 'share обязателен' });
+        let payload;
+        try { payload = JSON.parse(duB64UrlDecode(share)); }
+        catch { return jsonRes(res, 400, { error: 'строка не похожа на share-код (не JSON)' }); }
+        if (payload.provider !== 'duduplus' || payload.v !== 1) {
+            return jsonRes(res, 400, { error: `не duduplus-аккаунт (provider=${payload.provider}, v=${payload.v})` });
+        }
+        const mail = String(payload.email || '').trim();
+        const key = String(payload.api_key || '').trim();
+        if (!mail || !key) return jsonRes(res, 400, { error: 'в share-коде нет email/api_key' });
+        const session = (payload.session && typeof payload.session === 'object')
+            ? { cookies: payload.session.cookies || [], origins: payload.session.origins || [] }
+            : { cookies: [], origins: [] };
+
+        const sessions = duLoad();
+        const dupKey = sessions.find(s => s.api_key === key);
+        const dupEmail = sessions.find(s => (s.email || '').toLowerCase() === mail.toLowerCase());
+        if (dupKey) return jsonRes(res, 409, { error: `такой API-ключ уже есть (${dupKey.email || dupKey.name})` });
+        if (dupEmail) return jsonRes(res, 409, { error: `такой email уже есть (${dupEmail.email})` });
+
+        const id = 'du_' + Date.now() + '_' + sessions.length;
+        const label = 'acct_' + id;
+        // Цифры (выдача/бонус/потрачено/баланс/статус) приезжают в payload.meta —
+        // аккаунт появляется у получателя ровно таким же, как у автора кода.
+        const rec = shareApplyMeta({
+            id,
+            email: mail,
+            name: String(payload.name || '').trim() || mail.split('@')[0],
+            api_key: key,
+            active: false,
+            status: 'unknown',
+            created: new Date().toISOString(),
+            shared: true,
+            importedAt: new Date().toISOString(),
+        }, payload.meta);
+        sessions.push(rec);
+        duSave(sessions);
+
+        // «Живую» сессию кладём туда, где её подхватит open-session.js при первом открытии.
+        try {
+            fs.mkdirSync(DU_SESSIONS_DIR, { recursive: true });
+            fs.writeFileSync(path.join(DU_SESSIONS_DIR, label + '.json'), JSON.stringify(session, null, 2), 'utf8');
+        } catch (e) { logLine(`duduplus import: не смогли сохранить сессию ${label}: ${e.message}`); }
+
+        logLine(`duduplus import: ${mail} (***${key.slice(-6)}${session.cookies.length ? ', cookies ' + session.cookies.length : ''}${typeof rec.balance === 'number' ? ', balance $' + rec.balance : ''})`);
+        jsonRes(res, 200, {
+            ok: true,
+            id,
+            email: mail,
+            hasSession: session.cookies.length > 0 || session.origins.length > 0,
+            balance: typeof rec.balance === 'number' ? rec.balance : null,
+            grant: typeof rec.grant === 'number' ? rec.grant : null,
+        });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleOpImport(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const share = String(body.share || '').trim();
+        if (!share) return jsonRes(res, 400, { error: 'share обязателен' });
+        let payload;
+        try { payload = JSON.parse(opB64UrlDecode(share)); }
+        catch { return jsonRes(res, 400, { error: 'строка не похожа на share-код (не JSON)' }); }
+        if (payload.provider !== 'openpool' || payload.v !== 1) {
+            return jsonRes(res, 400, { error: `не openpool-аккаунт (provider=${payload.provider}, v=${payload.v})` });
+        }
+        const mail = String(payload.email || '').trim();
+        const key = String(payload.api_key || '').trim();
+        if (!mail || !key) return jsonRes(res, 400, { error: 'в share-коде нет email/api_key' });
+        const session = (payload.session && typeof payload.session === 'object')
+            ? { cookies: payload.session.cookies || [], origins: payload.session.origins || [] }
+            : { cookies: [], origins: [] };
+
+        const sessions = opLoad();
+        const dupKey = sessions.find(s => s.api_key === key);
+        const dupEmail = sessions.find(s => (s.email || '').toLowerCase() === mail.toLowerCase());
+        if (dupKey) return jsonRes(res, 409, { error: `такой API-ключ уже есть (${dupKey.email || dupKey.name})` });
+        if (dupEmail) return jsonRes(res, 409, { error: `такой email уже есть (${dupEmail.email})` });
+
+        const id = 'op_' + Date.now() + '_' + sessions.length;
+        const label = 'acct_' + id;
+        // Цифры (выдача/бонус/потрачено/баланс/статус) приезжают в payload.meta —
+        // аккаунт появляется у получателя ровно таким же, как у автора кода.
+        const rec = shareApplyMeta({
+            id,
+            email: mail,
+            name: String(payload.name || '').trim() || mail.split('@')[0],
+            api_key: key,
+            active: false,
+            status: 'unknown',
+            created: new Date().toISOString(),
+            shared: true,
+            importedAt: new Date().toISOString(),
+        }, payload.meta);
+        sessions.push(rec);
+        opSave(sessions);
+
+        // «Живую» сессию кладём туда, где её подхватит open-session.js при первом открытии.
+        try {
+            fs.mkdirSync(OP_SESSIONS_DIR, { recursive: true });
+            fs.writeFileSync(path.join(OP_SESSIONS_DIR, label + '.json'), JSON.stringify(session, null, 2), 'utf8');
+        } catch (e) { logLine(`openpool import: не смогли сохранить сессию ${label}: ${e.message}`); }
+
+        logLine(`openpool import: ${mail} (***${key.slice(-6)}${session.cookies.length ? ', cookies ' + session.cookies.length : ''}${typeof rec.balance === 'number' ? ', balance $' + rec.balance : ''})`);
         jsonRes(res, 200, {
             ok: true,
             id,
@@ -29936,6 +30792,64 @@ async function handleKkAdd(req, res) {
         jsonRes(res, 200, { ok: true, id, noKey, ghId: link.ghId || null });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleDuAdd(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const { email, api_key, name } = body;
+        const mail = String(email || '').trim();
+        if (!mail) return jsonRes(res, 400, { error: 'email обязателен' });
+        // Ключ можно не давать: свежий аккаунт получит его только после регистрации.
+        const key = String(api_key || '').trim() || makeNoKeyStub();
+        const noKey = !isRealKey(key);
+        const sessions = duLoad();
+        if (!noKey && sessions.some(s => s.api_key === key)) return jsonRes(res, 400, { error: 'такой ключ уже есть' });
+        const id = 'du_' + Date.now() + '_' + sessions.length;
+        const nick = String(name || '').trim() || mail.split('@')[0];
+        const link = ghLinkForNew(body, mail, nick);
+        sessions.push({
+            id,
+            email: mail,
+            name: nick,
+            api_key: key,
+            active: false,
+            status: noKey ? 'no_key' : 'unknown',
+            created: new Date().toISOString(),
+            ...(link.ghId ? { ghId: link.ghId } : {}),
+        });
+        duSave(sessions);
+        logLine(`duduplus add: ${mail} (${noKey ? 'без ключа — регистрация по рефке' : '***' + key.slice(-6)})`
+            + (link.how ? ` · ${link.how}` : ''));
+        jsonRes(res, 200, { ok: true, id, noKey, ghId: link.ghId || null });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleOpAdd(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const { email, api_key, name } = body;
+        const mail = String(email || '').trim();
+        if (!mail) return jsonRes(res, 400, { error: 'подпись обязательна' });
+        // Ключ можно не давать: запись без ключа откроет окно входа через @openpool_bot.
+        // Вход в OpenPool — только Telegram (OpenPool Guard + подписка @openpoolai), GitHub не участвует.
+        const key = String(api_key || '').trim() || makeNoKeyStub();
+        const noKey = !isRealKey(key);
+        const sessions = opLoad();
+        if (!noKey && sessions.some(s => s.api_key === key)) return jsonRes(res, 400, { error: 'такой ключ уже есть' });
+        const id = 'op_' + Date.now() + '_' + sessions.length;
+        const nick = String(name || '').trim() || mail.split('@')[0];
+        sessions.push({
+            id,
+            email: mail,
+            name: nick,
+            api_key: key,
+            active: false,
+            status: noKey ? 'no_key' : 'unknown',
+            created: new Date().toISOString(),
+        });
+        opSave(sessions);
+        logLine(`openpool add: ${mail} (${noKey ? 'без ключа — вход через Telegram-бота' : '***' + key.slice(-6)})`);
+        jsonRes(res, 200, { ok: true, id, noKey });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleHlAdd(req, res) {
     try {
         const body = await readJsonBody(req);
@@ -30896,6 +31810,54 @@ async function handleKkSetKey(req, res) {
         jsonRes(res, 200, { ok: true, email: target.email, wasActive });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleDuSetKey(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        const newKey = String(body.api_key || '').trim();
+        if (!id || !newKey) return jsonRes(res, 400, { error: 'id и api_key обязательны' });
+        const sessions = duLoad();
+        const target = sessions.find(s => s.id === id);
+        if (!target) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        if (sessions.some(s => s.api_key === newKey && s.id !== id)) {
+            return jsonRes(res, 400, { error: 'такой ключ уже занят другим аккаунтом' });
+        }
+        const wasActive = !!target.active;
+        target.api_key = newKey;
+        // Был аккаунт-заглушка, вписали настоящий ключ → снимаем 'no_key'.
+        if (target.status === 'no_key' && isRealKey(newKey)) target.status = 'unknown';
+        if (wasActive) {
+            fs.writeFileSync(DU_ACTIVE_KEY_FILE, newKey, { encoding: 'utf-8', flag: 'w' });
+        }
+        duSave(sessions);
+        logLine(`duduplus set-key: ${target.email} → ***${newKey.slice(-6)}${wasActive ? ' (был активен, обновили активный ключ)' : ''}`);
+        jsonRes(res, 200, { ok: true, email: target.email, wasActive });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleOpSetKey(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        const newKey = String(body.api_key || '').trim();
+        if (!id || !newKey) return jsonRes(res, 400, { error: 'id и api_key обязательны' });
+        const sessions = opLoad();
+        const target = sessions.find(s => s.id === id);
+        if (!target) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        if (sessions.some(s => s.api_key === newKey && s.id !== id)) {
+            return jsonRes(res, 400, { error: 'такой ключ уже занят другим аккаунтом' });
+        }
+        const wasActive = !!target.active;
+        target.api_key = newKey;
+        // Был аккаунт-заглушка, вписали настоящий ключ → снимаем 'no_key'.
+        if (target.status === 'no_key' && isRealKey(newKey)) target.status = 'unknown';
+        if (wasActive) {
+            fs.writeFileSync(OP_ACTIVE_KEY_FILE, newKey, { encoding: 'utf-8', flag: 'w' });
+        }
+        opSave(sessions);
+        logLine(`openpool set-key: ${target.email} → ***${newKey.slice(-6)}${wasActive ? ' (был активен, обновили активный ключ)' : ''}`);
+        jsonRes(res, 200, { ok: true, email: target.email, wasActive });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleHlSetKey(req, res) {
     try {
         const body = await readJsonBody(req);
@@ -31537,6 +32499,52 @@ async function handleKkRename(req, res) {
         jsonRes(res, 200, { ok: true, email: target.email, name: target.name });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleDuRename(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = duLoad();
+        const target = sessions.find(s => s.id === id);
+        if (!target) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        if (body.name !== undefined && body.name !== null) {
+            const n = String(body.name).trim();
+            if (!n) return jsonRes(res, 400, { error: 'name не может быть пустым' });
+            target.name = n;
+        }
+        if (body.email !== undefined && body.email !== null) {
+            const e = String(body.email).trim();
+            if (!e) return jsonRes(res, 400, { error: 'email не может быть пустым' });
+            target.email = e;
+        }
+        duSave(sessions);
+        logLine(`duduplus rename: ${target.email} (${target.name})`);
+        jsonRes(res, 200, { ok: true, email: target.email, name: target.name });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleOpRename(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = opLoad();
+        const target = sessions.find(s => s.id === id);
+        if (!target) return jsonRes(res, 404, { error: 'аккаунт не найден' });
+        if (body.name !== undefined && body.name !== null) {
+            const n = String(body.name).trim();
+            if (!n) return jsonRes(res, 400, { error: 'name не может быть пустым' });
+            target.name = n;
+        }
+        if (body.email !== undefined && body.email !== null) {
+            const e = String(body.email).trim();
+            if (!e) return jsonRes(res, 400, { error: 'email не может быть пустым' });
+            target.email = e;
+        }
+        opSave(sessions);
+        logLine(`openpool rename: ${target.email} (${target.name})`);
+        jsonRes(res, 200, { ok: true, email: target.email, name: target.name });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleHlRename(req, res) {
     try {
         const body = await readJsonBody(req);
@@ -32136,6 +33144,38 @@ async function handleKkDelete(req, res) {
         jsonRes(res, 200, { ok: true });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleDuDelete(req, res) {
+    try {
+        const { id } = await readJsonBody(req);
+        const idKey = String(id || '').trim();
+        if (!idKey) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = duLoad();
+        const target = sessions.find(s => s.id === idKey);
+        duSave(sessions.filter(s => s.id !== idKey));
+        if (target && target.api_key === duReadActiveKey()) {
+            try { fs.rmSync(DU_ACTIVE_KEY_FILE, { force: true }); } catch {}
+            try { fs.rmSync(DU_ACTIVE_MODEL_FILE, { force: true }); } catch {}
+        }
+        logLine(`duduplus delete: ${target ? target.email : '?'}`);
+        jsonRes(res, 200, { ok: true });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleOpDelete(req, res) {
+    try {
+        const { id } = await readJsonBody(req);
+        const idKey = String(id || '').trim();
+        if (!idKey) return jsonRes(res, 400, { error: 'id обязателен' });
+        const sessions = opLoad();
+        const target = sessions.find(s => s.id === idKey);
+        opSave(sessions.filter(s => s.id !== idKey));
+        if (target && target.api_key === opReadActiveKey()) {
+            try { fs.rmSync(OP_ACTIVE_KEY_FILE, { force: true }); } catch {}
+            try { fs.rmSync(OP_ACTIVE_MODEL_FILE, { force: true }); } catch {}
+        }
+        logLine(`openpool delete: ${target ? target.email : '?'}`);
+        jsonRes(res, 200, { ok: true });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleHlDelete(req, res) {
     try {
         const { id } = await readJsonBody(req);
@@ -32592,6 +33632,111 @@ async function handleKkActivate(req, res) {
         jsonRes(res, 200, {
             ok: true, email: target.email, mask: '***' + key.slice(-6), settingsUpdated: settingsOk, viaProxy: true,
             keepalive: { up: kkKa.ok, port: KK_KEEPALIVE_PORT, error: kkKa.ok ? null : (kkKa.error || null) },
+        });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleDuActivate(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const key = String(body.api_key || '').trim();
+        if (!key) return jsonRes(res, 400, { error: 'api_key обязателен' });
+        // Заглушка вместо ключа: активировать нечего (иначе уедет в duduplus-active-key.txt).
+        if (!isRealKey(key)) return jsonRes(res, 400, { error: 'у аккаунта ещё нет ключа — зарегистрируйся (🌐) и вставь ключ кнопкой 🔑' });
+        const sessions = duLoad();
+        const target = sessions.find(s => s.api_key === key);
+        if (!target) return jsonRes(res, 404, { error: 'ключ не найден' });
+
+        fs.writeFileSync(DU_ACTIVE_KEY_FILE, key, { encoding: 'utf-8', flag: 'w' });
+        sessions.forEach(s => { s.active = s.api_key === key; });
+        duSave(sessions);
+
+        let settingsOk = false;
+        try {
+            const raw = fs.readFileSync(SETTINGS_FILE, 'utf-8');
+            const settings = JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+            makeSettingsBackup('settings-du');
+            settings.env = settings.env || {};
+            settings.env.ANTHROPIC_BASE_URL = DU_KEEPALIVE_URL;   // keepalive :20206 → api.duduplus.cv напрямую
+            delete settings.apiKeyHelper;
+            // Модель НЕ удаляем, если есть выбранная: delete = дефолт Claude Code, а он
+            // без [1m] → окно 200k. Источник правды — duduplus-active-model.txt (образец —
+            // handleArActivate). Суффикс дотянет writeSettings(). Если модель не выбрана,
+            // пинить claude-opus-5 нельзя: в каталоге шлюза её может не быть.
+            const duCurModel = duReadActiveModel() || '';
+            if (duCurModel) settings.model = duCurModel;
+            else { delete settings.model; logLine('duduplus activate: активной модели нет → settings.model снят, Claude Code поедет на 200k'); }
+            delete settings.env.CLAUDE_CODE_API_KEY_HELPER_TTL_MS;
+            delete settings.env.ANTHROPIC_API_KEY;
+            clearOtEnv(settings);
+            settings.env.ANTHROPIC_AUTH_TOKEN = 'dummy';   // реальный ключ берёт keepalive из duduplus-active-key.txt
+            writeSettings(settings);
+            settingsOk = true;
+        } catch (e) {
+            logLine(`duduplus activate: settings.json FAILED: ${e.message}`);
+        }
+        // Ждём, что keepalive РЕАЛЬНО ответил. Раньше здесь был голый спавн: он
+        // возвращал ok сразу и считал занятый зомби-порт живым прокси, поэтому
+        // активация «успешно» завершалась на мёртвом :20206, а Claude Code получал 502
+        // на каждый запрос, пока человек не нажмёт «перезапустить» в Health.
+        const duKa = await keepaliveBring(DU_KEEPALIVE_PORT, { waitMs: 8000 });
+        if (!duKa.ok) logLine(`duduplus activate: keepalive :${DU_KEEPALIVE_PORT} НЕ поднялся — ${duKa.error || '?'}`);
+        if (target.ghId) ghReviveIfNeeded(target.ghId);
+        logLine(`duduplus activate: ${target.email} → ***${key.slice(-6)} (token dummy, base ${DU_KEEPALIVE_URL})`);
+        jsonRes(res, 200, {
+            ok: true, email: target.email, mask: '***' + key.slice(-6), settingsUpdated: settingsOk, viaProxy: true,
+            keepalive: { up: duKa.ok, port: DU_KEEPALIVE_PORT, error: duKa.ok ? null : (duKa.error || null) },
+        });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleOpActivate(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const key = String(body.api_key || '').trim();
+        if (!key) return jsonRes(res, 400, { error: 'api_key обязателен' });
+        // Заглушка вместо ключа: активировать нечего (иначе уедет в openpool-active-key.txt).
+        if (!isRealKey(key)) return jsonRes(res, 400, { error: 'у аккаунта ещё нет ключа — зарегистрируйся (🌐) и вставь ключ кнопкой 🔑' });
+        const sessions = opLoad();
+        const target = sessions.find(s => s.api_key === key);
+        if (!target) return jsonRes(res, 404, { error: 'ключ не найден' });
+
+        fs.writeFileSync(OP_ACTIVE_KEY_FILE, key, { encoding: 'utf-8', flag: 'w' });
+        sessions.forEach(s => { s.active = s.api_key === key; });
+        opSave(sessions);
+
+        let settingsOk = false;
+        try {
+            const raw = fs.readFileSync(SETTINGS_FILE, 'utf-8');
+            const settings = JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+            makeSettingsBackup('settings-op');
+            settings.env = settings.env || {};
+            settings.env.ANTHROPIC_BASE_URL = OP_KEEPALIVE_URL;   // keepalive :20204 → конвертер :20205 → openpool.top/v1
+            delete settings.apiKeyHelper;
+            // Модель НЕ удаляем, если есть выбранная: delete = дефолт Claude Code, а он
+            // без [1m] → окно 200k. Источник правды — openpool-active-model.txt (образец —
+            // handleArActivate). Суффикс дотянет writeSettings(). Если модель не выбрана,
+            // пинить claude-opus-5 нельзя: в каталоге шлюза её может не быть.
+            const opCurModel = opReadActiveModel() || '';
+            if (opCurModel) settings.model = opCurModel;
+            else { delete settings.model; logLine('openpool activate: активной модели нет → settings.model снят, Claude Code поедет на 200k'); }
+            delete settings.env.CLAUDE_CODE_API_KEY_HELPER_TTL_MS;
+            delete settings.env.ANTHROPIC_API_KEY;
+            clearOtEnv(settings);
+            settings.env.ANTHROPIC_AUTH_TOKEN = 'dummy';   // реальный ключ берёт keepalive из openpool-active-key.txt
+            writeSettings(settings);
+            settingsOk = true;
+        } catch (e) {
+            logLine(`openpool activate: settings.json FAILED: ${e.message}`);
+        }
+        // Ждём, что keepalive РЕАЛЬНО ответил. Раньше здесь был голый спавн: он
+        // возвращал ok сразу и считал занятый зомби-порт живым прокси, поэтому
+        // активация «успешно» завершалась на мёртвом :20204, а Claude Code получал 502
+        // на каждый запрос, пока человек не нажмёт «перезапустить» в Health.
+        const opKa = await keepaliveBring(OP_KEEPALIVE_PORT, { waitMs: 8000 });
+        if (!opKa.ok) logLine(`openpool activate: keepalive :${OP_KEEPALIVE_PORT} НЕ поднялся — ${opKa.error || '?'}`);
+        logLine(`openpool activate: ${target.email} → ***${key.slice(-6)} (token dummy, base ${OP_KEEPALIVE_URL})`);
+        jsonRes(res, 200, {
+            ok: true, email: target.email, mask: '***' + key.slice(-6), settingsUpdated: settingsOk, viaProxy: true,
+            keepalive: { up: opKa.ok, port: OP_KEEPALIVE_PORT, error: opKa.ok ? null : (opKa.error || null) },
         });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
@@ -34447,6 +35592,76 @@ async function handleKkModels(req, res) {
         else jsonRes(res, 200, { ok: true, models: [], note: e.message });
     }
 }
+async function handleDuModels(req, res) {
+    try {
+        const url = new URL(req.url, `http://${req.headers.host}`);
+        const api_key = url.searchParams.get('api_key');
+        const force = url.searchParams.get('force') === '1';
+        if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
+
+        if (DU_MODELS_CACHE.data && Date.now() - DU_MODELS_CACHE.ts < DU_MODELS_CACHE.TTL && !force) {
+            return jsonRes(res, 200, { ok: true, models: DU_MODELS_CACHE.data, cached: true });
+        }
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 10000);
+        const resp = await fetch(`${DU_BASE_URL}/models`, {
+            signal: controller.signal,
+            headers: { ...DU_CC_HEADERS, 'Authorization': `Bearer ${api_key}` },
+        });
+        clearTimeout(timeout);
+        if (!resp.ok) {
+            return jsonRes(res, 200, { ok: true, models: [], note: `HTTP ${resp.status}` });
+        }
+        const data = await resp.json();
+        const models = (data.data || []).map(m => ({
+            id: m.id,
+            owned_by: m.owned_by,
+            supported_endpoint_types: m.supported_endpoint_types || [],
+        }));
+        DU_MODELS_CACHE.data = models;
+        DU_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'duduplus', data);
+        jsonRes(res, 200, { ok: true, models, cached: false });
+    } catch (e) {
+        if (DU_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: DU_MODELS_CACHE.data, cached: true, note: e.message });
+        else jsonRes(res, 200, { ok: true, models: [], note: e.message });
+    }
+}
+async function handleOpModels(req, res) {
+    try {
+        const url = new URL(req.url, `http://${req.headers.host}`);
+        const api_key = url.searchParams.get('api_key');
+        const force = url.searchParams.get('force') === '1';
+        if (!api_key) return jsonRes(res, 400, { error: 'api_key required' });
+
+        if (OP_MODELS_CACHE.data && Date.now() - OP_MODELS_CACHE.ts < OP_MODELS_CACHE.TTL && !force) {
+            return jsonRes(res, 200, { ok: true, models: OP_MODELS_CACHE.data, cached: true });
+        }
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 10000);
+        const resp = await fetch(`${OP_BASE_URL}/models`, {
+            signal: controller.signal,
+            headers: { ...OP_CC_HEADERS, 'Authorization': `Bearer ${api_key}` },
+        });
+        clearTimeout(timeout);
+        if (!resp.ok) {
+            return jsonRes(res, 200, { ok: true, models: [], note: `HTTP ${resp.status}` });
+        }
+        const data = await resp.json();
+        const models = (data.data || []).map(m => ({
+            id: m.id,
+            owned_by: m.owned_by,
+            supported_endpoint_types: m.supported_endpoint_types || [],
+        }));
+        OP_MODELS_CACHE.data = models;
+        OP_MODELS_CACHE.ts = Date.now();
+        observePickerTab(req, 'openpool', data);
+        jsonRes(res, 200, { ok: true, models, cached: false });
+    } catch (e) {
+        if (OP_MODELS_CACHE.data) jsonRes(res, 200, { ok: true, models: OP_MODELS_CACHE.data, cached: true, note: e.message });
+        else jsonRes(res, 200, { ok: true, models: [], note: e.message });
+    }
+}
 async function handleHlModels(req, res) {
     try {
         const url = new URL(req.url, `http://${req.headers.host}`);
@@ -35411,6 +36626,70 @@ async function handleKkSetModel(req, res) {
         jsonRes(res, 200, { ok: true, model: m, settingsModel, settingsUpdated: settingsOk, modelFile: KK_ACTIVE_MODEL_FILE, base: KK_KEEPALIVE_URL, needRestart: true, keepalive: { up: kkKaM.ok, port: KK_KEEPALIVE_PORT, error: kkKaM.ok ? null : (kkKaM.error || null) } });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleDuSetModel(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const m = String(body.model || '').trim();
+        if (!m) return jsonRes(res, 400, { error: 'model обязателен' });
+        const settingsModel = /^claude-(opus|sonnet)-/.test(m) && !m.includes('[') ? `${m}[1m]` : m;
+        fs.writeFileSync(DU_ACTIVE_MODEL_FILE, m + '\n', { encoding: 'utf-8', flag: 'w' });
+        let settingsOk = false;
+        try {
+            const raw = fs.readFileSync(SETTINGS_FILE, 'utf-8');
+            const settings = JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+            makeSettingsBackup('settings-du-model');
+            const mm = (body.modelMap || {});
+            settings.model = mm[m] || settingsModel;
+            settings.env = settings.env || {};
+            settings.env.ANTHROPIC_BASE_URL = DU_KEEPALIVE_URL;
+            delete settings.apiKeyHelper;
+            delete settings.env.CLAUDE_CODE_API_KEY_HELPER_TTL_MS;
+            delete settings.env.ANTHROPIC_API_KEY;
+            clearOtEnv(settings);
+            settings.env.ANTHROPIC_AUTH_TOKEN = 'dummy';
+            writeSettings(settings);
+            settingsOk = true;
+        } catch (e) {
+            logLine(`duduplus set-model: settings.json FAILED: ${e.message}`);
+        }
+        const duKaM = await keepaliveBring(DU_KEEPALIVE_PORT, { waitMs: 8000 });
+        if (!duKaM.ok) logLine(`duduplus set-model: keepalive :${DU_KEEPALIVE_PORT} НЕ поднялся — ${duKaM.error || '?'}`);
+        logLine(`duduplus set-model: ${m} (base ${DU_KEEPALIVE_URL})`);
+        jsonRes(res, 200, { ok: true, model: m, settingsModel, settingsUpdated: settingsOk, modelFile: DU_ACTIVE_MODEL_FILE, base: DU_KEEPALIVE_URL, needRestart: true, keepalive: { up: duKaM.ok, port: DU_KEEPALIVE_PORT, error: duKaM.ok ? null : (duKaM.error || null) } });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleOpSetModel(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        const m = String(body.model || '').trim();
+        if (!m) return jsonRes(res, 400, { error: 'model обязателен' });
+        const settingsModel = /^claude-(opus|sonnet)-/.test(m) && !m.includes('[') ? `${m}[1m]` : m;
+        fs.writeFileSync(OP_ACTIVE_MODEL_FILE, m + '\n', { encoding: 'utf-8', flag: 'w' });
+        let settingsOk = false;
+        try {
+            const raw = fs.readFileSync(SETTINGS_FILE, 'utf-8');
+            const settings = JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+            makeSettingsBackup('settings-op-model');
+            const mm = (body.modelMap || {});
+            settings.model = mm[m] || settingsModel;
+            settings.env = settings.env || {};
+            settings.env.ANTHROPIC_BASE_URL = OP_KEEPALIVE_URL;
+            delete settings.apiKeyHelper;
+            delete settings.env.CLAUDE_CODE_API_KEY_HELPER_TTL_MS;
+            delete settings.env.ANTHROPIC_API_KEY;
+            clearOtEnv(settings);
+            settings.env.ANTHROPIC_AUTH_TOKEN = 'dummy';
+            writeSettings(settings);
+            settingsOk = true;
+        } catch (e) {
+            logLine(`openpool set-model: settings.json FAILED: ${e.message}`);
+        }
+        const opKaM = await keepaliveBring(OP_KEEPALIVE_PORT, { waitMs: 8000 });
+        if (!opKaM.ok) logLine(`openpool set-model: keepalive :${OP_KEEPALIVE_PORT} НЕ поднялся — ${opKaM.error || '?'}`);
+        logLine(`openpool set-model: ${m} (base ${OP_KEEPALIVE_URL})`);
+        jsonRes(res, 200, { ok: true, model: m, settingsModel, settingsUpdated: settingsOk, modelFile: OP_ACTIVE_MODEL_FILE, base: OP_KEEPALIVE_URL, needRestart: true, keepalive: { up: opKaM.ok, port: OP_KEEPALIVE_PORT, error: opKaM.ok ? null : (opKaM.error || null) } });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleHlSetModel(req, res) {
     try {
         const body = await readJsonBody(req);
@@ -36243,6 +37522,30 @@ async function handleKkModelMap(req, res) {
         jsonRes(res, 200, { ok: true, modelMap: mm });
     } catch (e) { jsonRes(res, 500, { error: e.message }); }
 }
+async function handleDuModelMap(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        // 🪤 Слияние, а не перезапись: ручка управляет тремя тирами, а в файле
+        // может лежать `gpt` из вкладки «Маршруты» — полная перезапись стирала его молча.
+        const mm = writeTierMap(DU_MODELMAP_FILE, {
+            opus: body.opus, sonnet: body.sonnet, haiku: body.haiku,
+        }, null);
+        logLine(`duduplus modelmap: opus→${mm.opus || '-'} sonnet→${mm.sonnet || '-'} haiku→${mm.haiku || '-'}${mm.gpt ? ` gpt→${mm.gpt} (сохранён)` : ''}`);
+        jsonRes(res, 200, { ok: true, modelMap: mm });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
+async function handleOpModelMap(req, res) {
+    try {
+        const body = await readJsonBody(req);
+        // 🪤 Слияние, а не перезапись: ручка управляет тремя тирами, а в файле
+        // может лежать `gpt` из вкладки «Маршруты» — полная перезапись стирала его молча.
+        const mm = writeTierMap(OP_MODELMAP_FILE, {
+            opus: body.opus, sonnet: body.sonnet, haiku: body.haiku,
+        }, null);
+        logLine(`openpool modelmap: opus→${mm.opus || '-'} sonnet→${mm.sonnet || '-'} haiku→${mm.haiku || '-'}${mm.gpt ? ` gpt→${mm.gpt} (сохранён)` : ''}`);
+        jsonRes(res, 200, { ok: true, modelMap: mm });
+    } catch (e) { jsonRes(res, 500, { error: e.message }); }
+}
 async function handleHlModelMap(req, res) {
     try {
         const body = await readJsonBody(req);
@@ -36547,6 +37850,18 @@ async function handleBaiModelMap(req, res) {
 function kkReadModelMap() {
     try {
         const raw = fs.readFileSync(KK_MODELMAP_FILE, 'utf8');
+        return JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+    } catch { return {}; }
+}
+function duReadModelMap() {
+    try {
+        const raw = fs.readFileSync(DU_MODELMAP_FILE, 'utf8');
+        return JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
+    } catch { return {}; }
+}
+function opReadModelMap() {
+    try {
+        const raw = fs.readFileSync(OP_MODELMAP_FILE, 'utf8');
         return JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
     } catch { return {}; }
 }
@@ -44867,6 +46182,8 @@ function keepaliveInstances() {
         [SK_KEEPALIVE_PORT]: { name: 'SeekAi', spawn: skKeepaliveSpawn },
         [TS_KEEPALIVE_PORT]: { name: 'TrueSOTA', spawn: tsKeepaliveSpawn },
         [KK_KEEPALIVE_PORT]: { name: 'KKtoken', spawn: kkKeepaliveSpawn },
+        [DU_KEEPALIVE_PORT]: { name: 'DuduPlus', spawn: duKeepaliveSpawn },
+        [OP_KEEPALIVE_PORT]: { name: 'OpenPool', spawn: opKeepaliveSpawn },
         [HL_KEEPALIVE_PORT]: { name: 'Hollow', spawn: hlKeepaliveSpawn },
         [JV_KEEPALIVE_PORT]: { name: 'JarvisAI', spawn: jvKeepaliveSpawn },
         [DS_KEEPALIVE_PORT]: { name: 'DeepSeek', spawn: dsKeepaliveSpawn },
@@ -44911,6 +46228,7 @@ function keepaliveInstances() {
         // и ротацию пула по балансу. Без него вкладка регает аккаунты, но генерить не может.
         // 🪤 statusPath — `/healthz`, а не общий keepalive-путь: шим не keepalive-процесс.
         [gazaiRoutes.SHIM_PORT]: { name: 'GAZAI шим', spawn: () => gazaiRoutes.spawnShim(), statusPath: '/healthz' },
+        [LOCAL_LLM_PROXY_PORT]: { name: 'Локальные LLM шлюз', spawn: () => localLlmRoutes.spawnProxy() },
     };
 }
 
@@ -45830,6 +47148,9 @@ const MODEL_TEST_TABLE = {
     sk: { load: skLoad, base: SK_BASE_URL,          headers: SK_CC_HEADERS, protocols: ['messages', 'chat'] },
     ts: { load: tsLoad, base: TS_BASE_URL,          headers: TS_CC_HEADERS, protocols: ['messages', 'chat'] },
     kk: { load: kkLoad, base: KK_BASE_URL,          headers: KK_CC_HEADERS, protocols: ['messages', 'chat'] },
+    du: { load: duLoad, base: DU_BASE_URL,          headers: DU_CC_HEADERS, protocols: ['chat', 'messages'] },
+    // OpenPool - только OpenAI Chat Completions (/v1/messages → 405), поэтому chat.
+    op: { load: opLoad, base: OP_BASE_URL,          headers: OP_CC_HEADERS, protocols: ['chat'] },
     hl: { load: hlLoad, base: HL_BASE_URL,          headers: HL_CC_HEADERS, protocols: ['messages', 'chat', 'responses'] },
     ds: { load: dsLoad, base: DS_BASE_URL,          headers: DS_CC_HEADERS, protocols: ['messages'] },
     opm: { load: opmLoad, base: OPM_BASE_URL,         headers: OPM_CC_HEADERS, protocols: ['messages', 'chat'] },
@@ -45866,6 +47187,7 @@ const MODEL_TEST_TABLE = {
     sr: { load: () => srSessions(), base: SR_BASE_URL + '/v1', headers: {},    protocols: ['messages', 'chat'] },
     hc: { load: () => hcSessions(), base: HC_BASE_URL + '/v1', headers: {},   protocols: ['chat', 'messages'] },
     vyceai: { load: () => vyceaiSessions(), base: 'http://localhost:20131/v1', headers: {}, protocols: ['chat', 'messages'] },
+    loc: { load: () => localLlmRoutes.modelTestSessions(), base: LOCAL_LLM_PROXY_URL + '/v1', headers: {}, protocols: ['messages'], timeoutMs: 120000 },
 };
 function xpLoad() {
     try {
@@ -46502,6 +47824,8 @@ const MONEY_GW = {
     // 🪤 У kktoken host — сам домен: панель и API на одном `kktoken.cc`. Эту же строку
     // keepalive-proxy ищет в GW_BY_HOST по Host апстрима, поэтому байт в байт.
     kk: { tag: 'kktoken',     label: 'KKtoken',     host: 'kktoken.cc',     keyFile: KK_ACTIVE_KEY_FILE, load: kkLoad, save: kkSave, balanceFn: kkBalance, applyFn: kkApplyBalance },
+    du: { tag: 'duduplus',     label: 'DuduPlus',     host: 'api.duduplus.cv',     keyFile: DU_ACTIVE_KEY_FILE, load: duLoad, save: duSave, balanceFn: duBalance, applyFn: duApplyBalance },
+    op: { tag: 'openpool',     label: 'OpenPool',     host: 'openpool.top',     keyFile: OP_ACTIVE_KEY_FILE, load: opLoad, save: opSave, balanceFn: opBalance, applyFn: opApplyBalance },
     hl: { tag: 'hollow',     label: 'Hollow',     host: 'hollow.kz.ci',     keyFile: HL_ACTIVE_KEY_FILE, load: hlLoad, save: hlSave, balanceFn: hlBalance, applyFn: hlApplyBalance },
     jv: { tag: 'jarvis',     label: 'JarvisAI',     host: 'jarvisai.to',     keyFile: JV_ACTIVE_KEY_FILE, load: jvLoad, save: jvSave, balanceFn: jvBalance, applyFn: jvApplyBalance },
     ds: { tag: 'deepseek',     label: 'DeepSeek',     host: 'api.deepseek.com',     keyFile: DS_ACTIVE_KEY_FILE, load: dsLoad, save: dsSave, balanceFn: dsBalance, applyFn: dsApplyBalance },
@@ -47503,6 +48827,7 @@ const server = http.createServer((req, res) => {
     // ── Вкладка Gemini: весь её HTTP тоже живёт в модуле ──────────────────────
     // Модуль не ходит в Google сам — он говорит с локальным сервером вкладки (:20176).
     if (geminiRoutes.handle(req, res)) return;
+    if (localLlmRoutes.handle(req, res)) return;
 
     if (req.method === 'GET' && req.url.split('?')[0] === '/__switch/api/active-feed') {
         try {
@@ -48557,6 +49882,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url === '/__switch/api/go/keepalive/state')  return keepaliveGo.state(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/go/keepalive/config') return keepaliveGo.config(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/kk/keepalive/state')  return keepaliveKk.state(req, res);
+    if (req.method === 'GET'  && req.url === '/__switch/api/du/keepalive/state')  return keepaliveDu.state(req, res);
+    if (req.method === 'GET'  && req.url === '/__switch/api/op/keepalive/state')  return keepaliveOp.state(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/hl/keepalive/state')  return keepaliveHl.state(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/jv/keepalive/state')  return keepaliveJv.state(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/ds/keepalive/state')  return keepaliveDs.state(req, res);
@@ -48585,6 +49912,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url === '/__switch/api/uk/keepalive/state')  return keepaliveUk.state(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/ap/keepalive/state')  return keepaliveAp.state(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/keepalive/config') return keepaliveKk.config(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/du/keepalive/config') return keepaliveDu.config(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/op/keepalive/config') return keepaliveOp.config(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/hl/keepalive/config') return keepaliveHl.config(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/jv/keepalive/config') return keepaliveJv.config(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ds/keepalive/config') return keepaliveDs.config(req, res);
@@ -48631,6 +49960,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/tb/keepalive/latency')) return keepaliveTb.latency(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/go/keepalive/latency')) return keepaliveGo.latency(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/keepalive/latency')) return keepaliveKk.latency(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/du/keepalive/latency')) return keepaliveDu.latency(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/op/keepalive/latency')) return keepaliveOp.latency(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/hl/keepalive/latency')) return keepaliveHl.latency(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/jv/keepalive/latency')) return keepaliveJv.latency(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/ds/keepalive/latency')) return keepaliveDs.latency(req, res);
@@ -48703,6 +50034,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/go/import')   return handleGoImport(req, res);
     // ── KKtoken (восьмая вкладка) — те же 22 роута, что у go ───────────────
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/sessions')) return handleKkSessions(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/du/sessions')) return handleDuSessions(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/op/sessions')) return handleOpSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/hl/sessions')) return handleHlSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/hl/checkin-status')) return handleHlCheckinStatus(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/hl/checkin-events') return handleHlCheckinEvents(req, res);
@@ -48747,6 +50080,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/bai/sessions')) return handleBaiSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uk/sessions')) return handleUkSessions(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/ping'))     return handleKkPing(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/du/ping'))     return handleDuPing(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/op/ping'))     return handleOpPing(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/hl/ping'))     return handleHlPing(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/jv/ping'))     return handleJvPing(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/ds/ping'))     return handleDsPing(req, res);
@@ -48774,6 +50109,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/bai/ping'))     return handleBaiPing(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uk/ping'))     return handleUkPing(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/balance'))  return handleKkBalance(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/du/balance'))  return handleDuBalance(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/op/balance'))  return handleOpBalance(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/hl/balance'))  return handleHlBalance(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/jv/balance'))  return handleJvBalance(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/ds/balance'))  return handleDsBalance(req, res);
@@ -48801,6 +50138,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/bai/balance'))  return handleBaiBalance(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uk/balance'))  return handleUkBalance(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/kk/models'))   return handleKkModels(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/du/models'))   return handleDuModels(req, res);
+    if (req.method === 'GET'  && req.url.startsWith('/__switch/api/op/models'))   return handleOpModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/hl/models'))   return handleHlModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/jv/models'))   return handleJvModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/ds/models'))   return handleDsModels(req, res);
@@ -48837,6 +50176,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/bai/models'))   return handleBaiModels(req, res);
     if (req.method === 'GET'  && req.url.startsWith('/__switch/api/uk/models'))   return handleUkModels(req, res);
     if (req.method === 'GET'  && req.url === '/__switch/api/kk/active-model') return jsonRes(res, 200, { model: kkReadActiveModel() || null });
+    if (req.method === 'GET'  && req.url === '/__switch/api/du/active-model') return jsonRes(res, 200, { model: duReadActiveModel() || null });
+    if (req.method === 'GET'  && req.url === '/__switch/api/op/active-model') return jsonRes(res, 200, { model: opReadActiveModel() || null });
     if (req.method === 'GET'  && req.url === '/__switch/api/hl/active-model') return jsonRes(res, 200, { model: hlReadActiveModel() || null });
     if (req.method === 'GET'  && req.url === '/__switch/api/jv/active-model') return jsonRes(res, 200, { model: jvReadActiveModel() || null });
     if (req.method === 'GET'  && req.url === '/__switch/api/ds/active-model') return jsonRes(res, 200, { model: dsReadActiveModel() || null });
@@ -48864,6 +50205,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url === '/__switch/api/bai/active-model') return jsonRes(res, 200, { model: baiReadActiveModel() || null });
     if (req.method === 'GET'  && req.url === '/__switch/api/uk/active-model') return jsonRes(res, 200, { model: ukReadActiveModel() || null });
     if (req.method === 'GET'  && req.url === '/__switch/api/kk/modelmap') return jsonRes(res, 200, { ok: true, modelMap: kkReadModelMap() });
+    if (req.method === 'GET'  && req.url === '/__switch/api/du/modelmap') return jsonRes(res, 200, { ok: true, modelMap: duReadModelMap() });
+    if (req.method === 'GET'  && req.url === '/__switch/api/op/modelmap') return jsonRes(res, 200, { ok: true, modelMap: opReadModelMap() });
     if (req.method === 'GET'  && req.url === '/__switch/api/hl/modelmap') return jsonRes(res, 200, { ok: true, modelMap: hlReadModelMap() });
     if (req.method === 'GET'  && req.url === '/__switch/api/jv/modelmap') return jsonRes(res, 200, { ok: true, modelMap: jvReadModelMap() });
     if (req.method === 'GET'  && req.url === '/__switch/api/ds/modelmap') return jsonRes(res, 200, { ok: true, modelMap: dsReadModelMap() });
@@ -48892,6 +50235,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET'  && req.url === '/__switch/api/bai/modelmap') return jsonRes(res, 200, { ok: true, modelMap: baiReadModelMap() });
     if (req.method === 'GET'  && req.url === '/__switch/api/uk/modelmap') return jsonRes(res, 200, { ok: true, modelMap: ukReadModelMap() });
     if (req.method === 'POST' && req.url === '/__switch/api/kk/add')       return handleKkAdd(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/du/add')       return handleDuAdd(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/op/add')       return handleOpAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/hl/add')       return handleHlAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/jv/add')       return handleJvAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/jv/autoreg/start')  return handleJvAutoregStart(req, res);
@@ -48923,6 +50268,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/add')       return handleBaiAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/add')       return handleUkAdd(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/key')       return handleKkSetKey(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/du/key')       return handleDuSetKey(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/op/key')       return handleOpSetKey(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/hl/key')       return handleHlSetKey(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/jv/key')       return handleJvSetKey(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ds/key')       return handleDsSetKey(req, res);
@@ -48951,6 +50298,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/key')       return handleBaiSetKey(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/key')       return handleUkSetKey(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/rename')    return handleKkRename(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/du/rename')    return handleDuRename(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/op/rename')    return handleOpRename(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/hl/rename')    return handleHlRename(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/jv/rename')    return handleJvRename(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ds/rename')    return handleDsRename(req, res);
@@ -48978,6 +50327,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/rename')    return handleBaiRename(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/rename')    return handleUkRename(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/delete')    return handleKkDelete(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/du/delete')    return handleDuDelete(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/op/delete')    return handleOpDelete(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/hl/delete')    return handleHlDelete(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/jv/delete')    return handleJvDelete(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ds/delete')    return handleDsDelete(req, res);
@@ -49005,6 +50356,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/delete')    return handleBaiDelete(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/delete')    return handleUkDelete(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/activate')  return handleKkActivate(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/du/activate')  return handleDuActivate(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/op/activate')  return handleOpActivate(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/hl/activate')  return handleHlActivate(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/jv/activate')  return handleJvActivate(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ds/activate')  return handleDsActivate(req, res);
@@ -49032,6 +50385,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/activate')  return handleBaiActivate(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/activate')  return handleUkActivate(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/set-model') return handleKkSetModel(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/du/set-model') return handleDuSetModel(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/op/set-model') return handleOpSetModel(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/hl/set-model') return handleHlSetModel(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/jv/set-model') return handleJvSetModel(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ds/set-model') return handleDsSetModel(req, res);
@@ -49059,6 +50414,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/set-model') return handleBaiSetModel(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/set-model') return handleUkSetModel(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/set-balance') return handleKkSetBalance(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/du/set-balance') return handleDuSetBalance(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/op/set-balance') return handleOpSetBalance(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/hl/set-balance') return handleHlSetBalance(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/jv/set-balance') return handleJvSetBalance(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ds/set-balance') return handleDsSetBalance(req, res);
@@ -49100,6 +50457,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bd/map-profiles') return handleBdMapProfiles(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/nv/map-profiles') return handleNvMapProfiles(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/modelmap')  return handleKkModelMap(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/du/modelmap')  return handleDuModelMap(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/op/modelmap')  return handleOpModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/hl/modelmap')  return handleHlModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/jv/modelmap')  return handleJvModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ds/modelmap')  return handleDsModelMap(req, res);
@@ -49119,6 +50478,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/dc/modelmap')  return handleDcModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/cp/modelmap')  return handleCpModelMap(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/session/open') return handleKkSessionOpen(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/du/session/open') return handleDuSessionOpen(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/op/session/open') return handleOpSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/hl/session/open') return handleHlSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/jv/session/open') return handleJvSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ds/session/open') return handleDsSessionOpen(req, res);
@@ -49153,6 +50514,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/session/open') return handleBaiSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/session/open') return handleUkSessionOpen(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/share')    return handleKkShare(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/du/share')    return handleDuShare(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/op/share')    return handleOpShare(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/hl/share')    return handleHlShare(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/jv/share')    return handleJvShare(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ds/share')    return handleDsShare(req, res);
@@ -49180,6 +50543,8 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/__switch/api/bai/share')    return handleBaiShare(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/uk/share')    return handleUkShare(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/kk/import')   return handleKkImport(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/du/import')   return handleDuImport(req, res);
+    if (req.method === 'POST' && req.url === '/__switch/api/op/import')   return handleOpImport(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/hl/import')   return handleHlImport(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/jv/import')   return handleJvImport(req, res);
     if (req.method === 'POST' && req.url === '/__switch/api/ds/import')   return handleDsImport(req, res);
@@ -49620,7 +50985,7 @@ if (req.method === 'POST' && req.url === '/__switch/api/custom/scan')           
     // в этой строке (nova - с 17.09). Добавлены обе; класс закрыт утверждением в
     // `tools/check-autorotate.js` §18, которое сверяет ВЕСЬ реестр, а не одну `od`.
     {
-        const m = /^\/__switch\/api\/(ar|go|tb|xp|jw|sk|ts|kk|hl|jv|ds|opm|ns|iw|mb|tq|uc|xc|fg|kv|tr|pm|vn|dc|cp|ab|fx|ls|nv|ap|hn|ak|rm|od|bd)\/(rotate|auto\/status|auto\/start|auto\/stop)$/.exec(req.url || '');
+        const m = /^\/__switch\/api\/(ar|go|tb|xp|jw|sk|ts|kk|du|op|hl|jv|ds|opm|ns|iw|mb|tq|uc|xc|fg|kv|tr|pm|vn|dc|cp|ab|fx|ls|nv|ap|hn|ak|rm|od|bd)\/(rotate|auto\/status|auto\/start|auto\/stop)$/.exec(req.url || '');
         if (m) {
             const [, p, what] = m;
             if (what === 'rotate') {
@@ -50190,7 +51555,7 @@ if (req.method === 'POST' && req.url === '/__switch/api/custom/scan')           
             // вкладкой «Свои прокси»: её `proxies-tab.js` и `.css` попали в исключение не
             // сразу, и сделанное в них было не проверить перезагрузкой. Дописывая вкладку
             // с внешними файлами - дописывай сюда её префикс.
-            const FRESH_PREFIXES = ['models-tab', 'api-gateway-tab', 'model-publication', 'model-test', 'proxies-tab', 'media-tab', 'google-tab', 'gemini-tab', 'a6api-tab'];
+            const FRESH_PREFIXES = ['models-tab', 'api-gateway-tab', 'model-publication', 'model-test', 'proxies-tab', 'media-tab', 'google-tab', 'gemini-tab', 'a6api-tab', 'local-llm-tab'];
             const name = parts[parts.length - 1];
             const fresh = FRESH_PREFIXES.some(p => name.startsWith(p));
             res.writeHead(200, {

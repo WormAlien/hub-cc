@@ -59,6 +59,7 @@ const PROVIDERS = {
   ourtoken:       { label: 'Ourtoken',       file: 'ourtoken-sessions.json' },
   conduit:        { label: 'Conduit' },
   gemini:         { label: 'Gemini' },
+  local:          { label: 'Локальные LLM', kind: 'local' },
   custom:         { label: 'Custom' },
   official:       { label: 'Официальный Claude' },
 };
@@ -118,6 +119,14 @@ function resolveBalance(bk, { routingDir, secretDir }) {
     balance: 'н/д', unit: null, tone: 'unknown',
     pool: null, account: null, accounts: 0,
   };
+
+  if (meta.kind === 'local') {
+    return {
+      label: meta.label,
+      balance: '∞', unit: 'локально', tone: null,
+      pool: '∞', account: '∞', accounts: 1,
+    };
+  }
 
   if (meta.kind === 'a6api') {
     const j = readJsonSafe(path.join(secretDir, 'a6api-balance.json'));

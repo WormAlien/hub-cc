@@ -17,15 +17,17 @@ const path = require('path');
 
 const ROUTING = path.join(__dirname, '..', 'routing');
 
-// Живые денежные шлюзы. XPeach в списке нет намеренно — он легаси (см. память
-// проекта: «живых денежных шлюзов четыре»), и его остатки в сумму не идут.
+// Живые денежные шлюзы.
 const POOLS = [
     { id: 'ar', file: 'agentrouter-sessions.json', name: 'AgentRouter' },
     { id: 'go', file: 'gorouter-sessions.json', name: 'GoRouter' },
     { id: 'jw', file: 'justwoker-sessions.json', name: 'JustWoker' },
     { id: 'tb', file: 'tabi-sessions.json', name: 'Tabi Token' },
+    { id: 'xp', file: 'xpeach-sessions.json', name: 'XPeach' },
     // KKtoken (31.08) — восьмой шлюз, деньги живые, значит идёт в сумму шапки.
     { id: 'kk', file: 'kktoken-sessions.json', name: 'KKtoken' },
+    { id: 'du', file: 'duduplus-sessions.json', name: 'DuduPlus' },
+    { id: 'op', file: 'openpool-sessions.json', name: 'OpenPool', noMoney: true },
     { id: 'hl', file: 'hollow-sessions.json', name: 'Hollow' },
     { id: 'jv', file: 'jarvis-sessions.json', name: 'JarvisAI' },
     { id: 'ds', file: 'deepseek-sessions.json', name: 'DeepSeek' },

@@ -235,7 +235,56 @@ function collapseModelMapCard(lines) {
     // Закрывающий тег карточки — теперь `</details>`. Индексы сдвинуты на +1 вставкой.
     const closeIdx = end + 1;
     out[closeIdx] = out[closeIdx].replace(/^(\s*)<\/div>/, '$1</details>');
+    // Перемещаем свёрнутый блок modelmap ПОСЛЕ `#<p>-models`, как на современных вкладках
+    // (fxqidian/xpeach/freegg), чтобы модели были выше сгиба страницы.
+    const detailsBlock = out.slice(idx, closeIdx + 1);
+    const modelsOpenRe = /^\s*<div id="([a-z]+)-models"[^>]*>\s*$/;
+    const mIdx = out.findIndex((l, i) => i > closeIdx && modelsOpenRe.test(l));
+    if (mIdx >= 0) {
+        let mDepth = 0, mEnd = -1;
+        for (let i = mIdx; i < out.length; i++) {
+            const opens = (out[i].match(/<div/g) || []).length;
+            const closes = (out[i].match(new RegExp('</div>', 'g')) || []).length;
+            mDepth += opens - closes;
+            if (mDepth === 0) { mEnd = i; break; }
+        }
+        if (mEnd >= 0) {
+            out.splice(mEnd + 1, 0, '', ...detailsBlock);
+            out.splice(idx, closeIdx - idx + 1);
+        }
+    }
     return out;
+}
+
+// Чистим клонированную панель (точка 2.2) под флаги цели:
+// - ref: false -> убираем унаследованный ?aff=... из ссылок на хост;
+// - github: false -> убираем кнопки `🔗 Профили` и `🐙 из менеджера`;
+// - убираем чужую kktoken-подпись про «23 модели / только /v1/responses / гранта нет».
+function sanitizeClonedPanel(lines, dst) {
+    let out = collapseModelMapCard(lines);
+    if (!dst.ref) {
+        out = out.map(l => l.replace(/\?aff=[^"'&\s<]+/g, '').replace(/\s*data-ref-link="[^"]+"/g, ''));
+    }
+    if (!dst.github) {
+        out = out.filter(l => !l.includes(`onclick="${dst.p}MapProfiles()"`) && !l.includes(`newapiAddPickGithub('${dst.p}')`));
+    }
+    out = out.map(l => {
+        if (l.includes('площадка отдаёт <b>только') && l.includes('/v1/responses')) {
+            return l.replace(new RegExp(' · каталог <b>23 модели</b>[\s\S]*?панель платная'), '');
+        }
+        return l;
+    });
+    return out;
+}
+
+// Для nonSkKey-площадок: меняем хардкод `prompt(msg, 'sk-')` и `!/^sk-/.test(newKey)`
+// на нейтральный `prompt(msg, '')` и `if (!isRealKey(newKey))` (требование точки 2.21).
+function sanitizeClonedJs(lines, dst) {
+    if (!dst.nonSkKey) return lines;
+    return lines.map(l => l
+        .replace(new RegExp("prompt\(msg,\s*'sk-'\)", 'g'), "prompt(msg, '')")
+        .replace(new RegExp('if\s*\(!/\^sk-/\.test\(newKey\)\)', 'g'), 'if (!isRealKey(newKey))')
+        .replace(/Ключ не похож на sk-…/g, 'Ключ не похож на рабочий…'));
 }
 
 // Пустая тир-карта: «как есть». Пишется при создании файла точки 3.9, чтобы новая
@@ -1411,7 +1460,8 @@ function applyPoint(point, rule, src, dst, pairs, files, spec) {
     // Блок маппинга тиров в панели вкладки — свёрнутый `<details>` (правило владельца
     // 12.12.2026). Делается ПОСЛЕ построчных замен: трансформация многстрочная, ей нужен
     // весь регион, а не одна строка.
-    if (point.id === '2.2') p.lines = collapseModelMapCard(p.lines);
+    if (point.id === '2.2') p.lines = sanitizeClonedPanel(p.lines, dst);
+    if (point.id === '2.14') p.lines = sanitizeClonedJs(p.lines, dst);
     p.note = `${span}, строк ${region.end - start + 1}`;
     if (region.adjusted) {
         p.note = `lines:${region.adjusted.from} → ${region.adjusted.to} (счётчик устарел, граница взята по структуре)`;
@@ -1831,4 +1881,4 @@ function main() {
 // функции отсюда, и без этой развилки импорт выполнял бы `main()` с чужим argv.
 if (require.main === module) process.exit(main());
 
-module.exports = { validateOnboarding, renderOnboardingWrapper, subst, xForm, tokenPairs, toTarget, loadConfig, specFiles, foreignMarkers, codeArtifacts, nestedEntries, checkHtmlStructure, checkInlineScripts, regionBalance, looksLikeJs, regionEndVerdict, nearestSealedEnd, extractRegion, flagsOff, relaxedNeedles, claimComments, portAudit, portConflicts, portGuard, keyGuard, collapseModelMapCard, emptyModelMap };
+module.exports = { validateOnboarding, renderOnboardingWrapper, subst, xForm, tokenPairs, toTarget, loadConfig, specFiles, foreignMarkers, codeArtifacts, nestedEntries, checkHtmlStructure, checkInlineScripts, regionBalance, looksLikeJs, regionEndVerdict, nearestSealedEnd, extractRegion, flagsOff, relaxedNeedles, claimComments, portAudit, portConflicts, portGuard, keyGuard, collapseModelMapCard, sanitizeClonedPanel, sanitizeClonedJs, emptyModelMap };

@@ -1003,6 +1003,10 @@ elif [ "$provider" = "truesota" ] && [ -f "$ROUTING/truesota-sessions.json" ]; t
     gauge_from_balance_cache "$ROUTING/truesota-sessions.json" "$PROF/.claude/truesota-active-key.txt" "ts/balance" 90
 elif [ "$provider" = "kktoken" ] && [ -f "$ROUTING/kktoken-sessions.json" ]; then
     gauge_from_balance_cache "$ROUTING/kktoken-sessions.json" "$PROF/.claude/kktoken-active-key.txt" "kk/balance" 90
+elif [ "$provider" = "duduplus" ] && [ -f "$ROUTING/duduplus-sessions.json" ]; then
+    gauge_from_balance_cache "$ROUTING/duduplus-sessions.json" "$PROF/.claude/duduplus-active-key.txt" "du/balance" 90
+elif [ "$provider" = "openpool" ] && [ -f "$ROUTING/openpool-sessions.json" ]; then
+    gauge_from_balance_cache "$ROUTING/openpool-sessions.json" "$PROF/.claude/openpool-active-key.txt" "op/balance" 90
 elif [ "$provider" = "hollow" ] && [ -f "$ROUTING/hollow-sessions.json" ]; then
     gauge_from_balance_cache "$ROUTING/hollow-sessions.json" "$PROF/.claude/hollow-active-key.txt" "hl/balance" 90
 elif [ "$provider" = "jarvis" ] && [ -f "$ROUTING/jarvis-sessions.json" ]; then

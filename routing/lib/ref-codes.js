@@ -32,6 +32,10 @@ const SHAPES = {
     // KKtoken (2026-08-31) — New API, форма как у остальных: `/sign-up?aff=`.
     // Хост без поддомена: панель и шлюз оба на `kktoken.cc`.
     kktoken:     { host: 'kktoken.cc',        path: '/sign-up?aff=',  label: 'KKtoken' },
+    // OpenPool — форма СВОЯ: рефка ловится на КОРНЕ `/?ref=<код>` (бандл сайта:
+    // `new URLSearchParams(location.search).get("ref")` → localStorage `op-ref`,
+    // затем уходит в `GET /api/guard?ref=`). `/sign-up?aff=` не существует.
+    openpool:     { host: 'openpool.top',        path: '/?ref=',         label: 'OpenPool' },
     // Nous (2026-12-12) — форма СВОЯ: `/r/<код>`, как у Premier, а не `/sign-up?aff=`
     // эталона. Проверено живой ссылкой владельца: `https://nousai.site/r/hnhaapbe` → 200
     // («You're invited · Nous»); `/r/hnhaapbe/x` → 404. Хост — панель `nousai.site`.
@@ -137,12 +141,8 @@ const SHAPES = {
     // в «Настройках»; чтобы её можно было открыть, нужен `tuzi/open-session.js`.
     // Авторега — решение владельца 15.09: не трогать (грант ~$0.10 на аккаунт).
     tuzi:        { host: 'api.tu-zi.com',     path: '/register?aff=', label: 'Tu-zi' },
-    // 🪤 XPeach — ЛЕГАСИ (решение владельца 2026-08-22): все ключи `403 banned`,
-    // регистрация не проходит, вкладка живёт в скрытой группе «Чтим память».
-    // Из резолва его не убираем — `xpeach/open-session.js` по-прежнему просит url(),
-    // — но в списки UI он попадать НЕ должен: настраивать рефку мёртвого шлюза
-    // бессмысленно, а строка в настройках выглядит как живой шлюз. Отсюда `legacy`.
-    xpeach:      { host: 'xpeach.codes',      path: '/sign-up?aff=',  label: 'XPeach', legacy: true },
+    // XPeach (xpeach.codes) - выведен из легаси 2026-12-25, рефка владельца dC5d.
+    xpeach:      { host: 'xpeach.codes',      path: '/sign-up?aff=',  label: 'XPeach' },
     // SmailPro (2026-10-28) — не имеет формы регистрации с реф-кодом, работает через
     // Sonjj API (https://sonjj.com/docs/?brand=smailpro.com): POST /temporary-email
     // создаёт ящик, затем ThreeRouter регистрация через браузер с обычным реф-кодом.

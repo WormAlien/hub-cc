@@ -461,6 +461,14 @@ kktoken/profiles/
 kktoken/sessions/
 kktoken/gh-sessions/
 routing/kktoken-sessions.json
+duduplus/profiles/
+duduplus/sessions/
+duduplus/gh-sessions/
+routing/duduplus-sessions.json
+# OpenPool: профили браузера и снимки сессии (куки) + ключи пула. Всё в .gitignore.
+openpool/profiles/
+openpool/sessions/
+routing/openpool-sessions.json
 routing/hollow-sessions.json
 routing/jarvis-sessions.json
 routing/deepseek-sessions.json
@@ -876,3 +884,8 @@ routing/jarvis-turns.json
 # Кэш квот Nous: `nous/open-session.js` кладёт сюда окна кабинета, пока окно открыто
 # (по занятому профилю куки не читаются). Данные аккаунта - не в git.
 nous/usage-cache/
+
+# Локальные LLM (Strata): пользовательский конфиг эндпоинтов/ключей/PID и кеш тестов
+routing/local-llm.json*
+routing/loc-model-tests-cache.json*
+

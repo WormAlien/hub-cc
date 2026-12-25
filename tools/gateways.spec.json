@@ -37,7 +37,8 @@
     "hubBalance": "internal/hub-balance.js",
     "gitignore": ".gitignore",
     "githubSession": "routing/lib/github-session.js",
-    "statusline": "routing/statusline-autoreger.sh"
+    "statusline": "routing/statusline-autoreger.sh",
+    "modelTestVendor": "routing/vendor/model-test.js"
   },
   "points": [
     {
@@ -1082,6 +1083,18 @@
       "file": "backend",
       "kind": "must",
       "expect": "/__switch/api/mt/"
+    },
+    {
+      "id": "2.22",
+      "title": "Тест модели (UI): запись в REG (vendor/model-test.js)",
+      "file": "modelTestVendor",
+      "kind": "must-any",
+      "note": "Канон 23.12.2026: универсальная кнопка «▶ Тест» в чипе рисуется только если провайдер есть в REG (routing/vendor/model-test.js) или у вкладки свой модуль (SKIP: xingchi, jarvis). Без этой записи 1.36 в бэкенде есть, а кнопка в UI не появляется — грабля 25.12 на openpool и duduplus.",
+      "any": [
+        "%full%: ['%p%', '%full%'],",
+        "SKIP = new Set(['%full%'",
+        ", '%full%']);"
+      ]
     }
   ],
   "_source": "kktoken",
@@ -1401,6 +1414,12 @@
     },
     "1.36": {
       "ref": "%p%: { load: %p%Load,"
+    },
+    "2.22": {
+      "mode": "inline",
+      "ref": "%full%: ['%p%', '%full%'],",
+      "find": "%full%: ['%p%', '%full%'],",
+      "add": " %full%: ['%p%', '%full%'],"
     }
   }
 }

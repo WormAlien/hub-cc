@@ -69,6 +69,16 @@ $perPort = @{
   # the gateway answers 404 on every request.
   20161 = @{ UPSTREAM = 'https://kktoken.cc'; KEY_FILE = "$profileDir\.claude\kktoken-active-key.txt";
              MODELMAP_FILE = (Join-Path $dir 'kktoken-modelmap.json') }
+  20206 = @{ UPSTREAM = 'https://api.duduplus.cv'; KEY_FILE = "$profileDir\.claude\duduplus-active-key.txt";
+             MODELMAP_FILE = (Join-Path $dir 'duduplus-modelmap.json') }
+  # OpenPool: OpenAI-only gateway (/v1/messages -> 405). Keepalive talks to the
+  # Anthropic-to-OpenAI converter on :20205, which is spawned below if absent.
+  20204 = @{ UPSTREAM = 'http://127.0.0.1:20205'; KEY_FILE = "$profileDir\.claude\openpool-active-key.txt";
+             SESSIONS_FILE = (Join-Path $dir 'openpool-sessions.json');
+             MODELMAP_FILE = (Join-Path $dir 'openpool-modelmap.json');
+             LOCAL_EXACT_ADAPTER = '1'; ABUSE_HUB_LOCAL_HOP_KEY_FILE = "$profileDir\.secrets\abuse-hub-local-hop.key";
+             CUSTOM_PROVIDER_ID = 'openpool'; CUSTOM_PROVIDER_NAME = 'OpenPool';
+             ROTATE_PROVIDER = 'op'; MAX_HEDGES = '0' }
   20203 = @{ UPSTREAM = 'https://hollow.kz.ci'; KEY_FILE = "$profileDir\.claude\hollow-active-key.txt";
              MODELMAP_FILE = (Join-Path $dir 'hollow-modelmap.json') }
   # 🪤 Апстрим - СВОЙ КОНВЕРТЕР, а не корень площадки: JarvisAI понимает только
@@ -219,6 +229,17 @@ if ($Port -eq 20182 -and -not (Get-NetTCPConnection -LocalPort 20183 -State List
   for ($i = 0; $i -lt 40; $i++) {
     Start-Sleep -Milliseconds 250
     if (Get-NetTCPConnection -LocalPort 20183 -State Listen -ErrorAction SilentlyContinue) { break }
+  }
+}
+
+if ($Port -eq 20204 -and -not (Get-NetTCPConnection -LocalPort 20205 -State Listen -ErrorAction SilentlyContinue)) {
+  $opCfg = Join-Path $profileDir '.claude\openpool-openai-proxy.json'
+  @{ port = 20205; upstream = 'https://openpool.top/v1'; keyFile = "$profileDir\.claude\openpool-active-key.txt"; modelMap = @{}; providerId = 'openpool'; providerName = 'OpenPool'; localHopSecretPath = "$profileDir\.secrets\abuse-hub-local-hop.key" } |
+    ConvertTo-Json | Set-Content -Path $opCfg -Encoding UTF8
+  Start-Process -FilePath $node -ArgumentList "`"$(Join-Path $dir 'custom-openai-proxy.js')`"", "`"$opCfg`"" -WorkingDirectory $dir -WindowStyle Hidden
+  for ($i = 0; $i -lt 40; $i++) {
+    Start-Sleep -Milliseconds 250
+    if (Get-NetTCPConnection -LocalPort 20205 -State Listen -ErrorAction SilentlyContinue) { break }
   }
 }
 

@@ -1,0 +1,5 @@
+{
+  "opus": "gpt-6.3-astra",
+  "sonnet": "glm-5.4",
+  "haiku": "deepseek-v4-flash"
+}

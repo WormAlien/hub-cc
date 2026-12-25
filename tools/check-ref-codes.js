@@ -28,7 +28,7 @@ const WAS = {
     justwoker: 'https://api.justwoker.icu/sign-up?aff=IFYf',
     seekai: 'https://seekai.cc/sign-up?aff=prEx',
     tabi: 'https://tabitoken.com/sign-up?aff=cUG3',
-    xpeach: 'https://xpeach.codes/sign-up?aff=0lre',
+    xpeach: 'https://xpeach.codes/sign-up?aff=dC5d',
 };
 
 console.log('\n== check-ref-codes: реф-коды в одной точке ==\n');
@@ -47,7 +47,7 @@ if (rc) {
         // добраны 31.10: шлюзы заведены раньше, а список не пополнялся, и проверка
         // краснела на ровном месте - ровно тот дрейф, о котором предупреждает коммент выше.
         'artbloom', 'budsin', 'fxqidian', 'kvotum', 'lsapi', 'premier', 'smailpro', 'threerouter'];
-    const LEGACY = ['seekai', 'truesota', 'xpeach'];
+    const LEGACY = ['seekai', 'truesota'];
     const diff = (got, want) => 'лишние: ' + got.filter((p) => !want.includes(p)).join(', ')
         + ' | пропали: ' + want.filter((p) => !got.includes(p)).join(', ');
     const live = [...(rc.ACTIVE_PROVIDERS || [])].sort();
@@ -69,8 +69,8 @@ if (rc) {
     // `claude-opus-5` и `claude-opus-5-thinking`, остальные 16 моделей каталога это реселл
     // Kiro. Резолв для всех трёх обязан остаться — `<prov>/open-session.js` просит url().
     chk(Array.isArray(rc.ACTIVE_PROVIDERS), 'ACTIVE_PROVIDERS экспортирован');
-    chk(rc.ACTIVE_PROVIDERS && !rc.ACTIVE_PROVIDERS.includes('xpeach'),
-        'XPeach НЕ в живом наборе — легаси, в настройках ему места нет');
+    chk(rc.ACTIVE_PROVIDERS && rc.ACTIVE_PROVIDERS.includes('xpeach'),
+        'XPeach в живом наборе - выведен из легаси');
     chk(rc.ACTIVE_PROVIDERS && !rc.ACTIVE_PROVIDERS.includes('seekai'),
         'SeekAi НЕ в живом наборе — легаси с 24.08');
     chk(rc.ACTIVE_PROVIDERS && !rc.ACTIVE_PROVIDERS.includes('truesota'),
@@ -176,7 +176,7 @@ console.log('\n── routing/proxy-dashboard.html ──');
         chk(s.includes(`data-ref-link="${p}"`), 'помечена ссылка ' + p);
     }
     chk(s.includes('id="ref-codes-box"'), 'секция 💩 есть в «Настройках»');
-    chk(!/\['agentrouter'[^\]]*'xpeach'\]/.test(s), 'в фолбэк-списке 💩 нет xpeach (легаси)');
+    chk(/\['agentrouter'[^\]]*'xpeach'\]/.test(s), 'в фолбэк-списке 💩 есть xpeach (выведен из легаси)');
     chk(/<summary[\s\S]{0,200}💩/.test(s), 'заголовок секции — свёрнутый 💩 (details/summary)');
     chk(s.includes('id="ref-codes-rows"'), 'контейнер полей есть');
     chk(/function applyRefLinks/.test(s), 'applyRefLinks объявлена');

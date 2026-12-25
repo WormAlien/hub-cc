@@ -164,12 +164,18 @@ let poolKeyLogged = '';                       // чтобы «взял из пу
 // Предпочитаем наибольший остаток, исключаем уже опробованные и мёртвые.
 function spareKeyFromRows(rows, current, tried, opts = {}) {
     const avoidGroup = opts.notGroup ? String(opts.notGroup) : '';
+    const avoidGroups = opts.notGroups instanceof Set ? opts.notGroups
+        : Array.isArray(opts.notGroups) ? new Set(opts.notGroups.map(String)) : null;
     const onlyGroup = opts.onlyGroup ? String(opts.onlyGroup) : '';
+    const onlyGroups = opts.onlyGroups instanceof Set ? opts.onlyGroups
+        : Array.isArray(opts.onlyGroups) ? new Set(opts.onlyGroups.map(String)) : null;
     const filtered = (rows || []).filter(x => x && x.api_key && String(x.api_key).trim() && x.status !== 'dead'
         // Группа аккаунта в пуле появляется из /api/user/self (см. дашборд).
-        // Неизвестная группа не исключается: отсекаем только доказанно неподходящую.
+        // Неизвестная группа не исключается при avoid, но при onlyGroups отбираем явно подходящие.
         && !(avoidGroup && x.group === avoidGroup)
-        && !(onlyGroup && x.group !== onlyGroup));
+        && !(avoidGroups && x.group && avoidGroups.has(String(x.group)))
+        && !(onlyGroup && x.group !== onlyGroup)
+        && !(onlyGroups && onlyGroups.size && !onlyGroups.has(String(x.group || ''))));
     const keys = [...new Set(filtered.map(x => String(x.api_key).trim()))]
         .filter(k => k !== current && !(tried && tried.has(k)));
     if (!keys.length) return '';
@@ -209,29 +215,31 @@ function arGroupPolicy() {
         return arGroupPolicyCache.data;
     } catch { return { enabled: false }; }
 }
-// Каталог моделей группы default (кэш 5 минут). Пока не загружен — только глубокий
-// фолбэк по имени `deepseek` (замер: единственная модель default).
-const arDefaultModels = { ids: null, at: 0, fetching: false };
-function arDefaultGroupHas(model) {
+// Каталог моделей по группам пула AgentRouter (кэш 5 минут на группу).
+// Замер 25.12.2026: `core` отдаёт deepseek/gemini, а `gpt-6.3-astra` есть только в `core1`
+// (позже апстрим может добавить её и на `core`, и на другие группы). Поэтому вместо жёсткого
+// списка групп кешируем `/v1/models` по одному живому ключу на каждую группу из пула и
+// выбираем аккаунт из тех групп, где модель реально есть в каталоге.
+const AR_GROUP_CATALOG_TTL_MS = 300_000;
+const arGroupModels = new Map(); // group -> { ids: Set<string>, at: number, fetching: boolean }
+function arGroupsForModelFromCache(model, groupMap = arGroupModels) {
     const bare = String(model || '').replace(/\s*\[[^\]]*\]\s*$/, '').trim();
-    if (!bare || needsCoreGroup(bare)) return false;
-    if (arDefaultModels.ids) {
-        if (Date.now() - arDefaultModels.at > 300_000) refreshArDefaultModels();
-        return arDefaultModels.ids.has(bare);
+    if (!bare) return null;
+    const allowed = new Set();
+    let anyLoaded = false;
+    for (const [group, entry] of groupMap.entries()) {
+        if (!entry || !entry.ids) continue;
+        anyLoaded = true;
+        if (entry.ids.has(bare)) allowed.add(group);
     }
-    refreshArDefaultModels();
-    return /^deepseek/i.test(bare);
+    return anyLoaded ? allowed : null;
 }
-function refreshArDefaultModels() {
-    if (arDefaultModels.fetching || !SESSIONS_FILE) return;
-    let key = '';
-    try {
-        const row = activeKeyLib.poolAccounts(SESSIONS_FILE)
-            .find(x => x && x.api_key && String(x.api_key).trim() && x.status !== 'dead' && x.group === 'default');
-        key = row ? String(row.api_key).trim() : '';
-    } catch { /* пул недоступен */ }
-    if (!key) return;
-    arDefaultModels.fetching = true;
+function refreshArGroupCatalog(group, key) {
+    if (!group || !key || IS_SELFTEST) return;
+    let entry = arGroupModels.get(group);
+    if (!entry) { entry = { ids: null, at: 0, fetching: false }; arGroupModels.set(group, entry); }
+    if (entry.fetching) return;
+    entry.fetching = true;
     try {
         const req = upRequester({
             hostname: upstream.hostname,
@@ -249,24 +257,76 @@ function refreshArDefaultModels() {
                     const doc = JSON.parse(Buffer.concat(chunks).toString('utf8'));
                     const list = Array.isArray(doc.data) ? doc.data : [];
                     const ids = list.map((x) => String((x && (x.id || x.name)) || x || '')).filter(Boolean);
-                    if (ids.length) { arDefaultModels.ids = new Set(ids); arDefaultModels.at = Date.now(); }
-                } catch (e) { /* каталог default недоступен — остаётся фолбэк по имени */ }
-                arDefaultModels.fetching = false;
+                    if (ids.length) { entry.ids = new Set(ids); entry.at = Date.now(); }
+                } catch (e) { /* каталог группы недоступен — остаётся прежний кэш */ }
+                entry.fetching = false;
             });
-            res.on('error', () => { arDefaultModels.fetching = false; });
+            res.on('error', () => { entry.fetching = false; });
         });
         req.on('timeout', () => { req.destroy(new Error('timeout')); });
-        req.on('error', () => { arDefaultModels.fetching = false; });
+        req.on('error', () => { entry.fetching = false; });
         req.end();
-    } catch (e) { arDefaultModels.fetching = false; }
+    } catch (e) { entry.fetching = false; }
 }
-// Куда брать ключ для модели при повторах: gemini/astra — вне default; модель, доступная
-// на default (при включённой политике), — только default; иначе — общий пул.
-function spareKeyOptsFor(model) {
+function isAgentRouterInstance() {
+    return AGENTROUTER_UPSTREAM || /^(?:ar|agentrouter)$/i.test(String(process.env.ROTATE_PROVIDER || ''));
+}
+function ensureArGroupCatalogs(force = false) {
+    if (!isAgentRouterInstance() || !SESSIONS_FILE || IS_SELFTEST) return;
+    let rows = [];
+    try { rows = activeKeyLib.poolAccounts(SESSIONS_FILE) || []; } catch { return; }
+    const perGroup = new Map();
+    for (const x of rows) {
+        if (!x || !x.api_key || !String(x.api_key).trim() || x.status === 'dead') continue;
+        const g = x.group ? String(x.group) : '';
+        if (!g || perGroup.has(g)) continue;
+        perGroup.set(g, String(x.api_key).trim());
+    }
+    const now = Date.now();
+    for (const [g, key] of perGroup.entries()) {
+        const entry = arGroupModels.get(g);
+        if (force || !entry || !entry.ids || now - entry.at > AR_GROUP_CATALOG_TTL_MS) {
+            refreshArGroupCatalog(g, key);
+        }
+    }
+}
+function arDefaultGroupHas(model, groupMap = arGroupModels) {
     const bare = String(model || '').replace(/\s*\[[^\]]*\]\s*$/, '').trim();
+    if (!bare) return false;
+    if (groupMap === arGroupModels) ensureArGroupCatalogs(false);
+    const entry = groupMap.get('default');
+    if (entry && entry.ids) return entry.ids.has(bare);
+    if (needsCoreGroup(bare)) return false;
+    return /^deepseek/i.test(bare);
+}
+// Куда брать ключ для ЛЮБОЙ модели AgentRouter при старте и повторах:
+// - определяем группы динамически по живому `/v1/models` каждой группы пула (TTL 5 мин);
+// - если включена групповая политика и модель есть в `default` — предпочитаем `default`
+//   (включая случай, когда шлюз откроет Astra/Gemini на default);
+// - иначе берём любые группы из кэша, где модель реально есть (сейчас `core1`, завтра
+//   `core` + `core1` + `default` или новая группа — без хардкода);
+// - пока кэш не прогрет — безопасный фолбэк: для gemini/astra вне default, для default-политики default.
+function spareKeyOptsFor(model, opts = {}) {
+    const bare = String(model || '').replace(/\s*\[[^\]]*\]\s*$/, '').trim();
+    const groupMap = opts.groupMap || arGroupModels;
+    const isAr = opts.isAr !== undefined ? opts.isAr : isAgentRouterInstance();
+    const policyOn = opts.policyEnabled !== undefined ? opts.policyEnabled : (isAr && arGroupPolicy().enabled);
+    if (!bare) return {};
+    const allowed = arGroupsForModelFromCache(bare, groupMap);
+    if (allowed && allowed.size) {
+        if (policyOn && allowed.has('default')) return { onlyGroup: 'default' };
+        return { onlyGroups: allowed };
+    }
     if (needsCoreGroup(bare)) return { notGroup: 'default' };
-    if (AGENTROUTER_UPSTREAM && arGroupPolicy().enabled && arDefaultGroupHas(bare)) return { onlyGroup: 'default' };
+    if (policyOn && arDefaultGroupHas(bare, groupMap)) return { onlyGroup: 'default' };
     return {};
+}
+function arModelMissingInGroup(model, group, groupMap = arGroupModels) {
+    const bare = String(model || '').replace(/\s*\[[^\]]*\]\s*$/, '').trim();
+    if (!bare || !group) return false;
+    const entry = groupMap.get(String(group));
+    if (entry && entry.ids) return !entry.ids.has(bare);
+    return needsCoreGroup(bare) && String(group) === 'default';
 }
 
 // 🔀 Раскидка основных запросов по живым ключам пула (KEY_SPREAD=1, включается env'ом
@@ -2526,6 +2586,8 @@ const GW_BY_HOST = {
   'seekai.cc': 'sk',
   'true-sota.com': 'ts',
   'kktoken.cc': 'kk',
+  'api.duduplus.cv': 'du',
+  'openpool.top': 'op',
   'hollow.kz.ci': 'hl',
   'jarvisai.to': 'jv',
   'api.deepseek.com': 'ds',
@@ -2582,10 +2644,10 @@ const GW_BY_HOST = {
 const CUSTOM_IDS_WITH_MONEY_GW = new Set([
   'uncensoredlabs', 'xingchi', 'freegg', 'kvotum', 'odyssey', 'premier', 'vani', 'dacall',
   'cleanapis', 'artbloom', 'fxqidian', 'lsapi', 'budsin', 'nova', 'threerouter', 'apinex',
-  'aipm', 'aikeysapi', 'hcnsec', 'getunikey', 'bai', 'jarvis',
+  'aipm', 'aikeysapi', 'hcnsec', 'getunikey', 'bai', 'jarvis', 'openpool',
 ]);
 const PROVIDER_KEY_BY_CUSTOM_ID = {
-  uncensoredlabs: 'uc', xingchi: 'xc', freegg: 'fg', kvotum: 'kv', odyssey: 'od',
+  openpool: 'op', uncensoredlabs: 'uc', xingchi: 'xc', freegg: 'fg', kvotum: 'kv', odyssey: 'od',
   premier: 'pm', vani: 'vn', dacall: 'dc', cleanapis: 'cp', artbloom: 'ab',
   fxqidian: 'fx', lsapi: 'ls', budsin: 'bd', nova: 'nv', threerouter: 'tr',
   apinex: 'ax', aipm: 'ap', aikeysapi: 'ak', hcnsec: 'hn', getunikey: 'uk', bai: 'bai',
@@ -2981,6 +3043,7 @@ const server = http.createServer((req, res) => {
   // Субагентский запрос: при 429 пробуем ДРУГОЙ ключ пула, не меняя активный файл.
   let keyOverride = '';
   let keyFallbacks = 0;
+  const failedChannelGroups = new Set();
   let stickyFp = '';              // отпечаток диалога для липкого спреда (KEY_STICKY_SPREAD)
   // Отказы Antigravity-канала Gemini плавающие: тот же клиент и та же модель за минуту
   // до и после проходят (замер 07.12.2026 на хабе друга). Повтор того же запроса с
@@ -3888,6 +3951,13 @@ const server = http.createServer((req, res) => {
         rotations += 1;
         ev.note('rotate');
         bonusAttempts += 1;   // ротация не должна съедать бюджет ретраев
+        // 🪤 25.12.2026: keyOverride — это ключ пула, закреплённый за ЗАПРОСОМ
+        // (group-route, 429-fallback). Ротация денег меняет активный ключ на диске,
+        // но закреплённый ключ перекрывал activeKeyNow() и повтор уходил на тот же
+        // отказавший аккаунт: пять «ротаций» на один и тот же F2FCpW с одной и той
+        // же ошибкой $0.108. Сбрасываем — следующая попытка читает свежий активный
+        // ключ (а если модели нет в его группе, 503-ветка сама возьмёт ключ пула).
+        keyOverride = '';
         log(`${req.method} ${reqPath} ротация #${rotations}: → ${rot.email || rot.mask || '?'}`
           + `${rot.already ? ' (ключ уже сменил параллельный запрос)' : ''} — повторяю запрос`);
         makeUpstream('после ротации');
@@ -4194,13 +4264,27 @@ const server = http.createServer((req, res) => {
             }
             log(`${req.method} ${reqPath} 429 у субагента, но свободных ключей пула нет - обычные повторы`);
           }
-          // Gemini и Astra: у группы `default` канала под модель нет вовсе (`503 … 无可用渠道`,
-          // замер 05.12.2026 и 24.12.2026). Активный ключ мог быть выбран вручную на такой
-          // аккаунт — берём свободный ключ пула с другой группой ТОЛЬКО для этого запроса;
-          // активный файл не меняем (как и в ветке 429 выше).
+          // Любая модель AgentRouter (deepseek/gemini/astra/новые): если группа ключа ответила
+          // `503 … 无可用渠道` — значит у этой группы канала под модель сейчас нет (набор моделей
+          // по группам плавает). Исключаем отказавшую группу, запускаем фоновое обновление
+          // каталогов групп и берём ключ из другой подходящей группы пула. Активный файл не меняем.
           if (status === 503 && keyFallbacks < MAX_KEY_FALLBACKS
-              && needsCoreGroup(clientModel) && /无可用渠道/.test(buf.toString('utf8'))) {
-            const alt = spareKeyFor(sentKey, triedKeys, { notGroup: 'default' });
+              && (isAgentRouterInstance() || needsCoreGroup(clientModel))
+              && /无可用渠道/.test(buf.toString('utf8'))) {
+            const badGroup = poolGroupOf(sentKey);
+            if (badGroup) failedChannelGroups.add(badGroup);
+            ensureArGroupCatalogs(true);
+            const baseOpts = spareKeyOptsFor(clientModel);
+            const notGroups = new Set([...failedChannelGroups]);
+            let alt = '';
+            if (baseOpts.onlyGroups && baseOpts.onlyGroups.size) {
+              const rest = [...baseOpts.onlyGroups].filter(g => !failedChannelGroups.has(g));
+              if (rest.length) alt = spareKeyFor(sentKey, triedKeys, { onlyGroups: rest });
+            }
+            if (!alt && baseOpts.onlyGroup && !failedChannelGroups.has(baseOpts.onlyGroup)) {
+              alt = spareKeyFor(sentKey, triedKeys, { onlyGroup: baseOpts.onlyGroup });
+            }
+            if (!alt) alt = spareKeyFor(sentKey, triedKeys, { notGroups });
             if (alt) {
               keyFallbacks += 1;
               bonusAttempts += 1;
@@ -4208,11 +4292,12 @@ const server = http.createServer((req, res) => {
               triedKeys.add(alt);
               stats.keyFallbacks += 1;
               activeSet.delete(upReq);
-              log(`${req.method} ${reqPath} gemini/astra: у группы активного ключа нет канала — беру ключ пула #${keyFallbacks} вне default и повторяю`);
-              setTimeout(() => { if (!finished && !aborted) makeUpstream('ключ пула gemini'); }, RETRY_DELAY_MS);
+              const altGroup = poolGroupOf(alt);
+              log(`${req.method} ${reqPath} group-route: у группы ${badGroup || 'активного ключа'} нет канала под «${clientModel}» — беру ключ пула #${keyFallbacks}${altGroup ? ` (${altGroup})` : ''} и повторяю`);
+              setTimeout(() => { if (!finished && !aborted) makeUpstream('ключ пула группы'); }, RETRY_DELAY_MS);
               return;
             }
-            log(`${req.method} ${reqPath} gemini/astra: канала нет, а свободного ключа вне группы default в пуле не нашлось — отдаю 503`);
+            log(`${req.method} ${reqPath} group-route: канала под «${clientModel}» нет, свободного ключа другой группы в пуле не нашлось — отдаю 503`);
           }
           // Gemini у части аккаунтов живёт на Antigravity-канале, и Google периодически
           // отклоняет такие запросы («unsupported client for Antigravity channel»), хотя
@@ -4767,13 +4852,11 @@ const server = http.createServer((req, res) => {
       let wire = '';
       try { wire = String(JSON.parse(reqBody.toString('utf8') || '{}').model || ''); } catch { /* не-JSON тело */ }
       wire = wire.replace(/\s*\[[^\]]*\]\s*$/, '');   // `[1m]` - метка окна клиента, не модель
-      // Gemini и Astra: каталог у группы `default` модель не содержит ВООБЩЕ (замер 05.12.2026,
-      // с ключом default `/v1/models` отдаёт две модели из четырёх), поэтому здесь 404
-      // чаще значит «у этого аккаунта нет канала», а не «вендор снял модель». Если в
-      // пуле есть ключ другой группы — не отвечаем 404, а идём наверх: вендор ответит
-      // `503 … 无可用渠道`, и ветка ниже подставит ключ пула на этот запрос.
-      const geminiPoolAlt = needsCoreGroup(wire) && GPT_PROXY_ENABLED
-        && !!spareKeyFor(activeKeyNow(), null, { notGroup: 'default' });
+      // На AgentRouter каталог зависит от группы аккаунта (`default`/`core`/`core1`/…):
+      // отсутствие модели у активного ключа не значит, что вендор снял её со всех групп.
+      // Если в пуле есть ключ другой группы (по кэшу каталогов групп) — не отвечаем 404.
+      const geminiPoolAlt = (isAgentRouterInstance() || needsCoreGroup(wire)) && (GPT_PROXY_ENABLED || isAgentRouterInstance())
+        && !!spareKeyFor(activeKeyNow(), null, spareKeyOptsFor(wire));
       if (catalogSaysMissing(wire) && geminiPoolAlt) {
         log(`${req.method} ${reqPath} gemini/astra «${wire}» нет в каталоге активного ключа — пробую ключ пула другой группы`);
       } else if (catalogSaysMissing(wire)) {
@@ -4837,33 +4920,42 @@ const server = http.createServer((req, res) => {
         && req.method === 'POST' && /^\/v1\/messages(\?|$)/.test(reqPath) && !isCountTokens(req.method, reqPath)) {
       jsonTimer = setTimeout(commitJson, cfg.jsonHoldMs);
     }
-    // Групповая политика AgentRouter (тумблер на вкладке, по умолчанию ВЫКЛ).
-    // Включена и модель есть на default (DeepSeek): берём ключ группы default, чтобы
-    // не жечь баланс core-аккаунтов; если default-ключа в пуле нет — оставляем как
-    // было (у пользователя без core-аккаунтов всё продолжает работать).
-    if (AGENTROUTER_UPSTREAM && !keyOverride && arGroupPolicy().enabled && clientModel && !needsCoreGroup(clientModel)
-        && arDefaultGroupHas(clientModel)) {
+    // Авто-роутинг AgentRouter по группам пула (плавающий состав моделей по группам).
+    // Для ЛЮБОЙ модели проверяем актуальный каталог каждой группы пула (кэш 5 мин):
+    // 1) если включена групповая политика и модель доступна в `default` — берём `default`
+    //    (экономим баланс core/core1, включая случай, если шлюз откроет astra/gemini на default);
+    // 2) если у группы активного ключа этой модели нет (например, deepseek на core1 или
+    //    gpt-6.3-astra на core/default) — сразу берём ключ из груп��ы, где модель есть.
+    // Активный файл не трогаем.
+    if (isAgentRouterInstance() && !keyOverride && clientModel) {
+      ensureArGroupCatalogs(false);
       const activeNow = activeKeyNow();
       const activeGroup = poolGroupOf(activeNow);
-      if (activeGroup !== 'default') {
-        const alt = spareKeyFor(activeNow, triedKeys, { onlyGroup: 'default' });
+      if (arGroupPolicy().enabled && arDefaultGroupHas(clientModel)) {
+        if (activeGroup !== 'default') {
+          const alt = spareKeyFor(activeNow, triedKeys, { onlyGroup: 'default' });
+          if (alt) {
+            keyOverride = alt;
+            triedKeys.add(alt);
+            stats.keyFallbacks += 1;
+            log(`${req.method} ${reqPath} группа default (политика): активный ключ (${activeGroup || '?'}) не default — беру ключ пула default (***${String(activeNow).slice(-6)} → ***${String(alt).slice(-6)})`);
+          } else {
+            log(`${req.method} ${reqPath} группа default (политика): в пуле нет живого default-ключа — иду активным ключом`);
+          }
+        }
+      }
+      if (!keyOverride && arModelMissingInGroup(clientModel, activeGroup)) {
+        const opts = spareKeyOptsFor(clientModel);
+        const alt = spareKeyFor(activeNow, triedKeys, opts);
         if (alt) {
           keyOverride = alt;
           triedKeys.add(alt);
           stats.keyFallbacks += 1;
-          log(`${req.method} ${reqPath} группа default (политика): активный ключ не default — беру ключ пула default (***${String(activeNow).slice(-6)} → ***${String(alt).slice(-6)})`);
-        } else {
-          log(`${req.method} ${reqPath} группа default (политика): в пуле нет живого default-ключа — иду активным ключом`);
+          const altGroup = poolGroupOf(alt);
+          log(`${req.method} ${reqPath} group-route: у группы активного ключа (${activeGroup || '?'}) нет «${clientModel}» — сразу беру ключ пула${altGroup ? ` (${altGroup})` : ''} (ключи ***${String(activeNow).slice(-6)} → ***${String(alt).slice(-6)})`);
         }
       }
-    }
-    // Gemini и Astra живут только на аккаунтах вне группы `default` (замер 05.12.2026:
-    // у `default` модели нет даже в каталоге). Активный ключ мог быть выбран на такой
-    // аккаунт — тогда КАЖДЫЙ gemini/astra-запрос сначала получал 503/404 и только потом
-    // прыгал на ключ пула. Смотрим группу активного ключа ДО запроса и сразу берём
-    // подходящий ключ на этот раз: активный файл не трогаем, ровно как в ветке 429
-    // у субагента.
-    if (needsCoreGroup(clientModel) && !keyOverride) {
+    } else if (needsCoreGroup(clientModel) && !keyOverride) {
       const activeNow = activeKeyNow();
       const activeGroup = poolGroupOf(activeNow);
       if (activeGroup === 'default') {
@@ -5767,6 +5859,62 @@ if (process.argv[2] === 'selftest') {
       'gemini с суффиксом окна - тоже вне default');
     assert.strictEqual(arDefaultGroupHas('gpt-6.3-astra'), false,
       'astra не считается моделью default-группы');
+    // 🔴 25.12.2026: динамический выбор группы по каталогам групп (core1 vs core/default).
+    // Если кэш знает, что gpt-6.3-astra есть только в core1 — берём ключ из core1;
+    // если позже апстрим добавит её и в core — допускаются обе группы (берётся жирнее).
+    const rowsGroups = [
+      { api_key: 'sk-k1-core', group: 'core', status: 'live', balance: 200 },
+      { api_key: 'sk-k2-default', group: 'default', status: 'live', balance: 500 },
+      { api_key: 'sk-k3-core1', group: 'core1', status: 'live', balance: 100 },
+    ];
+    const gMapOnlyCore1 = new Map([
+      ['default', { ids: new Set(['deepseek-v4.1-flash']), at: Date.now(), fetching: false }],
+      ['core', { ids: new Set(['deepseek-v4.1-flash', 'gemini-4-carbon', 'gemini-4-neon']), at: Date.now(), fetching: false }],
+      ['core1', { ids: new Set(['gemini-4-carbon', 'gemini-4-neon', 'gpt-6.3-astra']), at: Date.now(), fetching: false }],
+    ]);
+    const optsCore1 = spareKeyOptsFor('gpt-6.3-astra', { groupMap: gMapOnlyCore1 });
+    assert.deepStrictEqual([...optsCore1.onlyGroups], ['core1'], 'когда astra только в core1 — onlyGroups=[core1]');
+    assert.strictEqual(spareKeyFromRows(rowsGroups, 'sk-k1-core', null, optsCore1), 'sk-k3-core1',
+      'при активном core-ключе выбирается core1-ключ');
+    assert.strictEqual(arModelMissingInGroup('gpt-6.3-astra', 'core', gMapOnlyCore1), true,
+      'core не видит gpt-6.3-astra -> нужна подмена ключа до запроса');
+    assert.strictEqual(arModelMissingInGroup('gpt-6.3-astra', 'core1', gMapOnlyCore1), false,
+      'core1 видит gpt-6.3-astra -> подмена не нужна');
+    const gMapBoth = new Map([
+      ['default', { ids: new Set(['deepseek-v4.1-flash']), at: Date.now(), fetching: false }],
+      ['core', { ids: new Set(['deepseek-v4.1-flash', 'gemini-4-carbon', 'gpt-6.3-astra']), at: Date.now(), fetching: false }],
+      ['core1', { ids: new Set(['gemini-4-carbon', 'gpt-6.3-astra']), at: Date.now(), fetching: false }],
+    ]);
+    const optsBoth = spareKeyOptsFor('gpt-6.3-astra', { groupMap: gMapBoth });
+    assert.deepStrictEqual([...optsBoth.onlyGroups].sort(), ['core', 'core1'],
+      'когда astra появится и в core — допускаются обе группы');
+    assert.strictEqual(spareKeyFromRows(rowsGroups, '', null, optsBoth), 'sk-k1-core',
+      'при доступе в обеих группах берётся самый жирный (core)');
+    assert.strictEqual(arModelMissingInGroup('gpt-6.3-astra', 'core', gMapBoth), false,
+      'когда astra есть в core — активный core-ключ используется напрямую');
+    assert.strictEqual(spareKeyFromRows(rowsGroups, 'sk-k1-core', null, { notGroups: new Set(['default', 'core']) }), 'sk-k3-core1',
+      'при 503 无可用渠道 с core исключение notGroups=[default,core] переходит на core1');
+    // Если астру откроют и для default (или новая модель только в default/core):
+    const gMapDefaultAstra = new Map([
+      ['default', { ids: new Set(['deepseek-v4.1-flash', 'gpt-6.3-astra']), at: Date.now(), fetching: false }],
+      ['core', { ids: new Set(['deepseek-v4.1-flash', 'gemini-4-neon']), at: Date.now(), fetching: false }],
+      ['core1', { ids: new Set(['gemini-4-neon', 'gpt-6.3-astra']), at: Date.now(), fetching: false }],
+    ]);
+    assert.strictEqual(arDefaultGroupHas('gpt-6.3-astra', gMapDefaultAstra), true,
+      'если шлюз открыл astra для default — arDefaultGroupHas динамически возвращает true');
+    assert.deepStrictEqual(spareKeyOptsFor('gpt-6.3-astra', { groupMap: gMapDefaultAstra, policyEnabled: true }),
+      { onlyGroup: 'default' }, 'при включённой политике astra из default уходит на default');
+    const optsDefAstraNoPolicy = spareKeyOptsFor('gpt-6.3-astra', { groupMap: gMapDefaultAstra, policyEnabled: false });
+    assert.deepStrictEqual([...optsDefAstraNoPolicy.onlyGroups].sort(), ['core1', 'default'],
+      'без политики доступны обе группы где есть astra (default и core1)');
+    assert.strictEqual(spareKeyFromRows(rowsGroups, 'sk-k1-core', null, optsDefAstraNoPolicy), 'sk-k2-default',
+      'без политики берётся самый жирный ключ из подходящих групп (default=500 > core1=100)');
+    // Не-astra модель (deepseek) при активном core1 должна уходить в default/core:
+    const optsDs = spareKeyOptsFor('deepseek-v4.1-flash', { groupMap: gMapOnlyCore1, policyEnabled: false });
+    assert.deepStrictEqual([...optsDs.onlyGroups].sort(), ['core', 'default'],
+      'deepseek при активном core1 определяется динамически в [core, default]');
+    assert.strictEqual(arModelMissingInGroup('deepseek-v4.1-flash', 'core1', gMapOnlyCore1), true,
+      'core1 не видит deepseek -> нужна подмена до запроса');
   }
   // 🪤 Exact-маршрут держит неизменными модель и тело, но НЕ аккаунт: ключ в заголовке
   // меняет наш же keepalive. Пока ветка 402 была закрыта `!exactMode`, пул из пяти
@@ -6081,5 +6229,6 @@ server.listen(PORT, '127.0.0.1', () => {
   // Каталог моделей шлюза греем на старте: тогда первый же запрос с мёртвой целью тира
   // уедет уже подменённым, без круга через 503.
   refreshCatalog(true);
+  if (AGENTROUTER_UPSTREAM) ensureArGroupCatalogs(true);
 });
 }

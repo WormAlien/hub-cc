@@ -410,7 +410,7 @@ test('sections retain separate shown semantics across repeated transfer and relo
 });
 
 test('empty visible list accepts drop and active-hidden fallback uses its first tab', async browser => {
-    const ids = [...nav.matchAll(/<button\b[^>]*data-tab="([^"]+)"/g)].map(m => m[1]).filter(id => !['freemodel', 'truesota', 'xpeach', 'tokenrouter', 'devin', 'notion'].includes(id));
+    const ids = [...nav.matchAll(/<button\b[^>]*data-tab="([^"]+)"/g)].map(m => m[1]).filter(id => !['freemodel', 'truesota', 'tokenrouter', 'devin', 'notion'].includes(id));
     const s = await scene(browser, { cfg: { order: ['fin', 'league'], hidden: ids, shown: [] }, active: 'fin' });
     try {
         const { page } = s;

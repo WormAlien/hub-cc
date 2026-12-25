@@ -75,6 +75,11 @@ const engine = fs.readFileSync(path.join(ROOT, 'routing/lib/model-test.js'), 'ut
   assert.match(arLine, /'x-ar-key':\s*row\s*&&\s*row\.api_key/, 'ar test forwards selected key via x-ar-key');
   assert.match(arLine, /timeoutMs:\s*180000/, 'ar test timeout raised');
   assert.ok(vendor.includes('active: !!row.active'), 'vendor accountsFor carries active flag for default account pick');
+  const tblKeys = [...proxy.slice(proxy.indexOf('const MODEL_TEST_TABLE = {'), proxy.indexOf('function xpLoad()')).matchAll(/^\s+(\w+):\s*\{/gm)].map(m => m[1]);
+  const regBlock = vendor.slice(vendor.indexOf('const REG = {'), vendor.indexOf('const SKIP ='));
+  const regPfx = [...regBlock.matchAll(/:\s*\['(\w+)'/g)].map(m => m[1]);
+  const missingInVendor = tblKeys.filter(k => !regPfx.includes(k));
+  assert.deepEqual(missingInVendor, [], `every MODEL_TEST_TABLE entry must be in vendor REG (missing: ${missingInVendor.join(', ')})`);
   assert.ok(html.includes('modelPublicationChip'), 'publication chip intact');
   console.log('PASS universal model-test: engine (messages→chat fallback, cache, no key), route, table, vendor wiring');
 })().catch(e => { console.error('FAIL', e); process.exitCode = 1; });

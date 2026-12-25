@@ -787,7 +787,7 @@ function withOutputCeiling(body, manifest) {
 // сам срезает префикс перед вендором. Один helper на оба пути, иначе они расходятся:
 // нативный уже снимал метку, а OpenAI-путь уезжал в вендор как есть.
 function vendorWireId(recognized, manifest) {
-    if (recognized.provider !== 'premier' || !recognized.model.endsWith('[1m]')) return recognized.id;
+    if ((recognized.provider !== 'premier' && recognized.provider !== 'local') || !recognized.model.endsWith('[1m]')) return recognized.id;
     try {
         return canonicalIdForPicker(recognized.id, manifest);
     } catch {
@@ -861,7 +861,7 @@ function statusForSidecar(status) {
 
 function callbackPublicDiagnosis(handle, publicModel) {
     const code = callbackPublicErrorCodes.get(handle);
-    const specialized = handle.provider === 'a6api' ? makeA6apiPublicError(code, publicModel) : null;
+    const specialized = (handle.provider === 'a6api' || handle.provider === 'local') ? makeA6apiPublicError(code, publicModel) : null;
     if (specialized) return specialized;
     return code === 'upstream_timeout'
         ? { status: 504, body: makeRedactedOpenAiError(504, code, publicModel) }
@@ -1732,7 +1732,7 @@ async function internalCallback(req, res) {
                 upstreamResponse.destroy(cancelError);
                 return;
             }
-            if (handle.provider === 'a6api'
+            if ((handle.provider === 'a6api' || handle.provider === 'local')
                 && (upstreamResponse.statusCode || 502) >= 300) {
                 return forwardA6apiErrorResponse(upstreamResponse, res, handle.publicModel, {
                     trustedLocal: state.local,
@@ -1834,7 +1834,7 @@ function routeDirectCanonical(method, reqPath, body) {
     }
     let wireModel = recognized.model;
     // Тот же helper, что и на OpenAI-пути: без него ветки расходятся.
-    if (recognized.provider === 'premier' && recognized.model.endsWith('[1m]')) {
+    if ((recognized.provider === 'premier' || recognized.provider === 'local') && recognized.model.endsWith('[1m]')) {
         try {
             const manifest = readManifest({ manifestPath: API_GATEWAY_FILE, backendsPath: REGISTRY_FILE });
             wireModel = vendorWireId(recognized, manifest).slice(recognized.provider.length + 1);
@@ -1850,7 +1850,7 @@ function routeDirectCanonical(method, reqPath, body) {
         exact: true,
         body: Buffer.from(JSON.stringify({ ...parsed, model: wireModel }), 'utf8'),
     };
-    rememberSessionRoute(parsed, state);
+    if (recognized.provider !== 'local') rememberSessionRoute(parsed, state);
     return internal;
 }
 
@@ -2232,8 +2232,8 @@ function forward(req, res, state, reqBody, reqPath, routed, retried) {
         headers,
         timeout: UPSTREAM_TIMEOUT_MS,
     }, (upRes) => {
-        if (state.backend === 'a6api' && (upRes.statusCode || 502) >= 300) {
-            const publicModel = routed && routed.exact ? routed.from : `a6api/${modelOf(body)}`;
+        if ((state.backend === 'a6api' || state.backend === 'local') && (upRes.statusCode || 502) >= 300) {
+            const publicModel = routed && routed.exact ? routed.from : `${state.backend}/${modelOf(body)}`;
             return forwardA6apiErrorResponse(upRes, res, publicModel, { trustedLocal: state.local });
         }
         // Счётчик токенов висит РЯДОМ с трубой: слушатель `data` получает те же

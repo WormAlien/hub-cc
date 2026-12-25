@@ -243,6 +243,8 @@ const HOST_AUTH = {
     // и точный баланс тихо падает в «угадать грант». Проверить ПЕРВЫМ живым логином:
     // цифра обязана прийти из /api/user/self, а не из guessGrant.
     'kktoken.cc': 'jwt',
+    'api.duduplus.cv': 'jwt',
+    'openpool.top': 'jwt',
     'hollow.kz.ci': 'jwt',
     'jarvisai.to': 'jwt',
     'api.deepseek.com': 'jwt',

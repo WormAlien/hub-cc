@@ -106,7 +106,7 @@ async function main() {
     eq(JSON.stringify(opts.ar), JSON.stringify([...BASE, 'gift']), 'AgentRouter: 6 режимов + 🎁 подарок');
     eq(JSON.stringify(opts.go), JSON.stringify(BASE), 'GoRouter: 6 режимов, без 🎁 (колонки чек-ина нет)');
     eq(JSON.stringify(opts.tb), JSON.stringify(BASE), 'Tabi: 6 режимов, без 🎁');
-    ok(opts.xp === null, 'XPeach без селекта — вкладка легаси, сортировать нечего');
+    eq(JSON.stringify(opts.xp), JSON.stringify(BASE), 'XPeach: 6 режимов, без 🎁 (чек-ина у шлюза нет)');
     // JustWoker — структурная копия GoRouter, значит и селект тот же. 🎁 у него нет
     // намеренно: `checkin_enabled: true`, но бонус случайный (мин/макс квота), поэтому
     // колонки «+N» на вкладке нет и сортировать по ней нечего.

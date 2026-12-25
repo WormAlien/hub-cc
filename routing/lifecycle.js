@@ -166,6 +166,8 @@ function children() {
         { port: 20159, name: 'SeekAi keepalive', respawn: false },
         { port: 20160, name: 'TrueSOTA keepalive', respawn: false },
         { port: 20161, name: 'KKtoken keepalive', respawn: false },
+        { port: 20206, name: 'DuduPlus keepalive', respawn: false },
+        { port: 20204, name: 'OpenPool keepalive', respawn: false },
         { port: 20203, name: 'Hollow keepalive', respawn: false },
         { port: 20201, name: 'JarvisAI keepalive', respawn: false },
         { port: 20200, name: 'DeepSeek keepalive', respawn: false },
@@ -226,8 +228,33 @@ function children() {
         { port: 20163, name: 'AIPM keepalive', respawn: false },
         { port: 20164, name: 'WisdomSatan keepalive', respawn: false },
         { port: 20165, name: 'AIKeysAPI keepalive', respawn: false },
+        { port: 20332, name: 'Локальные LLM шлюз', respawn: false, script: 'local-llm-proxy.js' },
         { port: 8300, name: 'Дашборд (легаси)', respawn: false },
     ];
+}
+
+// Управляемый процесс локального LLM-движка (Strata :20333) НЕ трогаем при рестарте хаба
+// (`respawn: false` -> загруженная в RAM/VRAM модель переживает перезагрузку :8200),
+// но штатно гасим при полной остановке из HUB.bat (`phase === 'stop'`).
+function localLlmEngineDescriptors() {
+    try {
+        const raw = fs.readFileSync(path.join(ROUTING, 'local-llm.json'), 'utf8');
+        const doc = JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw) || {};
+        const rt = doc.runtime || {};
+        const port = Number(rt.port);
+        const executable = String(rt.executable || '').trim();
+        if (!port || !executable) return [];
+        return [{
+            port,
+            name: 'Локальные LLM движок',
+            respawn: false,
+            executable,
+            imageName: path.basename(executable),
+            args: [],
+        }];
+    } catch {
+        return [];
+    }
 }
 
 // Конвертеры Custom-провайдеров сидят на портах из routing/custom-providers.json
@@ -255,11 +282,11 @@ function customPorts() {
 // Кого гасить в каждой из двух операций. Порядок: сначала дашборд, потом его дети —
 // живой дашборд успел бы заметить пропажу ребёнка и поднять его обратно.
 function killPlan(phase, services = SERVICES, childItems = null) {
-    const kids = childServiceDescriptors(childItems || [...children(), ...customPorts()]);
+    const kids = childServiceDescriptors(childItems || [...children(), ...customPorts(), ...localLlmEngineDescriptors()]);
     const list = [...services].reverse().map(s => ({ port: s.port, name: s.name, service: s }));
     for (const k of kids) {
         if (phase === 'stop' || k.respawn) {
-            list.push({ ...k, port: k.port, name: k.name, service: k.script ? k : null });
+            list.push({ ...k, port: k.port, name: k.name, service: (k.script || k.executable) ? k : null });
         }
     }
     const seen = new Set();
@@ -517,8 +544,10 @@ function isOursForService(svc, image, executablePath = '', argumentsValue = '') 
     // и посторонний процесс так не назовётся: сверка идёт ещё и по точному скрипту.
     const actual = path.basename(String(image || '')).toLowerCase().replace(/-mainthread$/, '');
     if (!svc.executable) {
+        // pythonw.exe — отсоединённый GAZAI-шим на Windows (detached: true, 23.12):
+        // консоль не создаёт, но это тот же Python-процесс для ownership-проверки.
         const runtime = svc.runtime === 'python'
-            ? /^python(?:3(?:\.\d+t?m?)?)?(?:\.exe)?$/i : /^node(?:js)?(?:\.exe)?$/i;
+            ? /^pythonw?(?:3(?:\.\d+t?m?)?)?(?:\.exe)?$/i : /^node(?:js)?(?:\.exe)?$/i;
         if (!runtime.test(actual)) return false;
         const expectedScript = serviceScriptPath(svc);
         if (!expectedScript) return false;
@@ -1289,7 +1318,7 @@ async function stopServices(services, {
 }
 
 async function stop({ phase = 'stop', on = () => {} } = {}) {
-    let childItems = [...childServiceDescriptors(), ...customPorts()];
+    let childItems = [...childServiceDescriptors(), ...customPorts(), ...localLlmEngineDescriptors()];
     // Restart keeps a current front-door alive. Stop always includes it.
     if (phase === 'restart' && await frontdoorCodeIsCurrent()) {
         const fd = frontdoorPort();
@@ -1688,7 +1717,7 @@ function childServiceDescriptors(items = children()) {
         [8300, 'transparent-proxy.js'],
     ]);
     const knownPorts = new Set(children().map(item => item.port));
-    return items.map(item => item.script || item.customProcess ? item : ({ ...item,
+    return items.map(item => item.script || item.executable || item.customProcess ? item : ({ ...item,
         script: byPort.get(item.port) || (knownPorts.has(item.port) ? keepaliveScript : undefined) }));
 }
 

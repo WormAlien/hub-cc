@@ -110,6 +110,7 @@
 <!-- Вкладка Gemini (Antigravity): тот же Google-аккаунт, но не как хранилище, а как рабочая
      подписка — тир, квота и модели Gemini прямо в Claude Code. Классы свои (gm-*). -->
 <link rel="stylesheet" href="/vendor/gemini-tab.css">
+<link rel="stylesheet" href="/vendor/local-llm-tab.css">
 <!-- 🪤 Анти-FOUC: Tailwind собирается В БРАУЗЕРЕ, и это гонка с первой отрисовкой.
      Замер 10.09 в Chrome: CSS готов на 173 мс, первая отрисовка на 236 мс — запас всего
      63 мс. Zen (Firefox) на холодном кеше эту гонку ПРОИГРЫВАЕТ: страница успевает
@@ -1229,6 +1230,16 @@ function randomThemeId() {
         <span class="flex-1">KKtoken</span>
         <span class="text-[10px] font-mono text-faint" id="nav-count-kktoken">—</span>
       </button>
+      <button class="nav-btn group w-full text-left px-3 py-2 rounded-md text-sm flex items-center gap-2.5 text-muted hover:text-ink hover:bg-elevated transition" data-tab="duduplus" title="New API (duduplus.cv). Регистрация email + код из TG-бота, без GitHub. /v1/messages закрыт для группы — инференс через /v1/chat/completions. Баланс ключом из /v1/usage. Промокод 100 积分 + чекин 100/день">
+        <span class="w-5 text-center text-[14px]">🎲</span>
+        <span class="flex-1">DuduPlus</span>
+        <span class="text-[10px] font-mono text-faint" id="nav-count-duduplus">—</span>
+      </button>
+      <button class="nav-btn group w-full text-left px-3 py-2 rounded-md text-sm flex items-center gap-2.5 text-muted hover:text-ink hover:bg-elevated transition" data-tab="openpool" title="New API поверх Amazon Kiro. Каталог — РОВНО четыре модели, все Opus: claude-sonnet-5 и gpt-5 отдают 403, поэтому тир-карта opus-only во всех трёх тирах">
+        <span class="w-5 text-center text-[14px]">🏊</span>
+        <span class="flex-1">OpenPool</span>
+        <span class="text-[10px] font-mono text-faint" id="nav-count-openpool">—</span>
+      </button>
       <button class="nav-btn group w-full text-left px-3 py-2 rounded-md text-sm flex items-center gap-2.5 text-muted hover:text-ink hover:bg-elevated transition" data-tab="hollow" title="Hollow API (New API): пул sk-ключей групп default/vip, keepalive :20203. Чек-ин на площадке выключен: +$500 в день - автосброс баланса в 00:00 UTC">
         <span class="w-5 text-center text-[14px]">🕳</span>
         <span class="flex-1">Hollow</span>
@@ -1389,6 +1400,11 @@ function randomThemeId() {
         <span class="flex-1">SeekAi</span>
         <span class="text-[10px] font-mono text-faint" id="nav-count-seekai">—</span>
       </button>
+      <button class="nav-btn group w-full text-left px-3 py-2 rounded-md text-sm flex items-center gap-2.5 text-muted hover:text-ink hover:bg-elevated transition" data-tab="xpeach" title="xpeach.codes (XPEACH CODES · New API v4 · keepalive :20157 · валюта 🍑)">
+        <span class="w-5 text-center text-[14px]">🍑</span>
+        <span class="flex-1">XPeach</span>
+        <span class="text-[10px] font-mono text-faint" id="nav-count-xpeach">—</span>
+      </button>
       <!-- LEAGUE-TAB:NAV:BEGIN -->
       <button class="nav-btn group w-full text-left px-3 py-2 rounded-md text-sm flex items-center gap-2.5 text-muted hover:text-ink hover:bg-elevated transition" data-tab="league" title="Рейтинг между установками хаба: токены, сожжено, налито, промпты, аккаунты">
         <span class="w-5 text-center text-[14px]">🏆</span>
@@ -1455,6 +1471,11 @@ function randomThemeId() {
         <span class="flex-1">GAZAI</span>
         <span class="text-[10px] font-mono text-faint" id="nav-count-gazai" title="аккаунтов в пуле">—</span>
       </button>
+      <button class="nav-btn group w-full text-left px-3 py-2 rounded-md text-sm flex items-center gap-2.5 text-muted hover:text-ink hover:bg-elevated transition" data-tab="local" title="Локальные LLM (Strata :20333 · шлюз :20332) — мониторинг RAM/VRAM, жёсткая пауза под игры и публикация в /models">
+        <span class="text-base">🧠</span>
+        <span class="flex-1">Локальные LLM</span>
+        <span class="text-[10px] font-mono text-faint" id="nav-count-local" title="состояние движка">—</span>
+      </button>
       <button class="nav-btn group w-full text-left px-3 py-2 rounded-md text-sm flex items-center gap-2.5 text-muted hover:text-ink hover:bg-elevated transition" data-tab="grok">
         <span class="text-base">🤖</span>
         <span class="flex-1">SuperGrok</span>
@@ -1503,10 +1524,6 @@ function randomThemeId() {
           <span>Чтим память</span>
         </div>
         <div class="hidden pl-4 space-y-0.5 mt-0.5">
-          <button class="nav-btn group w-full text-left px-3 py-1.5 rounded text-xs flex items-center gap-2 text-faint hover:text-muted hover:bg-elevated/30 transition" data-tab="xpeach" title="все ключи 403 banned — регистрация больше не проходит">
-            🍑 XPeach
-            <span class="text-[10px] font-mono opacity-50" id="nav-count-xpeach">—</span>
-          </button>
           <button class="nav-btn group w-full text-left px-3 py-1.5 rounded text-xs flex items-center gap-2 text-faint hover:text-muted hover:bg-elevated/30 transition" data-tab="truesota" title="sub2api: подписочная квота как API. Годятся только claude-opus-5 и claude-opus-5-thinking — остальные модели каталога подменяют системный промпт промптом Kiro">
             🛰️ TrueSOTA
             <span class="text-[10px] font-mono opacity-50" id="nav-count-truesota">—</span>
@@ -1590,6 +1607,10 @@ function randomThemeId() {
       #tabs-manager .tabs-manager-dialog { width:min(760px, 100%); max-height:min(88vh, 900px); max-height:min(88dvh, 900px); min-height:0; display:flex; flex-direction:column; color:var(--color-ink, #e8ebee); background:var(--color-surface, #131922); border:1px solid var(--color-line, #2c3339); border-radius:14px; box-shadow:0 20px 60px rgb(0 0 0 / .4); }
       #tabs-manager .tabs-manager-header, #tabs-manager .tabs-manager-footer { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 18px; flex-shrink:0; }
       #tabs-manager .tabs-manager-header { border-bottom:1px solid var(--color-line-soft, #242c35); align-items:flex-start; }
+      #tabs-manager .tabs-manager-search-wrap { padding:10px 12px 0; flex-shrink:0; }
+      #tabs-manager .tabs-manager-search { width:100%; box-sizing:border-box; padding:7px 10px; font-size:12px; color:var(--color-ink, #e8ebee); background:var(--color-bg, #0b0e13); border:1px solid var(--color-line-soft, #242c35); border-radius:8px; outline:none; }
+      #tabs-manager .tabs-manager-search::placeholder { color:var(--color-muted, #c9d1d9); opacity:.7; }
+      #tabs-manager .tabs-manager-search:focus { border-color:var(--color-violet, #b69cff); }
       #tabs-manager .tabs-manager-footer { border-top:1px solid var(--color-line-soft, #242c35); }
       #tabs-manager h2 { margin:0; font-size:15px; font-weight:600; }
       #tabs-manager .tabs-manager-help { margin:6px 0 0; font-size:12px; line-height:1.5; color:var(--color-muted, #c9d1d9); }
@@ -1598,11 +1619,14 @@ function randomThemeId() {
       #tabs-manager h3 { display:flex; align-items:center; justify-content:space-between; gap:6px; margin:0; padding:10px 12px; font-size:13px; font-weight:600; }
       #tabs-manager .tabs-manager-count { font-size:11px; font-weight:400; color:var(--color-muted, #c9d1d9); }
       #tabs-manager .tabs-manager-list { position:relative; list-style:none; margin:0; padding:6px; flex:1; min-height:140px; overflow-y:auto; overscroll-behavior:contain; touch-action:pan-y; }
-      #tabs-manager .tabs-manager-list:empty::after { content:attr(data-empty); display:flex; align-items:center; justify-content:center; min-height:126px; padding:12px; box-sizing:border-box; border:1px dashed var(--color-line, #2c3339); border-radius:8px; text-align:center; font-size:12px; line-height:1.5; color:var(--color-muted, #c9d1d9); pointer-events:none; }
+      #tabs-manager .tabs-manager-list:empty::after, #tabs-manager .tabs-manager-list[data-no-match="true"]::after { content:attr(data-empty); display:flex; align-items:center; justify-content:center; min-height:126px; padding:12px; box-sizing:border-box; border:1px dashed var(--color-line, #2c3339); border-radius:8px; text-align:center; font-size:12px; line-height:1.5; color:var(--color-muted, #c9d1d9); pointer-events:none; }
+      #tabs-manager .tabs-manager-list[data-no-match="true"]::after { content:"Ничего не найдено"; }
       #tabs-manager .tabs-manager-row { display:flex; align-items:center; gap:7px; min-width:0; min-height:46px; margin-bottom:6px; padding:4px 8px 4px 3px; border:1px solid var(--color-line-soft, #242c35); border-radius:7px; background:var(--color-elevated, #1a212b); touch-action:pan-y; }
+      #tabs-manager .tabs-manager-row.tabs-manager-filtered { display:none !important; }
       #tabs-manager .tabs-manager-handle { display:flex; align-items:center; justify-content:center; width:32px; min-height:36px; flex-shrink:0; font-size:21px; color:var(--color-muted, #c9d1d9); cursor:grab; user-select:none; -webkit-user-select:none; touch-action:pan-y; }
       #tabs-manager .tabs-manager-icon { width:20px; text-align:center; flex-shrink:0; font-size:15px; }
-      #tabs-manager .tabs-manager-label { min-width:0; font-size:13px; line-height:1.35; overflow-wrap:anywhere; }
+      #tabs-manager .tabs-manager-label { flex:1; min-width:0; font-size:13px; line-height:1.35; overflow-wrap:anywhere; }
+      #tabs-manager .tabs-manager-bad { flex-shrink:0; font-size:11px; line-height:1; color:var(--color-crimson, #f85149); }
       #tabs-manager .tabs-manager-section-label { display:block; margin-top:2px; font-size:10px; color:var(--color-muted, #c9d1d9); }
       #tabs-manager .tabs-manager-picked { border-color:var(--color-violet, #b69cff); box-shadow:inset 0 0 0 1px var(--color-violet, #b69cff); }
       #tabs-manager .tabs-manager-ghost { opacity:.4; }
@@ -1617,6 +1641,7 @@ function randomThemeId() {
       @media (max-width:480px) {
         #tabs-manager { padding:8px; }
         #tabs-manager .tabs-manager-header, #tabs-manager .tabs-manager-footer { padding:12px; gap:8px; }
+        #tabs-manager .tabs-manager-search-wrap { padding:8px 8px 0; }
         #tabs-manager .tabs-manager-columns { gap:8px; padding:8px; }
         #tabs-manager h3 { padding:9px 8px; }
         #tabs-manager .tabs-manager-list { padding:4px; }
@@ -1633,6 +1658,9 @@ function randomThemeId() {
           <p id="tabs-manager-instructions" class="tabs-manager-help">Перетащи за ≡ между колонками; слева можно менять порядок. Клавиатура: пробел — взять / поставить, стрелки — переместить, Esc — отменить.</p>
         </div>
         <button type="button" onclick="closeTabsManager()" class="tabs-manager-close" aria-label="Закрыть настройку вкладок">✕</button>
+      </div>
+      <div class="tabs-manager-search-wrap">
+        <input id="tabs-manager-search" type="search" class="tabs-manager-search" placeholder="🔍 Поиск провайдера или вкладки..." aria-label="Поиск провайдера или вкладки" oninput="filterTabsManagerList()">
       </div>
       <div class="tabs-manager-columns">
         <section class="tabs-manager-column" aria-labelledby="tabs-manager-visible-title">
@@ -6723,6 +6751,11 @@ window.finNavCount = async () => {
       <div id="gazai-root"></div>
     </div>
 
+    <!-- Локальные LLM (Strata): всю разметку строит /vendor/local-llm-tab.js -->
+    <div data-tab-content="local" id="tab-local">
+      <div id="local-llm-root"></div>
+    </div>
+
     <!-- ═════════ TAB: GROK ═════════ -->
     <div data-tab-content="grok">
       <div class="px-6 py-8 space-y-4">
@@ -8079,6 +8112,315 @@ window.finNavCount = async () => {
           <span>🪤 <code class="text-ink">tool_choice</code> шлюз молча выбрасывает, <code class="text-ink">max_tokens</code> игнорирует</span>
           <span class="mx-2 opacity-40">·</span>
           <a href="https://kktoken.cc/sign-up?aff=Sog2" data-ref-link="kktoken" target="_blank" class="text-emerald hover:underline">регистрация по рефке</a>
+        </div>
+      </div>
+    </div>
+    <div data-tab-content="duduplus">
+      <div class="px-6 py-8 space-y-4">
+        <header class="flex items-end justify-between gap-4 flex-wrap">
+          <div>
+            <h1 class="text-2xl font-semibold tracking-tight flex items-center gap-2.5">
+              <span class="text-yellow">🎲</span> <a href="https://api.duduplus.cv/sign-up?aff=Sog2" data-ref-link="duduplus" target="_blank" rel="noopener" title="регистрация по реф-ссылке" class="text-ink underline underline-offset-4 hover:text-yellow">DuduPlus</a>
+            </h1>
+            <p class="text-sm text-muted mt-1">ключи <code class="font-mono text-yellow text-xs">api.duduplus.cv</code> · клик по ключу = активный (через keepalive <code class="font-mono text-yellow text-xs">:20206</code>) · вход по email + код из TG-бота (без GitHub) · каталог <b>21 модель</b> (deepseek-v4, glm-5.4, gpt-6.3-astra, kimi-k3, qwen4-max) · <code class="font-mono text-xs">/v1/messages</code> закрыт для группы — инференс через <code class="font-mono text-xs">/v1/chat/completions</code> · баланс ключом из <code class="font-mono text-xs">/v1/usage</code> · промокод 100 积分 + чекин 100/день</p>
+          </div>
+        </header>
+
+        <div id="du-energy" class="rounded-xl bg-surface border border-line-soft p-4"></div>
+
+
+        <!-- Model map (настраиваемый, как в Custom). У duduplus все три тира смотрят в Opus:
+             opus → claude-opus-5, sonnet и haiku → claude-opus-4-8. Ставить сюда sonnet/gpt
+             нельзя — таких моделей на шлюзе нет, запрос вернётся пустым 403. -->
+        <details id="du-modelmap" class="rounded-xl bg-surface border border-line-soft p-4">
+          <summary class="text-sm font-semibold tracking-tight cursor-pointer break-words">Дополнительно - маппинг тиров</summary>
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold tracking-tight">Маппинг тиров — необязательно; по умолчанию «как есть» (клиент присылает свою модель)</h2>
+            <button onclick="loadDuModels(false)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
+          </div>
+          <div id="du-modelmap-sel" class="flex gap-2 items-end flex-wrap">
+            <span class="text-[10px] text-faint">загрузка…</span>
+          </div>
+        </details>
+
+        <!-- Keepalive конфиг мульти-запроса (runtime, без рестарта :20206).
+             🪤 Ретраи здесь не роскошь: у duduplus каждый ЧЕТВЁРТЫЙ POST /v1/messages
+             отдаёт пустой 403 от кромки Cloudflare (замер 31.08 — отказы на 4/8/12/16/20
+             из 20). Ставить «попыток на запрос» в 1 = каждый четвёртый запрос в лицо. -->
+        <div id="du-keepalive" class="rounded-xl bg-surface border border-line-soft p-4">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold tracking-tight">⚡ Keepalive :20206 — мульти-запрос (второй запрос при тишине) · применяется БЕЗ рестарта</h2>
+            <button onclick="duLoadKeepalive()" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
+          </div>
+          <div class="flex gap-2 items-end flex-wrap" id="du-keepalive-sel">
+            <label class="flex flex-col gap-1 w-32">
+              <span class="text-[10px] text-faint leading-tight">мульти-запрос через (сек) · 0 = выкл</span>
+              <input id="du-keepalive-hedge" type="number" min="0" step="1" placeholder="20" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-sky/60 font-mono">
+            </label>
+            <label class="flex flex-col gap-1 w-32">
+              <span class="text-[10px] text-faint leading-tight">дублей максимум · 0 = выкл</span>
+              <input id="du-keepalive-maxhedges" type="number" min="0" max="5" step="1" placeholder="0" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-sky/60 font-mono">
+            </label>
+            <label class="flex flex-col gap-1 w-40">
+              <span class="text-[10px] text-faint leading-tight">попыток на запрос (ретраи + мульти-запрос)</span>
+              <input id="du-keepalive-attempts" type="number" min="1" max="10" placeholder="3" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-sky/60 font-mono">
+            </label>
+            <label class="flex flex-col gap-1 w-32">
+              <span class="text-[10px] text-faint leading-tight">пре-коммит (сек) · 0 = выкл</span>
+              <input id="du-keepalive-precommit" type="number" min="0" step="1" placeholder="10" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-sky/60 font-mono">
+            </label>
+            <div class="flex items-center gap-2">
+              <button onclick="duApplyKeepalive()" class="text-xs px-4 py-2 bg-sky/10 border border-sky/50 text-sky rounded-lg hover:bg-sky/20 font-medium">Применить</button>
+              <button onclick="duResetKeepalive()" title="Поставить обкатанные настройки, которые прокси поставляет из коробки" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">Рекомендованные</button>
+              <span id="du-keepalive-status" class="text-xs text-faint font-mono">—</span>
+            </div>
+          </div>
+          <div class="mt-3 flex gap-3 items-start" id="du-lat-box">
+            <div class="flex-1 min-w-0">
+              <div id="du-lat-chart" class="w-full"></div>
+              <div id="du-lat-legend" class="mt-1 text-[10px] text-faint font-mono">—</div>
+            </div>
+            <div class="flex flex-col gap-1 shrink-0" id="du-lat-windows"></div>
+          </div>
+          <div id="du-keepalive-stats" class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-mono text-faint border-t border-line-soft pt-2.5">
+            <span>запросов: <b id="du-stat-requests" class="text-ink">—</b></span>
+            <span>ремапов: <b id="du-stat-remaps" class="text-ink">—</b></span>
+            <span>keepalive: <b id="du-stat-keepalives" class="text-ink">—</b></span>
+            <span>мульти-запросов: <b id="du-stat-hedges" class="text-ink">—</b></span>
+            <span>ретраев: <b id="du-stat-retries" class="text-ink">—</b></span>
+            <span>ошибок: <b id="du-stat-errors" class="text-ink">—</b></span>
+            <span>ответ: <b id="du-stat-last" class="text-ink">—</b></span>
+          </div>
+        </div>
+
+        <!-- Models list -->
+        <div id="du-models" class="rounded-xl bg-surface border border-line-soft p-4">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
+            <div class="flex items-center gap-2"><code id="du-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model duduplus[1m]</code><button onclick='copyToClipboard("/model duduplus[1m]", "команда /model duduplus[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadDuModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
+          </div>
+          <div data-auto-add-slot></div>
+          <div id="du-models-list" class="flex flex-wrap gap-1.5">
+            <span class="text-[10px] text-faint">загрузка…</span>
+          </div>
+        </div>
+
+        <!-- Тулбар вплотную над таблицей — см. пояснение на вкладке AgentRouter. -->
+        <div class="flex gap-2 items-center flex-wrap">
+          <button onclick="loadDuSessions(false)" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">↻ Обновить</button>
+          <button onclick="loadDuSessions(true)" class="text-xs px-3 py-2 bg-sky/10 border border-sky/50 text-sky rounded-lg hover:bg-sky/20 font-medium">📡 Пинг статусов</button>
+          <button onclick="duCheckAllBalances()" class="text-xs px-3 py-2 bg-amber/10 border border-amber/50 text-amber rounded-lg hover:bg-amber/20 font-medium">💳 Балансы всех</button>
+          <button onclick="duMapProfiles()" title="Связать записи с браузерными профилями — без этого точный баланс недоступен. Сверяет по ключу аккаунта." class="text-xs px-3 py-2 bg-sky/10 border border-sky/50 text-sky rounded-lg hover:bg-sky/20 font-medium">🔗 Профили</button>
+          <button onclick="duShowAdd()" class="text-xs px-3 py-2 bg-yellow/10 border border-yellow/50 text-yellow rounded-lg hover:bg-yellow/20 font-medium">➕ Добавить</button>
+          <button onclick="duShowImport()" class="text-xs px-3 py-2 bg-violet/10 border border-violet/50 text-violet rounded-lg hover:bg-violet/20 font-medium" title="Вставить share-код от друга">📥 Вставить аккаунт</button>
+          <!-- Фильтр и порядок — см. пояснение на вкладке AgentRouter. Пункта «🎁 подарок»
+               здесь нет: колонка чек-ина есть только у AgentRouter. -->
+          <input id="du-filter" oninput="newapiFilterChange('du')" placeholder="фильтр…" title="Матч по email, подписи и API-ключу" class="text-xs bg-surface border border-line-soft rounded-lg px-3 py-2 w-32 focus:outline-none focus:border-yellow/60">
+          <select id="du-sort" onchange="newapiSortChange('du')" title="Порядок строк в таблице · запоминается между перезагрузками · аккаунты без API-ключа всегда сверху, в любом режиме" class="text-xs bg-surface border border-line-soft rounded-lg px-3 py-2 focus:outline-none focus:border-yellow/60">
+            <option value="date-desc">📅 дата ↓ (новые)</option>
+            <option value="date-asc">📅 дата ↑ (старые)</option>
+            <option value="bal-desc">💰 баланс ↓ (где деньги)</option>
+            <option value="bal-asc">💰 баланс ↑ (кто на нуле)</option>
+            <option value="status">⚡ статус</option>
+            <option value="email">📧 email A→Z</option>
+          </select>
+        </div>
+
+        <!-- Add form (скрыта по умолчанию) -->
+        <div id="du-add-form" class="hidden rounded-xl bg-surface border border-yellow/40 p-4">
+          <div class="flex gap-2 items-end flex-wrap">
+            <label class="flex flex-col gap-1">
+              <span class="text-[10px] text-faint">email (логин)</span>
+              <input id="du-add-email" oninput="newapiAddGhHint('du')" placeholder="user@mail.com" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-56 focus:outline-none focus:border-yellow/60">
+            </label>
+            <label class="flex flex-col gap-1 flex-1 max-w-[420px]">
+              <span class="text-[10px] text-faint">api_key — можно пустым</span>
+              <input id="du-add-key" placeholder="пусто = зарегаюсь по рефке и получу ключ" class="text-xs font-mono bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-yellow/60">
+            </label>
+            <button onclick="duAdd()" class="text-xs px-4 py-2 bg-yellow/10 border border-yellow/50 text-yellow rounded-lg hover:bg-yellow/20 font-medium">Сохранить</button>
+            <button onclick="newapiAddPickGithub('du')" title="клик по нику сразу заводит запись: с готовой сессией заселит профиль, без неё создаст и откроет регистрацию по рефке, а логин, пароль и живой 2FA покажет окном у строки" class="text-xs px-3 py-2 bg-yellow/10 border border-yellow/50 text-yellow rounded-lg hover:bg-yellow/20 font-medium">🐙 из менеджера</button>
+            <button onclick="duShowAdd(false)" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">Отмена</button>
+          </div>
+          <div id="du-add-gh-hint" class="text-[11px] text-dim mt-2 min-h-[16px]"></div>
+        </div>
+
+        <!-- Import form (скрыта по умолчанию) -->
+        <div id="du-import-form" class="hidden rounded-xl bg-surface border border-violet/40 p-4">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-sm font-semibold">📥 Вставить аккаунт от друга</h3>
+            <button onclick="duShowImport(false)" class="text-faint hover:text-crimson text-lg leading-none">&times;</button>
+          </div>
+          <p class="text-xs text-muted mb-2">Вставь сюда share-код (base64-строка, что дал друг кнопкой 🔗 «Поделиться») — аккаунт появится с email, API-ключом и его сессией (GitHub/duduplus уже залогинены).</p>
+          <textarea id="du-import-text" rows="3" placeholder="вставь base64-код здесь…" class="text-xs font-mono bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-violet/60"></textarea>
+          <div id="du-import-preview" class="text-xs text-faint mt-1.5"></div>
+          <div class="flex gap-2 mt-3">
+            <button onclick="duImport()" class="text-xs px-4 py-2 bg-violet/10 border border-violet/50 text-violet rounded-lg hover:bg-violet/20 font-medium">Импортировать</button>
+            <button onclick="duShowImport(false)" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">Отмена</button>
+          </div>
+        </div>
+
+        <div id="du-list" class="rounded-xl bg-surface border border-line-soft overflow-x-auto">
+          <div class="p-12 text-center text-faint text-xs">загрузка…</div>
+        </div>
+
+        <div class="text-xs text-faint">
+          <span>base → <code class="text-ink">http://localhost:20206</code> keepalive → <code class="text-ink">api.duduplus.cv</code> (корень, БЕЗ <code class="text-ink">/v1</code>)</span>
+          <span class="mx-2 opacity-40">·</span>
+          <span>ключи <code class="text-ink">sk-…</code> — бери в консоли после GitHub-входа</span>
+          <span class="mx-2 opacity-40">·</span>
+          <span>🪤 <code class="text-ink">tool_choice</code> шлюз молча выбрасывает, <code class="text-ink">max_tokens</code> игнорирует</span>
+          <span class="mx-2 opacity-40">·</span>
+          <a href="https://api.duduplus.cv/sign-up?aff=Sog2" data-ref-link="duduplus" target="_blank" class="text-yellow hover:underline">регистрация по рефке</a>
+        </div>
+      </div>
+    </div>
+    <div data-tab-content="openpool">
+      <div class="px-6 py-8 space-y-4">
+        <header class="flex items-end justify-between gap-4 flex-wrap">
+          <div>
+            <h1 class="text-2xl font-semibold tracking-tight flex items-center gap-2.5">
+              <span class="text-teal">🏊</span> <a href="https://openpool.top/?ref=DFE6Al0n7neT" data-ref-link="openpool" target="_blank" rel="noopener" title="реферальная ссылка" class="text-ink underline underline-offset-4 hover:text-teal">OpenPool</a>
+            </h1>
+            <p class="text-sm text-muted mt-1">ключи <code class="font-mono text-teal text-xs">openpool.top</code> · клик по ключу = активный (keepalive <code class="font-mono text-teal text-xs">:20204</code> → конвертер <code class="font-mono text-teal text-xs">:20205</code> → <code class="font-mono text-xs">openpool.top/v1</code>) · вход через Telegram-бота <code class="font-mono text-xs">@openpool_bot</code>: OpenPool Guard (4 фигуры + Turnstile, вручную в браузере) → подписка на <code class="font-mono text-xs">@openpoolai</code> → 6-значный код · ключи <code class="font-mono text-xs">op_…</code> · API только OpenAI Chat Completions (<code class="font-mono text-xs">/v1/messages</code> → 405, потому конвертер) · на сайте ~60 моделей, ключу видно меньше · денежного баланса и суточной квоты нет, лимиты по рангу: Новичок 20 rpm / 4 параллельно, Прошаренный 120 / 16, Проксик 240 / 24</p>
+          </div>
+        </header>
+
+        <div id="op-energy" class="rounded-xl bg-surface border border-line-soft p-4"></div>
+
+        <!-- Маппинг тиров: по умолчанию «как есть», клиент присылает свою модель.
+             Рабочая цель из замера 24.12.2026 - gpt-6.2-sol: большинство топовых моделей
+             на площадке отдают 503 «Модель временно недоступна» или 429 «Все каналы заняты». -->
+        <details id="op-modelmap" class="rounded-xl bg-surface border border-line-soft p-4">
+          <summary class="text-sm font-semibold tracking-tight cursor-pointer break-words">Дополнительно - маппинг тиров</summary>
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold tracking-tight">Маппинг тиров - необязательно; по умолчанию «как есть» (клиент присылает свою модель). Рабочая цель - <code>gpt-6.2-sol</code>.</h2>
+            <button onclick="loadOpModels(false)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
+          </div>
+          <div id="op-modelmap-sel" class="flex gap-2 items-end flex-wrap">
+            <span class="text-[10px] text-faint">загрузка…</span>
+          </div>
+        </details>
+
+        <!-- Keepalive конфиг мульти-запроса (runtime, без рестарта :20204).
+             🪤 Ретраи здесь полезны: площадка отдаёт 503 «Модель временно недоступна» и
+             429 «Все каналы заняты», а конвертер :20205 переводит Anthropic → OpenAI. -->
+        <div id="op-keepalive" class="rounded-xl bg-surface border border-line-soft p-4">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold tracking-tight">⚡ Keepalive :20204 → конвертер :20205 - мульти-запрос (второй запрос при тишине) · применяется БЕЗ рестарта</h2>
+            <button onclick="opLoadKeepalive()" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
+          </div>
+          <div class="flex gap-2 items-end flex-wrap" id="op-keepalive-sel">
+            <label class="flex flex-col gap-1 w-32">
+              <span class="text-[10px] text-faint leading-tight">мульти-запрос через (сек) · 0 = выкл</span>
+              <input id="op-keepalive-hedge" type="number" min="0" step="1" placeholder="20" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-sky/60 font-mono">
+            </label>
+            <label class="flex flex-col gap-1 w-32">
+              <span class="text-[10px] text-faint leading-tight">дублей максимум · 0 = выкл</span>
+              <input id="op-keepalive-maxhedges" type="number" min="0" max="5" step="1" placeholder="0" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-sky/60 font-mono">
+            </label>
+            <label class="flex flex-col gap-1 w-40">
+              <span class="text-[10px] text-faint leading-tight">попыток на запрос (ретраи + мульти-запрос)</span>
+              <input id="op-keepalive-attempts" type="number" min="1" max="10" placeholder="3" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-sky/60 font-mono">
+            </label>
+            <label class="flex flex-col gap-1 w-32">
+              <span class="text-[10px] text-faint leading-tight">пре-коммит (сек) · 0 = выкл</span>
+              <input id="op-keepalive-precommit" type="number" min="0" step="1" placeholder="10" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-sky/60 font-mono">
+            </label>
+            <div class="flex items-center gap-2">
+              <button onclick="opApplyKeepalive()" class="text-xs px-4 py-2 bg-sky/10 border border-sky/50 text-sky rounded-lg hover:bg-sky/20 font-medium">Применить</button>
+              <button onclick="opResetKeepalive()" title="Поставить обкатанные настройки, которые прокси поставляет из коробки" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">Рекомендованные</button>
+              <span id="op-keepalive-status" class="text-xs text-faint font-mono">-</span>
+            </div>
+          </div>
+          <div class="mt-3 flex gap-3 items-start" id="op-lat-box">
+            <div class="flex-1 min-w-0">
+              <div id="op-lat-chart" class="w-full"></div>
+              <div id="op-lat-legend" class="mt-1 text-[10px] text-faint font-mono">-</div>
+            </div>
+            <div class="flex flex-col gap-1 shrink-0" id="op-lat-windows"></div>
+          </div>
+          <div id="op-keepalive-stats" class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-mono text-faint border-t border-line-soft pt-2.5">
+            <span>запросов: <b id="op-stat-requests" class="text-ink">-</b></span>
+            <span>ремапов: <b id="op-stat-remaps" class="text-ink">-</b></span>
+            <span>keepalive: <b id="op-stat-keepalives" class="text-ink">-</b></span>
+            <span>мульти-запросов: <b id="op-stat-hedges" class="text-ink">-</b></span>
+            <span>ретраев: <b id="op-stat-retries" class="text-ink">-</b></span>
+            <span>ошибок: <b id="op-stat-errors" class="text-ink">-</b></span>
+            <span>ответ: <b id="op-stat-last" class="text-ink">-</b></span>
+          </div>
+        </div>
+
+        <!-- Models list -->
+        <div id="op-models" class="rounded-xl bg-surface border border-line-soft p-4">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold tracking-tight">Models - клик = применить (пишет в settings.json) · 📋 = копия id</h2>
+            <div class="flex items-center gap-2"><code id="op-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model openpool[1m]</code><button onclick='copyToClipboard("/model openpool[1m]", "команда /model openpool[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadOpModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
+          </div>
+          <div data-auto-add-slot></div>
+          <div id="op-models-list" class="flex flex-wrap gap-1.5">
+            <span class="text-[10px] text-faint">загрузка…</span>
+          </div>
+        </div>
+
+        <!-- Тулбар вплотную над таблицей - см. пояснение на вкладке AgentRouter. -->
+        <div class="flex gap-2 items-center flex-wrap">
+          <button onclick="loadOpSessions(false)" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">↻ Обновить</button>
+          <button onclick="loadOpSessions(true)" class="text-xs px-3 py-2 bg-sky/10 border border-sky/50 text-sky rounded-lg hover:bg-sky/20 font-medium">📡 Пинг статусов</button>
+          <button onclick="opShowAdd()" class="text-xs px-3 py-2 bg-teal/10 border border-teal/50 text-teal rounded-lg hover:bg-teal/20 font-medium">➕ Добавить</button>
+          <button onclick="opShowImport()" class="text-xs px-3 py-2 bg-violet/10 border border-violet/50 text-violet rounded-lg hover:bg-violet/20 font-medium" title="Вставить share-код от друга">📥 Вставить аккаунт</button>
+          <input id="op-filter" oninput="newapiFilterChange('op')" placeholder="фильтр…" title="Матч по email, подписи и API-ключу" class="text-xs bg-surface border border-line-soft rounded-lg px-3 py-2 w-32 focus:outline-none focus:border-teal/60">
+          <select id="op-sort" onchange="newapiSortChange('op')" title="Порядок строк в таблице · запоминается между перезагрузками · аккаунты без API-ключа всегда сверху, в любом режиме" class="text-xs bg-surface border border-line-soft rounded-lg px-3 py-2 focus:outline-none focus:border-teal/60">
+            <option value="date-desc">📅 дата ↓ (новые)</option>
+            <option value="date-asc">📅 дата ↑ (старые)</option>
+            <option value="status">⚡ статус</option>
+            <option value="email">📧 email A→Z</option>
+          </select>
+        </div>
+
+        <!-- Add form (скрыта по умолчанию) -->
+        <div id="op-add-form" class="hidden rounded-xl bg-surface border border-teal/40 p-4">
+          <div class="flex gap-2 items-end flex-wrap">
+            <label class="flex flex-col gap-1">
+              <span class="text-[10px] text-faint">подпись (email или ник)</span>
+              <input id="op-add-email" placeholder="you@mail.com или ник" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-56 focus:outline-none focus:border-teal/60">
+            </label>
+            <label class="flex flex-col gap-1 flex-1 max-w-[420px]">
+              <span class="text-[10px] text-faint">api_key op_… - можно пустым</span>
+              <input id="op-add-key" placeholder="пусто = вход через Telegram-бота (🌐)" class="text-xs font-mono bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-teal/60">
+            </label>
+            <button onclick="opAdd()" class="text-xs px-4 py-2 bg-teal/10 border border-teal/50 text-teal rounded-lg hover:bg-teal/20 font-medium">Сохранить</button>
+            <button onclick="opShowAdd(false)" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">Отмена</button>
+          </div>
+          <div id="op-add-hint" class="text-[11px] text-dim mt-2 min-h-[16px]">Ключ берётся на openpool.top во вкладке «API-ключи» после входа через @openpool_bot. Пустой ключ = запись без ключа, откроется окно входа (кнопка 🌐).</div>
+        </div>
+
+        <!-- Import form (скрыта по умолчанию) -->
+        <div id="op-import-form" class="hidden rounded-xl bg-surface border border-violet/40 p-4">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-sm font-semibold">📥 Вставить аккаунт от друга</h3>
+            <button onclick="opShowImport(false)" class="text-faint hover:text-crimson text-lg leading-none">&times;</button>
+          </div>
+          <p class="text-xs text-muted mb-2">Вставь сюда share-код (base64-строка, что дал друг кнопкой 🔗 «Поделиться») - аккаунт появится с подписью, API-ключом и его сессией OpenPool (куки).</p>
+          <textarea id="op-import-text" rows="3" placeholder="вставь base64-код здесь…" class="text-xs font-mono bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-violet/60"></textarea>
+          <div id="op-import-preview" class="text-xs text-faint mt-1.5"></div>
+          <div class="flex gap-2 mt-3">
+            <button onclick="opImport()" class="text-xs px-4 py-2 bg-violet/10 border border-violet/50 text-violet rounded-lg hover:bg-violet/20 font-medium">Импортировать</button>
+            <button onclick="opShowImport(false)" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">Отмена</button>
+          </div>
+        </div>
+
+        <div id="op-list" class="rounded-xl bg-surface border border-line-soft overflow-x-auto">
+          <div class="p-12 text-center text-faint text-xs">загрузка…</div>
+        </div>
+
+        <div class="text-xs text-faint">
+          <span>base → <code class="text-ink">http://localhost:20204</code> keepalive → конвертер <code class="text-ink">:20205</code> → <code class="text-ink">openpool.top/v1</code></span>
+          <span class="mx-2 opacity-40">·</span>
+          <span>ключи <code class="text-ink">op_…</code> - на openpool.top в «API-ключи» (создаётся сама при входе через 🌐)</span>
+          <span class="mx-2 opacity-40">·</span>
+          <span>🪤 <code class="text-ink">/v1/messages</code> у площадки 405 - только через конвертер <code class="text-ink">:20205</code></span>
+          <span class="mx-2 opacity-40">·</span>
+          <a href="https://openpool.top/?ref=DFE6Al0n7neT" data-ref-link="openpool" target="_blank" class="text-teal hover:underline">реферальная ссылка</a>
         </div>
       </div>
     </div>
@@ -13378,58 +13720,13 @@ window.finNavCount = async () => {
         <header class="flex items-end justify-between gap-4 flex-wrap">
           <div>
             <h1 class="text-2xl font-semibold tracking-tight flex items-center gap-2.5">
-              <span class="text-rose">🍑</span> <a href="https://xpeach.codes/sign-up?aff=0lre" data-ref-link="xpeach" target="_blank" rel="noopener" title="регистрация по реф-ссылке владельца" class="text-ink underline underline-offset-4 hover:text-rose">XPeach</a>
+              <span class="text-rose">🍑</span> <a href="https://xpeach.codes/sign-up?aff=dC5d" data-ref-link="xpeach" target="_blank" rel="noopener" title="регистрация по реф-ссылке владельца" class="text-ink underline underline-offset-4 hover:text-rose">XPeach</a>
             </h1>
-            <p class="text-sm text-muted mt-1">ключи <code class="font-mono text-rose text-xs">xpeach.codes</code> · клик по ключу = активный (через keepalive <code class="font-mono text-rose text-xs">:20157</code>) · claude-* нативно (anthropic-эндпоинт) · base БЕЗ /v1 · GitHub-вход в консоль · выдача 10 🍑</p>
-          </div>
-          <div class="flex gap-2 items-center flex-wrap">
-            <button onclick="loadXpSessions(false)" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">↻ Обновить</button>
-            <button onclick="loadXpSessions(true)" class="text-xs px-3 py-2 bg-sky/10 border border-sky/50 text-sky rounded-lg hover:bg-sky/20 font-medium">📡 Пинг статусов</button>
-            <button onclick="xpCheckAllBalances()" class="text-xs px-3 py-2 bg-amber/10 border border-amber/50 text-amber rounded-lg hover:bg-amber/20 font-medium">💳 Балансы всех</button>
-            <button onclick="xpMapProfiles()" title="Связать записи с браузерными профилями — без этого точный баланс недоступен. Сверяет по ключу аккаунта." class="text-xs px-3 py-2 bg-sky/10 border border-sky/50 text-sky rounded-lg hover:bg-sky/20 font-medium">🔗 Профили</button>
-            <button onclick="xpShowAdd()" class="text-xs px-3 py-2 bg-emerald/10 border border-emerald/50 text-emerald rounded-lg hover:bg-emerald/20 font-medium">➕ Добавить</button>
-            <button onclick="xpShowImport()" class="text-xs px-3 py-2 bg-rose/10 border border-rose/50 text-rose rounded-lg hover:bg-rose/20 font-medium" title="Вставить share-код от друга">📥 Вставить аккаунт</button>
+            <p class="text-sm text-muted mt-1">ключи <code class="font-mono text-rose text-xs">xpeach.codes</code> · клик по ключу = активный (через keepalive <code class="font-mono text-rose text-xs">:20157</code>) · claude-* нативно (anthropic-эндпоинт) · base БЕЗ /v1 · XPEACH SSO / консоль · валюта 🍑 (1 🍑 = 1 ¥)</p>
           </div>
         </header>
 
         <div id="xp-energy" class="rounded-xl bg-surface border border-line-soft p-4"></div>
-
-        <!-- Models list -->
-        <div id="xp-models" class="rounded-xl bg-surface border border-line-soft p-4">
-          <div class="flex items-center justify-between mb-3">
-            <h2 class="text-sm font-semibold tracking-tight">Models — клик = применить (пишет в settings.json) · 📋 = копия id</h2>
-            <div class="flex items-center gap-2"><code id="xp-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model xpeach[1m]</code><button onclick='copyToClipboard("/model xpeach[1m]", "команда /model xpeach[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadXpModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
-          </div>
-          <div data-auto-add-slot></div>
-          <div id="xp-models-list" class="flex flex-wrap gap-1.5">
-            <span class="text-[10px] text-faint">загрузка…</span>
-          </div>
-        </div>
-
-        <!-- Model map (настраиваемый маппинг claude-тиров, как в AgentRouter) -->
-        <div id="xp-modelmap" class="rounded-xl bg-surface border border-line-soft p-4">
-          <div class="flex items-center justify-between mb-3">
-            <h2 class="text-sm font-semibold tracking-tight">Маппинг claude-тиров — сохранить = применится при следующей активации · каталог opus-only</h2>
-            <button onclick="loadXpModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
-          </div>
-          <!-- Дефолт вкладки — «как есть» по всем тирам. Вкладка сделана клоном Tabi, и
-               первая версия унаследовала его маппинг (opus→claude-opus-5) — то есть подменяла
-               выбранную выше модель на ту, которой на этом шлюзе нет канала. Молчаливая
-               подмена ненастроенным маппингом = час отладки, поэтому дефолт пустой. -->
-          <div class="mb-3 rounded-lg bg-amber/10 border border-amber/40 px-3 py-2 text-[11px] leading-relaxed text-amber">
-            Дефолт — <b>«как есть»</b>: тир не подменяется, наверх уходит ровно та модель, что выбрана
-            в списке выше. Ставь цель только осознанно — маппинг <b>перебивает</b> выбранную модель.<br>
-            ⚠️ <span class="font-mono">claude-opus-5</span> на xpeach.codes <b>не работает</b>: канала в группе
-            <span class="font-mono">Claude｜Max 号池</span> под него нет — сначала было
-            <span class="font-mono">403 Insufficient account balance</span> (пустой счёт реселлера, не твои 🍑),
-            после отключения канала — <span class="font-mono">500 可用渠道不存在</span> (проверено 2026-08-19).
-            Живые: <span class="font-mono">opus-4-8 / 4-7 / 4-6</span>, <span class="font-mono">sonnet-5</span>,
-            <span class="font-mono">fable-5</span>, <span class="font-mono">haiku-4-5</span> (TTFB 3–5 с).
-          </div>
-          <div id="xp-modelmap-sel" class="flex gap-2 items-end flex-wrap">
-            <span class="text-[10px] text-faint">загрузка…</span>
-          </div>
-        </div>
 
         <!-- Keepalive конфиг мульти-запроса (runtime, без рестарта :20157) -->
         <div id="xp-keepalive" class="rounded-xl bg-surface border border-line-soft p-4">
@@ -13478,35 +13775,81 @@ window.finNavCount = async () => {
           </div>
         </div>
 
+        <!-- Models list -->
+        <div id="xp-models" class="rounded-xl bg-surface border border-line-soft p-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h2 class="text-sm font-semibold tracking-tight">Модели</h2>
+            <div class="flex flex-wrap items-center gap-2 min-w-0"><code id="xp-route-cmd" class="text-[11px] px-2 py-1 rounded bg-elevated border border-line-soft font-mono" title="Скопировать команду в окно Claude Code: модель выберет тир-карта (вкладка «Маршруты»)">/model xpeach[1m]</code><button onclick='copyToClipboard("/model xpeach[1m]", "команда /model xpeach[1m] скопирована")' class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">Скопировать</button><button onclick="loadXpModels(true)" class="text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button></div>
+          </div>
+          <div data-auto-add-slot></div>
+          <div id="xp-models-list" class="flex flex-wrap gap-1.5">
+            <span class="text-[10px] text-faint">загрузка…</span>
+          </div>
+          <p class="text-[10px] text-faint mt-2">Клик - выбрать модель (settings.json) · 📋 - скопировать команду. Публикация в API Gateway не меняет выбранную модель.</p>
+        </div>
+
+        <!-- Клиентская совместимость тиров - отдельно от выбора и публикации моделей. -->
+        <details id="xp-modelmap" class="rounded-xl bg-surface border border-line-soft">
+          <summary class="cursor-pointer p-4 text-sm font-semibold tracking-tight select-none">Дополнительно - маппинг тиров</summary>
+          <div class="px-4 pb-4 min-w-0">
+            <div class="flex items-start justify-between gap-2 mb-3">
+              <p class="text-[10px] text-faint">Дефолт - «как есть»: тир не подменяется, наверх уходит ровно выбранная модель. Сохранение применится при следующей активации; основную модель не переключает.</p>
+              <button onclick="loadXpModels(true)" title="Обновить каталог для маппинга" class="shrink-0 text-xs px-2 py-1 bg-surface border border-line-soft rounded hover:border-line">↻</button>
+            </div>
+            <div id="xp-modelmap-sel" class="flex gap-2 items-end flex-wrap min-w-0">
+              <span class="text-[10px] text-faint">загрузка…</span>
+            </div>
+          </div>
+        </details>
+
+        <!-- Тулбар вплотную над таблицей - как на новых вкладках. -->
+        <div class="flex gap-2 items-center flex-wrap">
+          <button onclick="loadXpSessions(false)" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">↻ Обновить</button>
+          <button onclick="loadXpSessions(true)" class="text-xs px-3 py-2 bg-sky/10 border border-sky/50 text-sky rounded-lg hover:bg-sky/20 font-medium">📡 Пинг статусов</button>
+          <button onclick="xpCheckAllBalances()" class="text-xs px-3 py-2 bg-amber/10 border border-amber/50 text-amber rounded-lg hover:bg-amber/20 font-medium">💳 Балансы всех</button>
+          <button onclick="xpMapProfiles()" title="Связать записи с браузерными профилями — без этого точный баланс недоступен. Сверяет по ключу аккаунта." class="text-xs px-3 py-2 bg-sky/10 border border-sky/50 text-sky rounded-lg hover:bg-sky/20 font-medium">🔗 Профили</button>
+          <button onclick="xpShowAdd()" class="text-xs px-3 py-2 bg-rose/10 border border-rose/50 text-rose rounded-lg hover:bg-rose/20 font-medium">➕ Добавить</button>
+          <button onclick="xpShowImport()" class="text-xs px-3 py-2 bg-violet/10 border border-violet/50 text-violet rounded-lg hover:bg-violet/20 font-medium" title="Вставить share-код от друга">📥 Вставить аккаунт</button>
+          <input id="xp-filter" oninput="newapiFilterChange('xp')" placeholder="фильтр…" title="Матч по email, подписи и API-ключу" class="text-xs bg-surface border border-line-soft rounded-lg px-3 py-2 w-32 focus:outline-none focus:border-rose/60">
+          <select id="xp-sort" onchange="newapiSortChange('xp')" title="Порядок строк в таблице · запоминается между перезагрузками · аккаунты без API-ключа всегда сверху, в любом режиме" class="text-xs bg-surface border border-line-soft rounded-lg px-3 py-2 focus:outline-none focus:border-rose/60">
+            <option value="date-desc">📅 дата ↓ (новые)</option>
+            <option value="date-asc">📅 дата ↑ (старые)</option>
+            <option value="bal-desc">💰 баланс ↓ (где деньги)</option>
+            <option value="bal-asc">💰 баланс ↑ (кто на нуле)</option>
+            <option value="status">⚡ статус</option>
+            <option value="email">📧 email A→Z</option>
+          </select>
+        </div>
+
         <!-- Add form (скрыта по умолчанию) -->
-        <div id="xp-add-form" class="hidden rounded-xl bg-surface border border-emerald/40 p-4">
+        <div id="xp-add-form" class="hidden rounded-xl bg-surface border border-rose/40 p-4">
           <div class="flex gap-2 items-end flex-wrap">
             <label class="flex flex-col gap-1">
               <span class="text-[10px] text-faint">email (логин)</span>
-              <input id="xp-add-email" oninput="newapiAddGhHint('xp')" placeholder="user@mail.com" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-56 focus:outline-none focus:border-emerald/60">
+              <input id="xp-add-email" oninput="newapiAddGhHint('xp')" placeholder="user@mail.com" class="text-xs bg-elevated border border-line-soft rounded-lg px-3 py-2 w-56 focus:outline-none focus:border-rose/60">
             </label>
-            <label class="flex flex-col gap-1 flex-1">
+            <label class="flex flex-col gap-1 flex-1 max-w-[420px]">
               <span class="text-[10px] text-faint">api_key — можно пустым</span>
-              <input id="xp-add-key" placeholder="пусто = зарегаюсь по рефке и получу ключ" class="text-xs font-mono bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-emerald/60">
+              <input id="xp-add-key" placeholder="пусто = зарегаюсь по рефке и получу ключ" class="text-xs font-mono bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-rose/60">
             </label>
-            <button onclick="xpAdd()" class="text-xs px-4 py-2 bg-emerald/10 border border-emerald/50 text-emerald rounded-lg hover:bg-emerald/20 font-medium">Сохранить</button>
-            <button onclick="newapiAddPickGithub('xp')" title="клик по нику сразу заводит запись: с готовой сессией заселит профиль, без неё создаст и откроет регистрацию по рефке, а логин, пароль и живой 2FA покажет окном у строки" class="text-xs px-3 py-2 bg-teal/10 border border-teal/50 text-teal rounded-lg hover:bg-teal/20 font-medium">🐙 из менеджера</button>
+            <button onclick="xpAdd()" class="text-xs px-4 py-2 bg-rose/10 border border-rose/50 text-rose rounded-lg hover:bg-rose/20 font-medium">Сохранить</button>
+            <button onclick="newapiAddPickGithub('xp')" title="клик по нику сразу заводит запись: с готовой сессией заселит профиль, без неё создаст и откроет регистрацию по рефке, а логин, пароль и живой 2FA покажет окном у строки" class="text-xs px-3 py-2 bg-rose/10 border border-rose/50 text-rose rounded-lg hover:bg-rose/20 font-medium">🐙 из менеджера</button>
             <button onclick="xpShowAdd(false)" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">Отмена</button>
           </div>
           <div id="xp-add-gh-hint" class="text-[11px] text-dim mt-2 min-h-[16px]"></div>
         </div>
 
         <!-- Import form (скрыта по умолчанию) -->
-        <div id="xp-import-form" class="hidden rounded-xl bg-surface border border-rose/40 p-4">
+        <div id="xp-import-form" class="hidden rounded-xl bg-surface border border-violet/40 p-4">
           <div class="flex items-center justify-between mb-2">
             <h3 class="text-sm font-semibold">📥 Вставить аккаунт от друга</h3>
             <button onclick="xpShowImport(false)" class="text-faint hover:text-crimson text-lg leading-none">&times;</button>
           </div>
           <p class="text-xs text-muted mb-2">Вставь сюда share-код (base64-строка, что дал друг кнопкой 🔗 «Поделиться») — аккаунт появится с email, API-ключом и его сессией (GitHub/xpeach уже залогинены).</p>
-          <textarea id="xp-import-text" rows="3" placeholder="вставь base64-код здесь…" class="text-xs font-mono bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-rose/60"></textarea>
+          <textarea id="xp-import-text" rows="3" placeholder="вставь base64-код здесь…" class="text-xs font-mono bg-elevated border border-line-soft rounded-lg px-3 py-2 w-full focus:outline-none focus:border-violet/60"></textarea>
           <div id="xp-import-preview" class="text-xs text-faint mt-1.5"></div>
           <div class="flex gap-2 mt-3">
-            <button onclick="xpImport()" class="text-xs px-4 py-2 bg-rose/10 border border-rose/50 text-rose rounded-lg hover:bg-rose/20 font-medium">Импортировать</button>
+            <button onclick="xpImport()" class="text-xs px-4 py-2 bg-violet/10 border border-violet/50 text-violet rounded-lg hover:bg-violet/20 font-medium">Импортировать</button>
             <button onclick="xpShowImport(false)" class="text-xs px-3 py-2 bg-surface border border-line-soft rounded-lg hover:border-line">Отмена</button>
           </div>
         </div>
@@ -13518,11 +13861,11 @@ window.finNavCount = async () => {
         <div class="text-xs text-faint">
           <span>base → <code class="text-ink">http://localhost:20157</code> keepalive → <code class="text-ink">xpeach.codes</code> (БЕЗ /v1)</span>
           <span class="mx-2 opacity-40">·</span>
-          <span>ключи <code class="text-ink">sk-…</code> — бери на <code class="text-ink">/console/token</code> после GitHub-входа</span>
+          <span>ключи <code class="text-ink">sk-…</code> — бери на <code class="text-ink">/console/token</code> после входа</span>
           <span class="mx-2 opacity-40">·</span>
-          <span>валюта шлюза 🍑, курс к единице квоты как у $ (1:500000)</span>
+          <span>валюта шлюза 🍑, курс к единице квоты 1:500000</span>
           <span class="mx-2 opacity-40">·</span>
-          <a href="https://xpeach.codes/sign-up?aff=0lre" data-ref-link="xpeach" target="_blank" class="text-rose hover:underline">регистрация по рефке</a>
+          <a href="https://xpeach.codes/sign-up?aff=dC5d" data-ref-link="xpeach" target="_blank" class="text-rose hover:underline">регистрация по рефке</a>
         </div>
       </div>
     </div>
@@ -14321,7 +14664,7 @@ const state = {
   tokenrouterUsage: {},
   activeFm: { name: null, key: null },
   toastLog: [],
-  loaded:  { devin: false, freemodel: false, notion: false, tokenrouter: false, aerolink: false, cun: false, evomap: false, ourtoken: false, 'omniroute-pool': false, plugins: false, conduit: false, anymodel: false, svrtr: false, agentrouter: false, gorouter: false, justwoker: false, seekai: false, truesota: false, kktoken: false, hollow: false, jarvis: false, deepseek: false, openmo: false, nous: false, inferway: false, malibu: false, talos: false, uncensoredlabs: false, xingchi: false, freegg: false, apinex: false, kvotum: false, threerouter: false, premier: false, vani: false, dacall: false, cleanapis: false, artbloom: false, fxqidian: false, lsapi: false, budsin: false, odyssey: false, bai: false, nova: false, getunikey: false, aipm: false, hcnsec: false, aikeysapi: false, rumeng: false, tabi: false, xpeach: false, custom: false, helpcoder: false, github: false, outlook: false },
+  loaded:  { devin: false, freemodel: false, notion: false, tokenrouter: false, aerolink: false, cun: false, evomap: false, ourtoken: false, 'omniroute-pool': false, plugins: false, conduit: false, anymodel: false, svrtr: false, agentrouter: false, gorouter: false, justwoker: false, seekai: false, truesota: false, kktoken: false, duduplus: false, openpool: false, hollow: false, jarvis: false, deepseek: false, openmo: false, nous: false, inferway: false, malibu: false, talos: false, uncensoredlabs: false, xingchi: false, freegg: false, apinex: false, kvotum: false, threerouter: false, premier: false, vani: false, dacall: false, cleanapis: false, artbloom: false, fxqidian: false, lsapi: false, budsin: false, odyssey: false, bai: false, nova: false, getunikey: false, aipm: false, hcnsec: false, aikeysapi: false, rumeng: false, tabi: false, xpeach: false, custom: false, helpcoder: false, github: false, outlook: false },
   tg: [],
   aerolink: [],
   cun: [],
@@ -14354,7 +14697,11 @@ const state = {
   skModels: [],
   skActiveModel: '',
   skModelMap: {},
-  kktoken: [], hollow: [], jarvis: [], deepseek: [], openmo: [], nous: [], inferway: [], malibu: [], talos: [], uncensoredlabs: [], xingchi: [], freegg: [], apinex: [], kvotum: [], threerouter: [], premier: [], vani: [], dacall: [], cleanapis: [], artbloom: [], fxqidian: [], lsapi: [], budsin: [], nova: [], odyssey: [], bai: [],
+  kktoken: [], duduplus: [], openpool: [], hollow: [], jarvis: [], deepseek: [], openmo: [], nous: [], inferway: [], malibu: [], talos: [], uncensoredlabs: [], xingchi: [], freegg: [], apinex: [], kvotum: [], threerouter: [], premier: [], vani: [], dacall: [], cleanapis: [], artbloom: [], fxqidian: [], lsapi: [], budsin: [], nova: [], odyssey: [], bai: [],
+  opModels: [],
+  opCatalog: null,
+  opActiveModel: '',
+  opModelMap: {},
   getunikey: [],
   aipm: [],
   kkModels: [],
@@ -14552,6 +14899,14 @@ function showTab(name) {
   if (name === 'media' && !state.loaded.media) { state.loaded.media = true; if (typeof MEDIA !== 'undefined') MEDIA.load(); }
   // Тот же гвард по typeof: код GAZAI во внешнем /vendor/gazai-tab.js, подключённом в конце body.
   if (name === 'gazai' && typeof GAZAI !== 'undefined') { state.loaded.gazai = true; GAZAI.load(); }
+  if (name === 'local') {
+    if (typeof LOCAL_LLM !== 'undefined') { state.loaded.local = true; LOCAL_LLM.load(); }
+    else document.addEventListener('DOMContentLoaded', () => {
+      if (document.querySelector('[data-tab-content="local"].active') && typeof LOCAL_LLM !== 'undefined') {
+        state.loaded.local = true; LOCAL_LLM.load();
+      }
+    }, { once: true });
+  }
   // Google: гвард по typeof обязателен по той же причине - код в /vendor/google-tab.js,
   // подключённом в конце body, а восстановление вкладки на F5 зовёт showTab раньше.
   if (name === 'google' && !state.loaded.google) { state.loaded.google = true; if (typeof GOOGLE !== 'undefined') GOOGLE.load(); }
@@ -14578,6 +14933,8 @@ function showTab(name) {
   if (name === 'seekai') { if (!state.loaded.seekai) { state.loaded.seekai = true; loadSkSessions(false); } skLoadKeepalive(); }
   if (name === 'truesota') { if (!state.loaded.truesota) { state.loaded.truesota = true; loadTsSessions(false); } tsLoadKeepalive(); }
   if (name === 'kktoken') { if (!state.loaded.kktoken) { state.loaded.kktoken = true; loadKkSessions(false); } kkLoadKeepalive(); }
+  if (name === 'duduplus') { if (!state.loaded.duduplus) { state.loaded.duduplus = true; loadDuSessions(false); } duLoadKeepalive(); }
+  if (name === 'openpool') { if (!state.loaded.openpool) { state.loaded.openpool = true; loadOpSessions(false); } opLoadKeepalive(); }
   if (name === 'hollow') {
     if (!state.loaded.hollow) { state.loaded.hollow = true; loadHlSessions(false); }
     hlLoadKeepalive();
@@ -14703,9 +15060,9 @@ function jumpTo(id) {
 }
 
 // ═══════════════════ SWITCHER STATUS ═════════════════════════════════
-const LABELS = { a6api: 'a6api', gazai: 'GAZAI', apihelper: 'FreeModel', omniroute: 'OmniRoute', notion: 'Notion (cheap)', freemodel_rotator: 'FreeModel', fm_openai: 'FreeModel GPT', vyce_openai: 'VyceAI', aerolink: 'Aerolink', cun: 'Cun', evomap: 'Evomap', ourtoken: 'Ourtoken', conduit: 'Conduit', svrtr: 'Svrtr', helpcoder: 'HelpCoder', agentrouter: 'AgentRouter', tabi: 'Tabi Token', gorouter: 'GoRouter', justwoker: 'JustWoker', seekai: 'SeekAi', truesota: 'TrueSOTA', kktoken: 'KKtoken', hollow: 'Hollow', jarvis: 'JarvisAI', deepseek: 'DeepSeek', openmo: 'OpenMo', nous: 'Nous', inferway: 'Inferway', malibu: 'Malibu', talos: 'TalosAPI', uncensoredlabs: 'UncensoredLabs', xingchi: 'Xingchi', freegg: 'FreeGG', apinex: 'APINEX', kvotum: 'KVOTUM', threerouter: 'ThreeRouter', premier: 'Premier', vani: 'Vani', dacall: 'dacall.AI', cleanapis: 'Clean APIs', artbloom: 'Artbloom', fxqidian: 'Fxqidian', lsapi: 'Lingshu', budsin: 'BudsAI', nova: 'Nova', odyssey: 'Odyssey', bai: 'B.AI', getunikey: 'UniKey',
+const LABELS = { local: 'Локальные LLM', a6api: 'a6api', gazai: 'GAZAI', apihelper: 'FreeModel', omniroute: 'OmniRoute', notion: 'Notion (cheap)', freemodel_rotator: 'FreeModel', fm_openai: 'FreeModel GPT', vyce_openai: 'VyceAI', aerolink: 'Aerolink', cun: 'Cun', evomap: 'Evomap', ourtoken: 'Ourtoken', conduit: 'Conduit', svrtr: 'Svrtr', helpcoder: 'HelpCoder', agentrouter: 'AgentRouter', tabi: 'Tabi Token', gorouter: 'GoRouter', justwoker: 'JustWoker', seekai: 'SeekAi', truesota: 'TrueSOTA', kktoken: 'KKtoken', duduplus: 'DuduPlus', openpool: 'OpenPool', hollow: 'Hollow', jarvis: 'JarvisAI', deepseek: 'DeepSeek', openmo: 'OpenMo', nous: 'Nous', inferway: 'Inferway', malibu: 'Malibu', talos: 'TalosAPI', uncensoredlabs: 'UncensoredLabs', xingchi: 'Xingchi', freegg: 'FreeGG', apinex: 'APINEX', kvotum: 'KVOTUM', threerouter: 'ThreeRouter', premier: 'Premier', vani: 'Vani', dacall: 'dacall.AI', cleanapis: 'Clean APIs', artbloom: 'Artbloom', fxqidian: 'Fxqidian', lsapi: 'Lingshu', budsin: 'BudsAI', nova: 'Nova', odyssey: 'Odyssey', bai: 'B.AI', getunikey: 'UniKey',
       aipm: 'AIPM', hcnsec: 'HCNsec', aikeysapi: 'AIKeysAPI', rumeng: '如梦AI', xpeach: 'XPeach', custom: 'Custom', official: 'Официальный Claude', unknown: 'unknown' };
-const COLORS = { a6api: 'text-azure bg-azure', gazai: 'text-amber bg-amber', apihelper: 'text-emerald bg-emerald', omniroute: 'text-azure bg-azure', notion: 'text-azure bg-azure', freemodel_rotator: 'text-emerald bg-emerald', fm_openai: 'text-amber bg-amber', vyce_openai: 'text-emerald bg-emerald', aerolink: 'text-azure bg-azure', cun: 'text-violet bg-violet', evomap: 'text-amber bg-amber', ourtoken: 'text-cyan bg-cyan', conduit: 'text-violet bg-violet', svrtr: 'text-azure bg-azure', helpcoder: 'text-azure bg-azure', agentrouter: 'text-sky bg-sky', tabi: 'text-violet bg-violet', gorouter: 'text-teal bg-teal', justwoker: 'text-amber bg-amber', seekai: 'text-cyan bg-cyan', truesota: 'text-azure bg-azure', kktoken: 'text-emerald bg-emerald', hollow: 'text-azure bg-azure', jarvis: 'text-amber bg-amber', deepseek: 'text-blue bg-blue', openmo: 'text-violet bg-violet', nous: 'text-purple bg-purple', inferway: 'text-azure bg-azure', malibu: 'text-teal bg-teal', talos: 'text-fuchsia bg-fuchsia', uncensoredlabs: 'text-crimson bg-crimson', xingchi: 'text-purple bg-purple', freegg: 'text-red bg-red', apinex: 'text-orange bg-orange', kvotum: 'text-violet bg-violet', threerouter: 'text-sky bg-sky', premier: 'text-amber bg-amber', vani: 'text-indigo bg-indigo', dacall: 'text-orange bg-orange', cleanapis: 'text-blue bg-blue', artbloom: 'text-pink bg-pink', fxqidian: 'text-rose bg-rose', lsapi: 'text-violet bg-violet', budsin: 'text-teal bg-teal', nova: 'text-cyan bg-cyan', odyssey: 'text-lime bg-lime', bai: 'text-amber bg-amber', getunikey: 'text-sky bg-sky',
+const COLORS = { local: 'text-emerald bg-emerald', a6api: 'text-azure bg-azure', gazai: 'text-amber bg-amber', apihelper: 'text-emerald bg-emerald', omniroute: 'text-azure bg-azure', notion: 'text-azure bg-azure', freemodel_rotator: 'text-emerald bg-emerald', fm_openai: 'text-amber bg-amber', vyce_openai: 'text-emerald bg-emerald', aerolink: 'text-azure bg-azure', cun: 'text-violet bg-violet', evomap: 'text-amber bg-amber', ourtoken: 'text-cyan bg-cyan', conduit: 'text-violet bg-violet', svrtr: 'text-azure bg-azure', helpcoder: 'text-azure bg-azure', agentrouter: 'text-sky bg-sky', tabi: 'text-violet bg-violet', gorouter: 'text-teal bg-teal', justwoker: 'text-amber bg-amber', seekai: 'text-cyan bg-cyan', truesota: 'text-azure bg-azure', kktoken: 'text-emerald bg-emerald', duduplus: 'text-yellow bg-yellow', openpool: 'text-teal bg-teal', hollow: 'text-azure bg-azure', jarvis: 'text-amber bg-amber', deepseek: 'text-blue bg-blue', openmo: 'text-violet bg-violet', nous: 'text-purple bg-purple', inferway: 'text-azure bg-azure', malibu: 'text-teal bg-teal', talos: 'text-fuchsia bg-fuchsia', uncensoredlabs: 'text-crimson bg-crimson', xingchi: 'text-purple bg-purple', freegg: 'text-red bg-red', apinex: 'text-orange bg-orange', kvotum: 'text-violet bg-violet', threerouter: 'text-sky bg-sky', premier: 'text-amber bg-amber', vani: 'text-indigo bg-indigo', dacall: 'text-orange bg-orange', cleanapis: 'text-blue bg-blue', artbloom: 'text-pink bg-pink', fxqidian: 'text-rose bg-rose', lsapi: 'text-violet bg-violet', budsin: 'text-teal bg-teal', nova: 'text-cyan bg-cyan', odyssey: 'text-lime bg-lime', bai: 'text-amber bg-amber', getunikey: 'text-sky bg-sky',
       aipm: 'text-indigo bg-indigo', hcnsec: 'text-emerald bg-emerald', aikeysapi: 'text-teal bg-teal', rumeng: 'text-violet bg-violet', xpeach: 'text-rose bg-rose', official: 'text-amber bg-amber', unknown: 'text-faint bg-faint' };
 
 async function loadStatus() {
@@ -16121,6 +16478,93 @@ function table(headers, rows, footer, opts = {}) {
     <div class="px-4 py-2.5 text-[10px] text-faint border-t border-line-soft bg-bg/30 font-mono">${footer}</div>`;
 }
 
+// Универсальная сортировка по клику на заголовок любой таблицы, у которой нет своего
+// обработчика (кнопки newapiSortBy, data-k у Models и т.п.). Не меняет разметку table(),
+// поэтому совместима со всеми тестами и автоматически покрывает все вкладки (включая vendor/*).
+(function initUniversalTableSort() {
+  if (window._universalTableSortWired) return;
+  window._universalTableSortWired = true;
+  const SKIP_LABEL = /^(?:|—|-|actions|действия|action)$/i;
+  function isSortableTh(th) {
+    if (!th || th.tagName !== 'TH') return false;
+    if (th.hasAttribute('data-k') || th.hasAttribute('onclick') || th.hasAttribute('data-no-sort')) return false;
+    if (th.querySelector('button, input, select, a')) return false;
+    const tbl = th.closest('table');
+    if (!tbl || tbl.hasAttribute('data-no-sort') || !tbl.tBodies.length) return false;
+    const label = (th.textContent || '').replace(/[↑↓·]/g, '').trim();
+    if (SKIP_LABEL.test(label)) return false;
+    return true;
+  }
+  function cellKey(td) {
+    if (!td) return { empty: true, num: NaN, str: '' };
+    const raw = (td.dataset.sortVal ?? td.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (!raw || raw === '—' || raw === '-') return { empty: true, num: NaN, str: '' };
+    // ISO date YYYY-MM-DD
+    const iso = raw.match(/(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/);
+    if (iso) {
+      const ts = Date.parse(`${iso[1]}-${iso[2]}-${iso[3]}T${iso[4] || '00'}:${iso[5] || '00'}:00Z`);
+      if (Number.isFinite(ts)) return { empty: false, num: ts, str: raw };
+    }
+    // RU date DD.MM.YYYY or DD.MM
+    const ru = raw.match(/^(\d{2})\.(\d{2})(?:\.(\d{2,4}))?(?:\s+(\d{2}):(\d{2}))?/);
+    if (ru) {
+      const yr = ru[3] ? (ru[3].length === 2 ? 2000 + +ru[3] : +ru[3]) : new Date().getFullYear();
+      const ts = Date.UTC(yr, +ru[2] - 1, +ru[1], +(ru[4] || 0), +(ru[5] || 0));
+      if (Number.isFinite(ts)) return { empty: false, num: ts, str: raw };
+    }
+    // Pure or currency/percent/unit number at start (e.g. "$12.50", "85%", "42", "¥10.0")
+    const numM = raw.match(new RegExp('^[~$¥€₽🍑]*\s*(-?\d+(?:[.,]\d+)?)\s*(%|ms|s|tok/s|₽|\$|¥|€)?(?:\s*/.*)?$', 'i'));
+    if (numM) {
+      const n = parseFloat(numM[1].replace(',', '.'));
+      if (Number.isFinite(n)) return { empty: false, num: n, str: raw };
+    }
+    return { empty: false, num: NaN, str: raw };
+  }
+  document.addEventListener('mouseover', (e) => {
+    const th = e.target && e.target.closest ? e.target.closest('thead th') : null;
+    if (th && isSortableTh(th) && !th.dataset.uSortReady) {
+      th.dataset.uSortReady = '1';
+      th.style.cursor = 'pointer';
+      th.style.userSelect = 'none';
+      if (!th.title) th.title = 'Клик — сортировать по этой колонке';
+    }
+  });
+  document.addEventListener('click', (e) => {
+    const th = e.target && e.target.closest ? e.target.closest('thead th') : null;
+    if (!th || !isSortableTh(th)) return;
+    const tbl = th.closest('table');
+    const tbody = tbl.tBodies[0];
+    const rows = Array.from(tbody.rows);
+    if (rows.length < 2) return;
+    const colIdx = th.cellIndex;
+    const prevCol = tbl.dataset.uSortCol;
+    const prevDir = tbl.dataset.uSortDir || 'asc';
+    const dir = (String(colIdx) === prevCol && prevDir === 'asc') ? 'desc' : 'asc';
+    tbl.dataset.uSortCol = String(colIdx);
+    tbl.dataset.uSortDir = dir;
+
+    const keyed = rows.map((tr, i) => ({ tr, i, k: cellKey(tr.cells[colIdx]) }));
+    const mult = dir === 'asc' ? 1 : -1;
+    keyed.sort((a, b) => {
+      if (a.k.empty !== b.k.empty) return a.k.empty ? 1 : -1;
+      if (!Number.isNaN(a.k.num) && !Number.isNaN(b.k.num)) {
+        if (a.k.num !== b.k.num) return (a.k.num - b.k.num) * mult;
+      }
+      const c = a.k.str.localeCompare(b.k.str, undefined, { numeric: true, sensitivity: 'base' });
+      return c !== 0 ? c * mult : a.i - b.i;
+    });
+    const frag = document.createDocumentFragment();
+    for (const item of keyed) frag.appendChild(item.tr);
+    tbody.appendChild(frag);
+
+    for (const other of tbl.querySelectorAll('thead th .u-sort-mark')) other.remove();
+    const mark = document.createElement('span');
+    mark.className = 'u-sort-mark ml-1 text-sky';
+    mark.textContent = dir === 'asc' ? '↑' : '↓';
+    th.appendChild(mark);
+  });
+})();
+
 function bar(pct, color) {
   if (pct == null) return '<span class="text-faint">—</span>';
   const w = Math.min(100, Math.max(0, pct));
@@ -16210,7 +16654,7 @@ function popMenu(ev, items) {
 // Зеркало isRealKey() из transparent-proxy.js. Кроме `sk-` принимает форму vani
 // (`vani_` + 64 hex): у этой панели ключи так не начинаются, и без этого таблица
 // объявляла живой ключ отсутствующим (та же грабля, что у ZhiFlow). mp_ — Malibu (11.12).
-function isRealKey(k) { return /^sk-/.test(String(k || '')) || /^vani_[A-Za-z0-9]{40,}$/.test(String(k || '')) || /^prm_[A-Za-z0-9_-]{40,}$/.test(String(k || '')) || /^ul_[0-9a-f]{64}$/.test(String(k || '')) || /^mp_[A-Za-z0-9_-]{20,}$/.test(String(k || '')) || /^inferway_(live|test)_[A-Za-z0-9_-]{20,}$/.test(String(k || '')) || /^nous-sk-[A-Za-z0-9_-]{16,}$/.test(String(k || '')); }
+function isRealKey(k) { return /^sk-/.test(String(k || '')) || /^vani_[A-Za-z0-9]{40,}$/.test(String(k || '')) || /^prm_[A-Za-z0-9_-]{40,}$/.test(String(k || '')) || /^ul_[0-9a-f]{64}$/.test(String(k || '')) || /^mp_[A-Za-z0-9_-]{20,}$/.test(String(k || '')) || /^inferway_(live|test)_[A-Za-z0-9_-]{20,}$/.test(String(k || '')) || /^nous-sk-[A-Za-z0-9_-]{16,}$/.test(String(k || '')) || /^op_[A-Za-z0-9_-]{20,}$/.test(String(k || '')); }
 
 // Плашка вместо кнопки-активации у аккаунта без ключа.
 //
@@ -18828,17 +19272,41 @@ async function loadArModels(force) {
   $('ar-models-list').innerHTML = '<span class="text-[10px] text-faint">загрузка…</span>';
   let sawCatalog = false;
   let lastNote = 'каталог недоступен';
-  for (const key of keys) {
-    try {
-      const res = await fetch('/__switch/api/ar/models?api_key=' + encodeURIComponent(key) + (force ? '&force=1' : ''));
-      const data = await res.json();
-      if (!res.ok || !data.ok || !Array.isArray(data.models)) {
-        lastNote = data.error || data.note || `HTTP ${res.status}`;
-        continue;
-      }
+  // Объединённый каталог по группам пула (default/core/core1…): модель может быть
+  // доступна только в части групп (например, gpt-6.3-astra в core1), и вкладка должна
+  // показывать тот же каталог, что и фоновый опрос пикера.
+  let fallbackPerKey = false;
+  try {
+    const res = await fetch('/__switch/api/ar/models?union=1' + (force ? '&force=1' : ''));
+    const data = await res.json();
+    if (res.ok && data.ok && Array.isArray(data.models)) {
       sawCatalog = true;
-      if (data.models.length) { state.arCatalog = { models: data.models, complete: true }; await renderArModels(data.models); return; }
-    } catch (e) { lastNote = e.message; }
+      const complete = data.complete !== false;
+      state.arCatalogGroups = Array.isArray(data.groups) ? data.groups : [];
+      if (data.models.length) {
+        state.arCatalog = { models: data.models, complete };
+        await renderArModels(data.models, { complete });
+        return;
+      }
+    } else if (res.status === 400) {
+      fallbackPerKey = true;
+    } else {
+      lastNote = data.error || data.note || `HTTP ${res.status}`;
+    }
+  } catch (e) { lastNote = e.message; }
+  if (fallbackPerKey) {
+    for (const key of keys) {
+      try {
+        const res = await fetch('/__switch/api/ar/models?api_key=' + encodeURIComponent(key) + (force ? '&force=1' : ''));
+        const data = await res.json();
+        if (!res.ok || !data.ok || !Array.isArray(data.models)) {
+          lastNote = data.error || data.note || `HTTP ${res.status}`;
+          continue;
+        }
+        sawCatalog = true;
+        if (data.models.length) { state.arCatalog = { models: data.models, complete: true }; await renderArModels(data.models, { complete: true }); return; }
+      } catch (e) { lastNote = e.message; }
+    }
   }
   state.arModels = [];
   renderArModelMap();
@@ -18852,8 +19320,9 @@ function arModelCommand(id) {
   return '/model ' + withCtxSuffix(model, 'agentrouter');
 }
 
-async function renderArModels(models) {
-  if (models) state.arCatalog = { models, complete: true };
+async function renderArModels(models, opts = {}) {
+  const complete = opts.complete !== undefined ? opts.complete : (state.arCatalog ? state.arCatalog.complete : true);
+  if (models) state.arCatalog = { models, complete };
   if (models) state.arModels = (models || []).filter(m => m && m.id);
   const list = state.arModels || [];
   let active = state.arActiveModel || '';
@@ -18868,7 +19337,7 @@ async function renderArModels(models) {
     provider: "agentrouter",
     container: 'ar-models-list',
     models: list,
-    catalog: models ? { models, complete: true } : state.arCatalog,
+    catalog: models ? { models, complete } : state.arCatalog,
     active,
     chipOf: (id, row, ctx) => { const isActive = ctx.active;
     const m = row?.source || row || { id };
@@ -18879,14 +19348,19 @@ async function renderArModels(models) {
     const badge = openaiOnly
       ? ` <span class="text-[9px] text-amber/80" title="только OpenAI-эндпоинт — идёт через конвертер :20132">openai</span>`
       : '';
+    const groups = Array.isArray(m.groups) && m.groups.length ? m.groups : [];
+    const groupHint = groups.length ? ` · группы: ${groups.join(', ')}` : '';
+    const groupBadge = groups.length && Array.isArray(state.arCatalogGroups) && state.arCatalogGroups.length > 1 && groups.length < state.arCatalogGroups.length
+      ? ` <span class="text-[9px] text-faint" title="доступно в группах: ${esc(groups.join(', '))}">${esc(groups.join('/'))}</span>`
+      : '';
     // 📋 копирует `/model agentrouter/<id>[1m]`, как у a6api по префиксу, но
     // сохраняет окно 1M через общий withCtxSuffix. Клик по чипу по-прежнему применяет модель.
     const cmd = arModelCommand(id);
     const cmdJ = JSON.stringify(cmd).replace(/'/g, '&#39;');
     return modelPublicationChip("agentrouter", id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer ${isActive ? 'bg-emerald/15 border border-emerald/50 text-emerald' : 'bg-sky/10 border border-sky/30 text-sky'}"
       onclick='arSelectModel(${JSON.stringify(id)})'
-      title="клик = применить модель (settings.json + ar-active-model.txt) · применяется к НОВЫМ сессиям; открытые — до перезапуска · 📋 = /model agentrouter/&lt;id&gt;[1m]">
-      ${esc(id)}${badge}
+      title="клик = применить модель (settings.json + ar-active-model.txt) · применяется к НОВЫМ сессиям; открытые — до перезапуска · 📋 = /model agentrouter/&lt;id&gt;[1m]${esc(groupHint)}">
+      ${esc(id)}${badge}${groupBadge}
       <button onclick='event.stopPropagation();copyToClipboard(${cmdJ}, ${cmdJ})' title="Копировать ${esc(cmd)}"
         class="text-faint hover:text-ink px-1">📋</button>
     </span>`);
@@ -19288,6 +19762,8 @@ const KEEPALIVE_API = {
   jw: '/__switch/api/jw/keepalive', sk: '/__switch/api/sk/keepalive',
   ts: '/__switch/api/ts/keepalive',
   kk: '/__switch/api/kk/keepalive',
+  du: '/__switch/api/du/keepalive',
+  op: '/__switch/api/op/keepalive',
   hl: '/__switch/api/hl/keepalive',
   jv: '/__switch/api/jv/keepalive',
   ds: '/__switch/api/ds/keepalive',
@@ -19680,6 +20156,8 @@ const jwApplyKeepalive  = () => applyKeepaliveCard('jw', KEEPALIVE_API.jw);
 const skLoadKeepalive   = () => loadKeepaliveCard('sk', KEEPALIVE_API.sk);
 const skApplyKeepalive  = () => applyKeepaliveCard('sk', KEEPALIVE_API.sk);
 const kkLoadKeepalive   = () => loadKeepaliveCard('kk', KEEPALIVE_API.kk);
+const duLoadKeepalive   = () => loadKeepaliveCard('du', KEEPALIVE_API.du);
+const opLoadKeepalive   = () => loadKeepaliveCard('op', KEEPALIVE_API.op);
 const hlLoadKeepalive   = () => loadKeepaliveCard('hl', KEEPALIVE_API.hl);
 const jvLoadKeepalive   = () => loadKeepaliveCard('jv', KEEPALIVE_API.jv);
 const dsLoadKeepalive   = () => loadKeepaliveCard('ds', KEEPALIVE_API.ds);
@@ -19821,6 +20299,8 @@ const odLoadKeepalive   = () => loadKeepaliveCard('od', KEEPALIVE_API.od);
 const baiLoadKeepalive   = () => loadKeepaliveCard('bai', KEEPALIVE_API.bai);
 const ukLoadKeepalive   = () => loadKeepaliveCard('uk', KEEPALIVE_API.uk);
 const kkApplyKeepalive  = () => applyKeepaliveCard('kk', KEEPALIVE_API.kk);
+const duApplyKeepalive  = () => applyKeepaliveCard('du', KEEPALIVE_API.du);
+const opApplyKeepalive  = () => applyKeepaliveCard('op', KEEPALIVE_API.op);
 const hlApplyKeepalive  = () => applyKeepaliveCard('hl', KEEPALIVE_API.hl);
 const jvApplyKeepalive  = () => applyKeepaliveCard('jv', KEEPALIVE_API.jv);
 const dsApplyKeepalive  = () => applyKeepaliveCard('ds', KEEPALIVE_API.ds);
@@ -19865,6 +20345,8 @@ const xpResetKeepalive  = () => resetKeepaliveCard('xp', KEEPALIVE_API.xp);
 const jwResetKeepalive  = () => resetKeepaliveCard('jw', KEEPALIVE_API.jw);
 const skResetKeepalive  = () => resetKeepaliveCard('sk', KEEPALIVE_API.sk);
 const kkResetKeepalive  = () => resetKeepaliveCard('kk', KEEPALIVE_API.kk);
+const duResetKeepalive  = () => resetKeepaliveCard('du', KEEPALIVE_API.du);
+const opResetKeepalive  = () => resetKeepaliveCard('op', KEEPALIVE_API.op);
 const hlResetKeepalive  = () => resetKeepaliveCard('hl', KEEPALIVE_API.hl);
 const jvResetKeepalive  = () => resetKeepaliveCard('jv', KEEPALIVE_API.jv);
 const dsResetKeepalive  = () => resetKeepaliveCard('ds', KEEPALIVE_API.ds);
@@ -19918,6 +20400,8 @@ const KEEPALIVE_POLL_TABS = {
   seekai: ['sk', '/__switch/api/sk/keepalive'],
   truesota: ['ts', '/__switch/api/ts/keepalive'],
   kktoken: ['kk', '/__switch/api/kk/keepalive'],
+  duduplus: ['du', '/__switch/api/du/keepalive'],
+  openpool: ['op', '/__switch/api/op/keepalive'],
   hollow: ['hl', '/__switch/api/hl/keepalive'],
   jarvis: ['jv', '/__switch/api/jv/keepalive'],
   deepseek: ['ds', '/__switch/api/ds/keepalive'],
@@ -20094,7 +20578,7 @@ function newapiSortList(list, prov, opts = {}) {
 
 // onchange селекта: перерисовываем только свою вкладку. Данные уже в state, запрос к
 // серверу не нужен — смена порядка не должна стоить обращения к шлюзу.
-const NEWAPI_RERENDER = { ar: () => renderAr(), go: () => renderGo(), tb: () => renderTb(), jw: () => renderJw(), sk: () => renderSk(), ts: () => renderTs(), kk: () => renderKk(), hl: () => renderHl(), jv: () => renderJv(), ds: () => renderDs(), opm: () => renderOpm(), ns: () => renderNs(), iw: () => renderIw(), mb: () => renderMb(), tq: () => renderTq(), uc: () => renderUc(), xc: () => renderXc(), fg: () => renderFg(), ax: () => renderAx(), kv: () => renderKv(), tr: () => renderTr(), pm: () => renderPm(), vn: () => renderVn(), dc: () => renderDc(), cp: () => renderCp(), ab: () => renderAb(), fx: () => renderFx(), ls: () => renderLs(), bd: () => renderBd(), nv: () => renderNv(), od: () => renderOd(), bai: () => renderBai(), uk: () => renderUk(), hn: () => renderHn(), ak: () => renderAk(), rm: () => renderRm() };
+const NEWAPI_RERENDER = { ar: () => renderAr(), go: () => renderGo(), tb: () => renderTb(), xp: () => renderXp(), jw: () => renderJw(), sk: () => renderSk(), ts: () => renderTs(), kk: () => renderKk(), du: () => renderDu(), op: () => renderOp(), hl: () => renderHl(), jv: () => renderJv(), ds: () => renderDs(), opm: () => renderOpm(), ns: () => renderNs(), iw: () => renderIw(), mb: () => renderMb(), tq: () => renderTq(), uc: () => renderUc(), xc: () => renderXc(), fg: () => renderFg(), ax: () => renderAx(), kv: () => renderKv(), tr: () => renderTr(), pm: () => renderPm(), vn: () => renderVn(), dc: () => renderDc(), cp: () => renderCp(), ab: () => renderAb(), fx: () => renderFx(), ls: () => renderLs(), bd: () => renderBd(), nv: () => renderNv(), od: () => renderOd(), bai: () => renderBai(), uk: () => renderUk(), ap: () => renderAp(), hn: () => renderHn(), ak: () => renderAk(), rm: () => renderRm() };
 function newapiSortChange(prov) {
   const el = $(prov + '-sort');
   if (el) _lsSet(NEWAPI_SORT_LS(prov), el.value);
@@ -20194,7 +20678,7 @@ function newapiFooter(list, total, prov, q, keyOk = isRealKey) {
 // каждой правки UI частый, и сбрасываться на дефолт он не должен. Значение из хранилища
 // применяем только если такой пункт в селекте есть — набор пунктов у шлюзов разный
 // (🎁 только у AgentRouter), иначе селект молча остался бы пустым.
-for (const p of ['ar', 'go', 'tb', 'jw', 'sk', 'ts', 'kk', 'hl', 'jv', 'ds', 'opm', 'ns', 'iw', 'mb', 'tq', 'uc', 'xc', 'fg', 'ax', 'kv', 'tr', 'pm', 'vn', 'dc', 'cp', 'ab', 'fx', 'hn', 'ls', 'od', 'uk', 'bai', 'nv', 'bd', 'hn']) {
+for (const p of ['ar', 'go', 'tb', 'jw', 'sk', 'ts', 'kk', 'du', 'op', 'hl', 'jv', 'ds', 'opm', 'ns', 'iw', 'mb', 'tq', 'uc', 'xc', 'fg', 'ax', 'kv', 'tr', 'pm', 'vn', 'dc', 'cp', 'ab', 'fx', 'hn', 'ls', 'od', 'uk', 'bai', 'nv', 'bd', 'hn']) {
   const el = $(p + '-sort'), saved = _lsGet(NEWAPI_SORT_LS(p));
   if (el && saved && [...el.options].some(o => o.value === saved)) el.value = saved;
 }
@@ -20532,7 +21016,6 @@ function moneyInOf(s) {
 }
 function topUpWatch() {
   for (const prov of Object.keys(MONEY_PROVIDERS)) {
-    if (prov === 'xpeach') continue;
     if (MONEY_PROVIDERS[prov].noMoney) continue;   // проценты vani - не деньги
     const list = state[MONEY_PROVIDERS[prov].stateKey] || [];
     let gotIn = 0, gotOut = 0;
@@ -21020,12 +21503,12 @@ async function newapiPickGithub(prov, api_key) {
     const gJ = JSON.stringify(g.id).replace(/'/g, '&#39;');
     rows.push(`<div class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border cursor-pointer transition ${sel ? 'bg-teal/10 border-teal/50' : ghUsedHere(g.id, prov) ? 'bg-crimson/5 border-crimson/30 hover:border-crimson/60' : 'bg-elevated border-line-soft hover:border-teal/60'}"
        onclick='newapiSetGithub(${pJs}, ${kJs}, ${gJ})'>
-      <span class="text-xs ${ghUsedHere(g.id, prov) && !sel ? 'text-muted' : 'text-ink'} truncate max-w-[18ch]">🐙 ${esc(g.nickname || g.login)}</span>
-      <span class="flex items-center gap-1.5 shrink-0">
-        ${ghPickBadges(g.id, prov)}
-        <span class="font-mono text-[10px] text-faint truncate max-w-[16ch]">${esc(g.login)}</span>
-        <span class="text-[10px] ${st.badge.split(' ').slice(-2).join(' ')} px-1 py-px rounded border ${st.badge}">${st.label}</span>
-        ${sel ? '<span class="text-teal text-xs">✓</span>' : ''}
+      <span class="text-xs ${ghUsedHere(g.id, prov) && !sel ? 'text-muted' : 'text-ink'} truncate min-w-[7rem] flex-1">🐙 ${esc(g.nickname || g.login)}</span>
+      <span class="flex items-center gap-1.5 min-w-0 justify-end">
+        <span class="flex flex-wrap items-center gap-1 justify-end max-w-[11rem] min-w-0">${ghPickBadges(g.id, prov)}</span>
+        <span class="font-mono text-[10px] text-faint truncate max-w-[14ch] shrink-0">${esc(g.login)}</span>
+        <span class="text-[10px] ${st.badge.split(' ').slice(-2).join(' ')} px-1 py-px rounded border ${st.badge} shrink-0">${st.label}</span>
+        ${sel ? '<span class="text-teal text-xs shrink-0">✓</span>' : ''}
       </span>
     </div>`);
   }
@@ -21090,12 +21573,12 @@ function ghPickBadges(ghId, prov) {
   const out = [];
   if (here) {
     const what = here.source === 'manual' ? 'отмечен вручную' : here.status;
-    out.push(`<span class="text-[10px] px-1.5 py-0.5 rounded border bg-crimson/15 text-crimson border-crimson/50 font-medium whitespace-nowrap"
+    out.push(`<span class="text-[10px] px-1.5 py-0.5 rounded border bg-crimson/15 text-crimson border-crimson/50 font-medium max-w-full truncate"
       title="${esc(`${NEWAPI_SEED_PROV[prov] ? NEWAPI_SEED_PROV[prov].label : prov}: запись уже есть (${what})${here.name ? ' — ' + here.name : ''}. Второй аккаунт под тем же GitHub тут не заведётся — открой существующий.`)}">🔗 занят здесь · ${esc(what)}</span>`);
   }
   if (other.length) {
-    out.push(`<span class="text-[10px] px-1.5 py-0.5 rounded border border-line-soft text-faint whitespace-nowrap"
-      title="${esc('занят на: ' + other.map(r => (GH_USE_META[r.tag] ? GH_USE_META[r.tag].label : r.tag) + ' ' + r.status).join(', ') + ' — регистрации здесь не мешает')}">${other.map(r => GH_USE_META[r.tag] ? GH_USE_META[r.tag].icon : r.tag.toUpperCase()).join(' ')}</span>`);
+    out.push(`<span class="inline-flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[10px] leading-tight px-1.5 py-0.5 rounded border border-line-soft text-faint max-w-full"
+      title="${esc('занят на: ' + other.map(r => (GH_USE_META[r.tag] ? GH_USE_META[r.tag].label : r.tag) + ' ' + r.status).join(', ') + ' — регистрации здесь не мешает')}">${other.map(r => `<span>${GH_USE_META[r.tag] ? GH_USE_META[r.tag].icon : esc(r.tag.toUpperCase())}</span>`).join('')}</span>`);
   }
   return out.join(' ');
 }
@@ -21260,8 +21743,8 @@ function newapiAddPickRender(prov, data, err) {
   const ROW = 'flex items-center gap-2 px-3 py-2 min-h-[2.6rem] rounded-lg border';
   const COL_NICK = 'flex-[3] min-w-0 truncate';
   const COL_AGE = 'w-[4.6rem] shrink-0';
-  const COL_MARK = 'w-[5.4rem] shrink-0';
-  const COL_USE = 'w-[3.2rem] shrink-0 flex items-center gap-1 justify-end';
+  const COL_MARK = 'w-[5.8rem] shrink-0';
+  const COL_USE = 'w-[6.5rem] shrink-0 min-w-0 flex flex-wrap items-center gap-1 justify-end overflow-hidden';
   const COL_LOGIN = 'flex-[2] min-w-0 font-mono text-[10px] text-faint truncate';
   const COL_ST = 'w-[4.6rem] shrink-0 text-right';
 
@@ -23061,6 +23544,982 @@ async function kkSaveModelMap() {
     const data = await res.json();
     if (data.ok) {
       state.kkModelMap = data.modelMap || mm;
+      toast('✓ маппинг сохранён', 'success', 4000);
+    } else toast('Ошибка: ' + data.error, 'error');
+  } catch (e) { toast('modelmap: ' + e.message, 'error'); }
+}
+function duPoolStats(sessions) {
+  let live = 0, dead = 0, total = 0;
+  let sumBalance = 0, sumGrant = 0, withBalance = 0, deadBalance = 0;
+  for (const s of (sessions || [])) {
+    total++;
+    if (s.status === 'live') live++;
+    else if (s.status === 'dead') dead++;
+    if (balanceUsable(s)) {
+      sumBalance += s.balance;
+      // Знаменатель по умолчанию $5 — тот же шаг, которым бэкенд округляет расход в
+      // резерве (DU_GRANT_STEP). Подставлять сюда $70, как у шлюзов с грантом, нельзя:
+      // авторотация приняла бы пустой аккаунт за полный.
+      sumGrant += balanceDenom(s, 5);
+      withBalance++;
+    } else if (typeof s.balance === 'number') deadBalance += s.balance;
+  }
+  const remPct = sumGrant > 0 ? Math.round((sumBalance / sumGrant) * 100) : (total ? Math.round((live / total) * 100) : 0);
+  return { live, dead, total, withBalance, sumBalance, sumGrant, deadBalance, remPct };
+}
+function renderDuGauge() {
+  moneyAutoFetch('duduplus').then(() => moneyRotateToHistory('duduplus')).catch(() => {});
+  const st = duPoolStats(state.duduplus);
+  renderEnergyGauge($('du-energy'), {
+    title: 'DuduPlus · запас пула',
+    pct: st.remPct,
+    sub: [
+      `<span><span class="text-ink font-semibold">${st.total}</span> ключей</span>`,
+      `<span class="text-yellow">${st.live} 🟢 LIVE</span>`,
+      st.dead > 0 ? `<span class="text-crimson/80">${st.dead} 🔴 DEAD</span>` : '',
+      st.sumBalance > 0 ? `<span class="text-yellow">$${st.sumBalance.toFixed(2)} доступно</span>` : '',
+      st.withBalance ? `<span class="text-faint">${st.withBalance} с балансом</span>` : '',
+    ].filter(Boolean).join(''),
+    note: st.withBalance && st.withBalance < st.total
+      ? 'Запас считается по известным балансам (Σ balance / Σ grant). Клик 💰 у ключа = чек баланса.'
+      : 'Активация → keepalive http://localhost:20206 → api.duduplus.cv (напрямую). Ретраи keepalive обязательны: каждый четвёртый запрос кромка Cloudflare отдаёт пустым 403.',
+  });
+}
+
+async function loadDuSessions(probe) {
+  if (probe) $('du-list').innerHTML = `<div class="p-12 text-center text-sky text-xs">📡 пингую ключи…</div>`;
+  try {
+    const res = await fetch('/__switch/api/du/sessions' + (probe ? '?probe=1' : ''));
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    state.duduplus = data.sessions || [];
+    if ($('nav-count-duduplus')) $('nav-count-duduplus').textContent = state.duduplus.length;
+    await newapiEnsureGhNames(state.duduplus);
+    renderDu();
+    renderDuGauge();
+    loadDuModels();
+    loadDuModelMap();
+    if (probe) toast('✓ DuduPlus: статусы обновлены', 'success');
+  } catch (e) {
+    $('du-list').innerHTML = `<div class="p-6 text-crimson text-xs">${esc(e.message)}</div>`;
+  }
+}
+
+async function loadDuSessionsLight() {
+  try {
+    const res = await fetch('/__switch/api/du/sessions');
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    state.duduplus = data.sessions || [];
+    if ($('nav-count-duduplus')) $('nav-count-duduplus').textContent = state.duduplus.length;
+    renderDu();
+    renderDuGauge();
+    paintSideBalance();   // сайдбар: цифра активного аккаунта и пул — из тех же данных
+  } catch (e) { /* молча — следующий тик повторит */ }
+}
+async function loadDuModels(force) {
+  const keys = state.duduplus
+    .slice()
+    .sort((a, b) => (b.active ? 1 : 0) - (a.active ? 1 : 0))
+    .map(s => s.api_key)
+    .filter(Boolean);
+  if (!keys.length) return $('du-models-list').innerHTML = '<span class="text-[10px] text-faint">нет ключей</span>';
+  $('du-models-list').innerHTML = '<span class="text-[10px] text-faint">загрузка…</span>';
+  let lastNote = 'нет данных';
+  for (const key of keys) {
+    try {
+      const res = await fetch('/__switch/api/du/models?api_key=' + encodeURIComponent(key) + (force ? '&force=1' : ''));
+      const data = await res.json();
+      if (data.ok && data.models?.length) { renderDuModels(data.models); return; }
+      if (data.note) lastNote = data.note;
+    } catch (e) { lastNote = e.message; }
+  }
+  $('du-models-list').innerHTML = `<span class="text-[10px] text-faint">${esc(lastNote)} · все ключи не вернули моделей</span>`;
+}
+
+async function renderDuModels(models) {
+  if (models) state.duCatalog = { models, complete: true };
+  if (models) state.duModels = models;
+  const list = state.duModels || [];
+  let active = state.duActiveModel || '';
+  try {
+    const r = await fetch('/__switch/api/du/active-model');
+    const j = await r.json();
+    if (j.ok && j.model) { state.duActiveModel = j.model; active = j.model; }
+  } catch {}
+  const publication = window.MODEL_PUBLICATION || null;
+  if (!publication?.renderModelList) return;
+  publication.renderModelList({
+    provider: "duduplus",
+    container: 'du-models-list',
+    models: list,
+    catalog: models ? { models, complete: true } : state.duCatalog,
+    active,
+    chipOf: (id, row, ctx) => { const isActive = ctx.active;
+    const m = row?.source || row || { id };
+    // 🪤 Акцент вкладки — yellow, а yellow же во всём дашборде значит «активно».
+    // Красить неактивные чипы в акцент, как это делают go/jw/sk, здесь нельзя: активная
+    // модель перестала бы отличаться от остальных. Неактивные — нейтральные.
+    return modelPublicationChip("duduplus", id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer ${isActive ? 'bg-yellow/15 border border-yellow/50 text-yellow' : 'bg-elevated border border-line-soft text-muted hover:border-line'}"
+      onclick='duSelectModel(${JSON.stringify(id)})'
+      title="клик = применить модель (settings.json + duduplus-active-model.txt) · 📋 = копия">
+      ${esc(id)}
+      <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "duduplus")' title="Копировать /model id[1m]"
+        class="text-faint hover:text-ink px-1">📋</button>
+    </span>`);
+    },
+  });
+
+  // как в renderArModels: список моделей приехал — перерисовать селекты маппинга,
+  // иначе они остаются с одной опцией «— как есть —» и выбрать цель нечем.
+  renderDuModelMap();
+}
+async function duSelectModel(id) {
+  if (!id) return toast('нет model id', 'warn');
+  try {
+    toast('⏳ применяю ' + id + '…', 'info', 2000);
+    const res = await fetch('/__switch/api/du/set-model', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: id, modelMap: state.duModelMap || {} }),
+    });
+    const data = await res.json();
+    if (!data.ok) return toast('Модель: ' + (data.error || '?'), 'error', 5000);
+    state.duActiveModel = data.model || id;
+    const written = data.settingsModel && data.settingsModel !== data.model
+      ? ` (в settings.json как ${data.settingsModel})` : '';
+    toast('✓ ' + (data.model || id) + written + ' записана. ПЕРЕЗАПУСТИ Claude Code — '
+      + 'живая сессия модель не меняет (или /model ' + (data.model || id) + ' внутри неё)', 'success', 9000);
+    renderDuModels(state.duModels);
+  } catch (e) { toast('duSelectModel: ' + e.message, 'error'); }
+}
+
+function renderDu() {
+  const { list: all, total, q } = newapiRows(state.duduplus, 'du');
+  if (!all.length) {
+    $('du-list').innerHTML = `<div class="p-12 text-center text-faint text-xs">${q
+      ? `по фильтру «${esc(q)}» ничего — 0 из ${total}`
+      : 'пусто — нажми ➕ Добавить (ключ можно не вписывать: откроется регистрация по рефке)'}</div>`;
+    return;
+  }
+  const rows = all.map(s => {
+    const active = !!s.active;
+    const email = s.email || s.name || '';
+    const kJ = JSON.stringify(s.api_key);
+    const idJ = JSON.stringify(s.id || '');
+    const noKey = !isRealKey(s.api_key);   // заглушка вместо ключа — регистрация ещё впереди
+    const keyMask = s.api_key.length > 18 ? '…' + s.api_key.slice(-8) : s.api_key;
+    const statusCell = noKey
+      ? NO_KEY_BADGE
+      : s.status === 'live'
+      ? '<span class="text-yellow text-[11px] font-medium">🟢 LIVE</span>'
+      : s.status === 'dead'
+      ? '<span class="text-crimson text-[11px] font-medium">🔴 DEAD</span>'
+      : '<span class="text-faint text-[11px]">⚪ —</span>';
+    const rowClass = s.status === 'dead' ? 'bg-crimson/5' : active ? 'bg-yellow/5' : '';
+    const activeTag = active ? '<span class="text-yellow mr-1" title="активный">🌟</span>' : '';
+    const balanceCell = duBalanceCell(s, kJ);
+    // Неактивный ключ нейтральный, а не в акценте вкладки — см. пояснение в renderDuModels.
+    const keyCell = noKey ? noKeyCell(`duSetKey(${idJ})`) : `<button onclick='duActivate(${kJ})' title="Сделать активным (keepalive :20206 → api.duduplus.cv)"
+          class="font-mono text-[11px] px-2 py-1 rounded border ${active ? 'bg-yellow/10 border-yellow/50 text-yellow' : 'bg-surface border-line-soft text-muted hover:border-line'} transition">${esc(keyMask)}</button>`;    return `<tr data-acct-id="${esc(s.id || '')}" class="hover:bg-elevated/40 transition ${rowClass}">
+      <td class="px-3 py-2.5 text-sm text-ink truncate max-w-[220px]" title="${esc(email)}">
+        ${activeTag}${esc(email)}
+      </td>
+      <td class="px-3 py-2.5">
+        ${keyCell}
+      </td>
+      <td class="px-3 py-2.5 text-center">${statusCell}</td>
+      <td class="px-3 py-2.5 text-center whitespace-nowrap">${balanceCell}</td>
+      <td class="px-3 py-2.5 text-center whitespace-nowrap">${newapiGhBadge(s, 'du')}</td>
+      <td class="px-3 py-2.5 text-center">${newapiCreatedCell(s)}</td>
+      <td class="px-3 py-2.5 text-right whitespace-nowrap space-x-1">
+        ${noKey ? '' : actBtn(`duCopyKey(${kJ})`, 'Скопировать API-ключ', '📋', 'sky')}
+        ${actBtn(`duShare(${idJ})`,     'Поделиться аккаунтом (base64, отдать другу)', '🔗', 'violet')}
+        ${actBtn(`duSetKey(${idJ})`,    'Вставить/сменить API-ключ', '🔑', 'sky')}
+        ${actBtn(`duRename(${idJ})`,    'Редактировать email и подпись', '✏️', 'sky')}
+        ${noKey ? '' : actBtn(`duActivate(${kJ})`, 'Сделать активным', '🤝', 'amber')}
+        ${noKey ? '' : actBtn(`duPing(${kJ})`,     'Проверить ключ',   '🩺', 'sky')}
+        ${ghCredBtn(s, 'du', idJ)}
+        ${actBtn(`duOpenLk(${idJ})`,    noKey ? 'Зарегистрироваться по рефке (браузер аккаунта)' : 'Открыть браузер аккаунта (баланс duduplus)', '🌐', 'violet')}
+        ${actBtn(`duDelete(${idJ})`,    'Удалить аккаунт',        '🗑', 'crimson')}
+      </td>
+    </tr>`;
+  }).join('');
+
+  $('du-list').innerHTML = table(
+    [
+      { label: 'Email', sort: 'email' },
+      { label: 'API Key' },
+      { label: 'Status', align: 'center', w: 'w-16', sort: 'status' },
+      { label: 'Баланс', align: 'center', w: 'w-24', sort: 'bal-desc' },
+      { label: 'GitHub', align: 'center', w: 'w-28' },
+      { label: 'Добавлен', align: 'center', w: 'w-24', sort: 'date-desc' },
+      { label: 'Actions', align: 'right' },
+    ],
+    rows,
+    newapiFooter(all, total, 'du', q),
+    { sortProv: 'du', accent: 'yellow' }
+  );
+}
+
+function duBalanceCell(s, kJ) { return newapiBalanceCell(s, kJ, 'du'); }
+
+function duShowAdd(show = true) {
+  $('du-add-form').classList.toggle('hidden', !show);
+  newapiAddGhReset('du');
+  if (show) { $('du-add-email').value = ''; $('du-add-key').value = ''; $('du-add-email').focus(); }
+}
+async function duAdd() {
+  const email = $('du-add-email').value.trim();
+  const api_key = $('du-add-key').value.trim();
+  if (!email) return toast('email обязателен', 'warn');
+  try {
+    const res = await fetch('/__switch/api/du/add', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, api_key, ghId: ghAddPick.du }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      toast(data.noKey ? '✓ добавлен без ключа — открываю регистрацию по рефке' : '✓ добавлен', 'success');
+      duShowAdd(false);
+      loadDuSessions(false);
+      // Ключа нет → сразу гоним в браузер аккаунта на регистрацию по рефке.
+      if (data.noKey && data.id) duOpenLk(data.id);
+    }
+    else toast('Ошибка: ' + data.error, 'error');
+  } catch (e) { toast('Add: ' + e.message, 'error'); }
+}
+
+async function duDelete(id) {
+  if (!id) return;
+  if (!confirm('Удалить аккаунт?')) return;
+  try {
+    const res = await fetch('/__switch/api/du/delete', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    const data = await res.json();
+    if (data.ok) { toast('удалён', 'info'); loadDuSessions(false); }
+    else toast('Ошибка: ' + data.error, 'error');
+  } catch (e) { toast('Delete: ' + e.message, 'error'); }
+}
+// Поделиться аккаунтом: снять live-сессию профиля (cookies + localStorage) на
+// бэке и отдать компактный base64-код — авто-копия + окно с кодом (см.
+// openShareCodeModal). Друг вставит его у себя кнопкой 📥.
+async function duShare(id) {
+  const cur = state.duduplus.find(x => x.id === id);
+  if (!cur) return toast('аккаунт не найден', 'error');
+  toast('🔗 снимаю сессию профиля…', 'info', 3000);
+  try {
+    const res = await fetch('/__switch/api/du/share', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    const note = data.hasSession
+      ? ` (${data.cookieCount} cookies · ${data.originCount} origins)`
+      : ' (без сессии — получателю придётся залогиниться)';
+    // Авто-копия тут ненадёжна (прошло ~7 с с клика — user gesture истёк,
+    // окно могло потерять фокус), поэтому код ВСЕГДА показываем в окне.
+    const copied = await copyToClipboard(data.share, '', { silent: true });
+    openShareCodeModal({
+      provider: 'DuduPlus',
+      // Показываем, что уезжает вместе с кодом: выдача/бонус/баланс теперь в meta,
+      // получателю не нужно задавать их заново.
+      subtitle: (cur.email || cur.name || id) + ' ·' + note
+        + (typeof cur.balance === 'number' ? ` · баланс $${cur.balance.toFixed(2)} уедет с кодом` : ''),
+      code: data.share,
+      copied,
+    });
+    toast(copied
+      ? '✓ share-код скопирован. Отправь его другу — он вставит его кнопкой 📥' + note
+      : '⚠ авто-копия не сработала — скопируй код из окна (📋 или Ctrl+C)' + note,
+      copied ? 'success' : 'warn', 6000);
+  } catch (e) { toast('share: ' + e.message, 'error'); }
+}
+
+function duShowImport(show = true) {
+  $('du-import-form').classList.toggle('hidden', !show);
+  if (show) {
+    $('du-import-text').value = '';
+    $('du-import-preview').innerHTML = '';
+    $('du-import-text').focus();
+  }
+}
+// Импорт чужого share-кода: бэк разбирает base64, кладёт аккаунт в пул и
+// сохраняет его live-сессию — при первом открытии браузера GitHub залогинен.
+async function duImport() {
+  const share = $('du-import-text').value.trim();
+  if (!share) return toast('вставь share-код', 'warn');
+  $('du-import-preview').innerHTML = '<span class="text-violet">импортирую…</span>';
+  try {
+    const res = await fetch('/__switch/api/du/import', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ share }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    $('du-import-preview').innerHTML = '';
+    duShowImport(false);
+    // Выдача/бонус/баланс приезжают в share-коде (meta) — переспрашивать нечего.
+    const bal = typeof data.balance === 'number' ? ` · баланс $${data.balance.toFixed(2)}` : '';
+    toast(`✓ импортирован ${data.email}${data.hasSession ? ' (с сессией)' : ''}${bal}`, 'success', 4000);
+    loadDuSessions(false);
+  } catch (e) {
+    $('du-import-preview').innerHTML = `<span class="text-crimson">${esc(e.message)}</span>`;
+    toast('import: ' + e.message, 'error');
+  }
+}
+
+// Вставить/сменить API-ключ у существующего аккаунта (берётся в консоли duduplus).
+async function duSetKey(id) {
+  const cur = state.duduplus.find(x => x.id === id);
+  if (!cur) return toast('аккаунт не найден', 'error');
+  const msg = [
+    `Вставь API-ключ для аккаунта ${cur.email || cur.name || '?'} (берётся в консоли duduplus после GitHub-входа).`,
+    '',
+    `Сейчас: ***${cur.api_key.slice(-6)}`,
+    'Оставь поле пустым и нажми Отмена — ничего не менять.',
+  ].join('\n');
+  const val = prompt(msg, 'sk-');
+  if (val === null || val.trim() === '') return;
+  const newKey = val.trim();
+  if (!/^sk-/.test(newKey)) {
+    if (!confirm('Ключ не похож на sk-… Всё равно сохранить?')) return;
+  }
+  try {
+    const res = await fetch('/__switch/api/du/key', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, api_key: newKey }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    toast(`✓ ключ обновлён ***${newKey.slice(-6)}${data.wasActive ? ' (активный ключ тоже обновлён)' : ''}`, 'success', 4000);
+    loadDuSessions(false);
+  } catch (e) { toast('set-key: ' + e.message, 'error'); }
+}
+// Редактировать аккаунт (подпись) — email и name. В таблице показывается email (fallback на
+// name), поэтому спрашиваем оба: сначала email, потом подпись. Профиль браузера привязан к id,
+// поэтому переименование не рвёт привязку. API-ключ меняется отдельной кнопкой 🔑 (duSetKey).
+async function duRename(id) {
+  const cur = state.duduplus.find(x => x.id === id);
+  if (!cur) return toast('аккаунт не найден', 'error');
+  const emailVal = prompt('Редактировать аккаунт 1/2.\n\nemail (показывается в таблице):', cur.email || '');
+  if (emailVal === null) return;
+  const email = emailVal.trim();
+  if (!email) return toast('email не может быть пустым', 'warn');
+  const nameVal = prompt('Редактировать аккаунт 2/2.\n\nname (подпись):', cur.name || '');
+  if (nameVal === null) return;
+  const name = nameVal.trim();
+  if (!name) return toast('name не может быть пустым', 'warn');
+  try {
+    const res = await fetch('/__switch/api/du/rename', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, email, name }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    toast(`✓ аккаунт обновлён → ${data.email} (${data.name})`, 'success', 3000);
+    loadDuSessions(false);
+  } catch (e) { toast('rename: ' + e.message, 'error'); }
+}
+
+async function duActivate(api_key) {
+  try {
+    const res = await fetch('/__switch/api/du/activate', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ api_key }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      toast(`🌟 Активен: ${data.email} (${data.mask}) — на следующем запросе`, 'success', 5000);
+      state.current = 'duduplus';
+      state.urls.duduplus = 'http://localhost:20206';
+      paintStatus();
+      loadDuSessions(false);
+    } else toast('Ошибка: ' + data.error, 'error');
+  } catch (e) { toast('Activate: ' + e.message, 'error'); }
+}
+async function duPing(api_key) {
+  try {
+    toast('🩺 проверяю один ключ…', 'info', 2000);
+    const res = await fetch('/__switch/api/du/ping?api_key=' + encodeURIComponent(api_key));
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    const idx = state.duduplus.findIndex(x => x.api_key === api_key);
+    if (idx >= 0) state.duduplus[idx].status = data.status;
+    renderDu();
+    renderDuGauge();
+    toast(data.status === 'live' ? '🟢 ключ живой' : '🔴 ключ мёртв', data.status === 'live' ? 'success' : 'error', 3000);
+  } catch (e) { toast('ping: ' + e.message, 'error'); }
+}
+
+async function duCheckBalance(api_key) {
+  try {
+    toast('💰 считаю баланс…', 'info', 2000);
+    const res = await fetch('/__switch/api/du/balance?api_key=' + encodeURIComponent(api_key));
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    const s = state.duduplus.find(x => x.api_key === api_key);
+    if (s) {
+      s.status = data.status;
+      if (data.status === 'live') {
+        s.spent = data.spent; s.balance = data.balance;
+        s.balanceSource = data.balanceSource; s.granted = data.granted; s.selfError = data.selfError;
+        applySelfSeen(s, data);
+      }
+      s.balanceCheckedAt = new Date().toISOString();
+    }
+    renderDu();
+    renderDuGauge();
+    if (data.status === 'live') {
+      const lbl = balSrcLabel(data);
+      toast(`💰 баланс ${Number(data.balance).toFixed(2)} (${lbl} · потрачено ${Number(data.spent).toFixed(2)})`, 'success', 4000);
+    }
+    else if (data.status === 'dead') toast('🔴 ключ мёртв', 'error', 3000);
+    else toast('⚪ не удалось посчитать: ' + (data.error || 'неизвестно'), 'warn', 4000);
+  } catch (e) { toast('balance: ' + e.message, 'error'); }
+}
+async function duCheckAllBalances() {
+  $('du-list').innerHTML = `<div class="p-12 text-center text-amber text-xs">💳 считаю балансы всех ключей…</div>`;
+  try {
+    const res = await fetch('/__switch/api/du/sessions?balance=1');
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+    state.duduplus = data.sessions || [];
+    renderDu();
+    renderDuGauge();
+    balanceBatchToast(state.duduplus);
+  } catch (e) {
+    $('du-list').innerHTML = `<div class="p-6 text-crimson text-xs">${esc(e.message)}</div>`;
+    toast('балансы: ' + e.message, 'error');
+  }
+}
+
+function duSetBalance(api_key) {
+  return newapiSetBalanceUI('du', api_key, () => state.duduplus, () => { renderDu(); renderDuGauge(); });
+}
+
+function duMapProfiles() {
+  return newapiMapProfilesUI('du', () => loadDuSessions(false));
+}
+
+async function duOpenLk(id) {
+  if (!id) return;
+  try {
+    const res = await fetch('/__switch/api/du/session/open', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    toast(data.already
+      ? '🌐 браузер этого аккаунта уже открыт'
+      : data.mode === 'register'
+      ? '🌐 открылась регистрация по рефке — зарегайся через GitHub, потом вставь ключ кнопкой 🔑'
+      : '🌐 браузер аккаунта открыт на балансе', 'success', 7000);
+  } catch (e) { toast('ЛК: ' + e.message, 'error'); }
+}
+
+async function duCopyKey(api_key) {
+  try {
+    await navigator.clipboard.writeText(api_key);
+    toast(`📋 ключ ***${api_key.slice(-6)} скопирован`, 'success', 2500);
+  } catch (e) { toast('копировать: ' + e.message, 'error'); }
+}
+// Настраиваемый маппинг opus/sonnet/haiku → duduplus-модели (как в Custom).
+// Каталог тут opus-only, поэтому «правильный» набор — opus → claude-opus-5,
+// sonnet и haiku → claude-opus-4-8. Пустой тир = «model not supported» без ретрая.
+async function loadDuModelMap() {
+  try {
+    const res = await fetch('/__switch/api/du/modelmap');
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || '?');
+    state.duModelMap = data.modelMap || {};
+    renderDuModelMap();
+  } catch (e) { /* модельмап может отсутствовать — не критично */ }
+}
+
+async function renderDuModelMap() {
+  const mm = state.duModelMap || {};
+  const models = (state.duModels || []).map(m => m.id);
+  // Сохранённые цели держим в опциях ВСЕГДА: /du/models ходит в апстрим и приезжает
+  // позже локального modelmap, а select без своей option показывает «— как есть —»,
+  // т.е. маппинг выглядит выключённым, хотя duduplus-modelmap.json на месте (и
+  // 💾 Сохранить в этот момент затирал его null'ами). Дубли режет Set.
+  const opts = [...new Set(['', ...models, mm.opus, mm.sonnet, mm.haiku].filter(v => typeof v === 'string'))];
+  const sel = (name) => {
+    const val = mm[name] || '';
+    const o = opts.map(id => `<option value="${esc(id)}"${id === val ? ' selected' : ''}>${id ? esc(id) : '— как есть —'}</option>`).join('');
+    return `<label class="flex flex-col gap-1"><span class="text-[10px] text-faint">${name}</span>
+      <select id="du-mm-${name}" class="text-xs bg-elevated border border-line-soft rounded-lg px-2 py-1.5 w-full">${o}</select></label>`;
+  };
+  $('du-modelmap-sel').innerHTML = `<div class="flex gap-2 items-end flex-wrap">
+    ${sel('opus')}${sel('sonnet')}${sel('haiku')}
+    <button onclick='duSaveModelMap()' class="text-xs px-3 py-2 bg-yellow/10 border border-yellow/50 text-yellow rounded-lg hover:bg-yellow/20 font-medium">💾 Сохранить</button>
+  </div>`;
+}
+
+async function duSaveModelMap() {
+  const mm = {
+    opus: $('du-mm-opus')?.value || '',
+    sonnet: $('du-mm-sonnet')?.value || '',
+    haiku: $('du-mm-haiku')?.value || '',
+  };
+  try {
+    const res = await fetch('/__switch/api/du/modelmap', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ opus: mm.opus, sonnet: mm.sonnet, haiku: mm.haiku }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      state.duModelMap = data.modelMap || mm;
+      toast('✓ маппинг сохранён', 'success', 4000);
+    } else toast('Ошибка: ' + data.error, 'error');
+  } catch (e) { toast('modelmap: ' + e.message, 'error'); }
+}
+function opRankText(s) {
+  if (!s) return '';
+  const parts = [];
+  if (s.rank) parts.push(String(s.rank));
+  if (s.rpm) parts.push(s.rpm + ' rpm');
+  if (s.parallel) parts.push('∥' + s.parallel);
+  return parts.join(' · ');
+}
+function opPoolStats(sessions) {
+  let live = 0, dead = 0, total = 0, noKey = 0;
+  for (const s of (sessions || [])) {
+    total++;
+    if (s.status === 'live') live++;
+    else if (s.status === 'dead') dead++;
+    else if (!isRealKey(s.api_key)) noKey++;
+  }
+  return { live, dead, total, noKey, pct: total ? Math.round((live / total) * 100) : 0 };
+}
+function renderOpGauge() {
+  const st = opPoolStats(state.openpool);
+  renderEnergyGauge($('op-energy'), {
+    title: 'OpenPool · ключи пула',
+    pct: st.pct,
+    sub: [
+      `<span><span class="text-ink font-semibold">${st.total}</span> ключей</span>`,
+      st.live ? `<span class="text-teal">${st.live} 🟢 LIVE</span>` : '',
+      st.dead ? `<span class="text-crimson/80">${st.dead} 🔴 DEAD</span>` : '',
+      st.noKey ? `<span class="text-faint">${st.noKey} без ключа</span>` : '',
+      (state.openpool || []).map(s => opRankText(s)).filter(Boolean).slice(0, 1).map(t => `<span class="text-faint">${esc(t)}</span>`).join(''),
+    ].filter(Boolean).join(''),
+    note: 'Денежного баланса и суточной квоты у OpenPool нет: ранг даёт лимиты rpm/параллельных запросов (Новичок 20/4, Прошаренный 120/16, Проксик 240/24). Активация → keepalive :20204 → конвертер :20205 → openpool.top/v1. Площадка часто отвечает 503/429 на топовые модели - рабочий замер 24.12.2026: gpt-6.2-sol.',
+  });
+}
+
+async function loadOpSessions(probe) {
+  if (probe) $('op-list').innerHTML = `<div class="p-12 text-center text-sky text-xs">📡 пингую ключи…</div>`;
+  try {
+    const res = await fetch('/__switch/api/op/sessions' + (probe ? '?probe=1' : ''));
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    state.openpool = data.sessions || [];
+    if ($('nav-count-openpool')) $('nav-count-openpool').textContent = state.openpool.length;
+    renderOp();
+    renderOpGauge();
+    loadOpModels();
+    loadOpModelMap();
+    if (probe) toast('✓ OpenPool: статусы обновлены', 'success');
+  } catch (e) {
+    $('op-list').innerHTML = `<div class="p-6 text-crimson text-xs">${esc(e.message)}</div>`;
+  }
+}
+
+async function loadOpSessionsLight() {
+  try {
+    const res = await fetch('/__switch/api/op/sessions');
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    state.openpool = data.sessions || [];
+    if ($('nav-count-openpool')) $('nav-count-openpool').textContent = state.openpool.length;
+    renderOp();
+    renderOpGauge();
+    paintSideBalance();
+  } catch (e) { /* молча - следующий тик повторит */ }
+}
+async function loadOpModels(force) {
+  const keys = state.openpool
+    .slice()
+    .sort((a, b) => (b.active ? 1 : 0) - (a.active ? 1 : 0))
+    .map(s => s.api_key)
+    .filter(Boolean);
+  if (!keys.length) return $('op-models-list').innerHTML = '<span class="text-[10px] text-faint">нет ключей</span>';
+  $('op-models-list').innerHTML = '<span class="text-[10px] text-faint">загрузка…</span>';
+  let lastNote = 'нет данных';
+  for (const key of keys) {
+    try {
+      const res = await fetch('/__switch/api/op/models?api_key=' + encodeURIComponent(key) + (force ? '&force=1' : ''));
+      const data = await res.json();
+      if (data.ok && data.models?.length) { renderOpModels(data.models); return; }
+      if (data.note) lastNote = data.note;
+    } catch (e) { lastNote = e.message; }
+  }
+  $('op-models-list').innerHTML = `<span class="text-[10px] text-faint">${esc(lastNote)} · ключи не вернули моделей</span>`;
+}
+
+async function renderOpModels(models) {
+  if (models) state.opCatalog = { models, complete: true };
+  if (models) state.opModels = models;
+  const list = state.opModels || [];
+  let active = state.opActiveModel || '';
+  try {
+    const r = await fetch('/__switch/api/op/active-model');
+    const j = await r.json();
+    if (j.ok && j.model) { state.opActiveModel = j.model; active = j.model; }
+  } catch {}
+  const publication = window.MODEL_PUBLICATION || null;
+  if (!publication?.renderModelList) return;
+  publication.renderModelList({
+    provider: "openpool",
+    container: 'op-models-list',
+    models: list,
+    catalog: models ? { models, complete: true } : state.opCatalog,
+    active,
+    chipOf: (id, row, ctx) => { const isActive = ctx.active;
+    return modelPublicationChip("openpool", id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer ${isActive ? 'bg-teal/15 border border-teal/50 text-teal' : 'bg-elevated border border-line-soft text-muted hover:border-line'}"
+      onclick='opSelectModel(${JSON.stringify(id)})'
+      title="клик = применить модель (settings.json + openpool-active-model.txt) · 📋 = копия">
+      ${esc(id)}
+      <button onclick='event.stopPropagation();copyModelCmd(${JSON.stringify(id)}, "openpool")' title="Копировать /model id[1m]"
+        class="text-faint hover:text-ink px-1">📋</button>
+    </span>`);
+    },
+  });
+
+  renderOpModelMap();
+}
+async function opSelectModel(id) {
+  if (!id) return toast('нет model id', 'warn');
+  try {
+    toast('⏳ применяю ' + id + '…', 'info', 2000);
+    const res = await fetch('/__switch/api/op/set-model', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: id, modelMap: state.opModelMap || {} }),
+    });
+    const data = await res.json();
+    if (!data.ok) return toast('Модель: ' + (data.error || '?'), 'error', 5000);
+    state.opActiveModel = data.model || id;
+    const written = data.settingsModel && data.settingsModel !== data.model
+      ? ` (в settings.json как ${data.settingsModel})` : '';
+    toast('✓ ' + (data.model || id) + written + ' записана. ПЕРЕЗАПУСТИ Claude Code - '
+      + 'живая сессия модель не меняет (или /model ' + (data.model || id) + ' внутри неё)', 'success', 9000);
+    renderOpModels(state.opModels);
+  } catch (e) { toast('opSelectModel: ' + e.message, 'error'); }
+}
+
+function renderOp() {
+  const { list: all, total, q } = newapiRows(state.openpool, 'op');
+  if (!all.length) {
+    $('op-list').innerHTML = `<div class="p-12 text-center text-faint text-xs">${q
+      ? `по фильтру «${esc(q)}» ничего - 0 из ${total}`
+      : 'пусто - нажми ➕ Добавить (ключ можно не вписывать: откроется вход через Telegram-бота)'}</div>`;
+    return;
+  }
+  const rows = all.map(s => {
+    const active = !!s.active;
+    const email = s.email || s.name || '';
+    const kJ = JSON.stringify(s.api_key);
+    const idJ = JSON.stringify(s.id || '');
+    const noKey = !isRealKey(s.api_key);
+    const keyMask = s.api_key.length > 18 ? '…' + s.api_key.slice(-8) : s.api_key;
+    const statusCell = noKey
+      ? NO_KEY_BADGE
+      : s.status === 'live'
+      ? '<span class="text-teal text-[11px] font-medium">🟢 LIVE</span>'
+      : s.status === 'dead'
+      ? '<span class="text-crimson text-[11px] font-medium">🔴 DEAD</span>'
+      : '<span class="text-faint text-[11px]">⚪ -</span>';
+    const rowClass = s.status === 'dead' ? 'bg-crimson/5' : active ? 'bg-teal/5' : '';
+    const activeTag = active ? '<span class="text-teal mr-1" title="активный">🌟</span>' : '';
+    const rankText = opRankText(s);
+    const rankCell = rankText
+      ? `<span class="text-[11px] text-muted whitespace-nowrap" title="ранг и лимиты аккаунта">${esc(rankText)}</span>`
+      : '<span class="text-faint text-[11px]">-</span>';
+    const keyCell = noKey ? noKeyCell(`opSetKey(${idJ})`) : `<button onclick='opActivate(${kJ})' title="Сделать активным (keepalive :20204 → конвертер :20205)"
+          class="font-mono text-[11px] px-2 py-1 rounded border ${active ? 'bg-teal/10 border-teal/50 text-teal' : 'bg-surface border-line-soft text-muted hover:border-line'} transition">${esc(keyMask)}</button>`;
+    return `<tr data-acct-id="${esc(s.id || '')}" class="hover:bg-elevated/40 transition ${rowClass}">
+      <td class="px-3 py-2.5 text-sm text-ink truncate max-w-[220px]" title="${esc(email)}">
+        ${activeTag}${esc(email)}
+      </td>
+      <td class="px-3 py-2.5">
+        ${keyCell}
+      </td>
+      <td class="px-3 py-2.5 text-center">${statusCell}</td>
+      <td class="px-3 py-2.5 text-center">${rankCell}</td>
+      <td class="px-3 py-2.5 text-center">${newapiCreatedCell(s)}</td>
+      <td class="px-3 py-2.5 text-right whitespace-nowrap space-x-1">
+        ${noKey ? '' : actBtn(`opCopyKey(${kJ})`, 'Скопировать API-ключ', '📋', 'sky')}
+        ${actBtn(`opShare(${idJ})`,     'Поделиться аккаунтом (base64, отдать другу)', '🔗', 'violet')}
+        ${actBtn(`opSetKey(${idJ})`,    'Вставить/сменить API-ключ', '🔑', 'sky')}
+        ${actBtn(`opRename(${idJ})`,    'Редактировать подпись', '✏️', 'sky')}
+        ${noKey ? '' : actBtn(`opActivate(${kJ})`, 'Сделать активным', '🤝', 'amber')}
+        ${noKey ? '' : actBtn(`opPing(${kJ})`,     'Проверить ключ',   '🩺', 'sky')}
+        ${actBtn(`opOpenLk(${idJ})`,    noKey ? 'Войти через Telegram-бота (браузер аккаунта)' : 'Открыть браузер аккаунта (OpenPool)', '🌐', 'violet')}
+        ${actBtn(`opDelete(${idJ})`,    'Удалить аккаунт',        '🗑', 'crimson')}
+      </td>
+    </tr>`;
+  }).join('');
+
+  $('op-list').innerHTML = table(
+    [
+      { label: 'Аккаунт', sort: 'email' },
+      { label: 'API Key' },
+      { label: 'Status', align: 'center', w: 'w-16', sort: 'status' },
+      { label: 'Ранг', align: 'center', w: 'w-28' },
+      { label: 'Добавлен', align: 'center', w: 'w-24', sort: 'date-desc' },
+      { label: 'Actions', align: 'right' },
+    ],
+    rows,
+    newapiFooter(all, total, 'op', q),
+    { sortProv: 'op', accent: 'teal' }
+  );
+}
+
+function opShowAdd(show = true) {
+  $('op-add-form').classList.toggle('hidden', !show);
+  if (show) { $('op-add-email').value = ''; $('op-add-key').value = ''; $('op-add-email').focus(); }
+}
+async function opAdd() {
+  const email = $('op-add-email').value.trim();
+  const api_key = $('op-add-key').value.trim();
+  if (!email) return toast('подпись обязательна', 'warn');
+  try {
+    const res = await fetch('/__switch/api/op/add', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, api_key }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      toast(data.noKey ? '✓ добавлен без ключа - открою окно входа через Telegram-бота' : '✓ добавлен', 'success');
+      opShowAdd(false);
+      loadOpSessions(false);
+      if (data.noKey && data.id) opOpenLk(data.id);
+    }
+    else toast('Ошибка: ' + data.error, 'error');
+  } catch (e) { toast('Add: ' + e.message, 'error'); }
+}
+
+async function opDelete(id) {
+  if (!id) return;
+  if (!confirm('Удалить аккаунт?')) return;
+  try {
+    const res = await fetch('/__switch/api/op/delete', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    const data = await res.json();
+    if (data.ok) { toast('удалён', 'info'); loadOpSessions(false); }
+    else toast('Ошибка: ' + data.error, 'error');
+  } catch (e) { toast('Delete: ' + e.message, 'error'); }
+}
+// Поделиться аккаунтом: снять live-сессию профиля (cookies + localStorage) на
+// бэке и отдать компактный base64-код - авто-копия + окно с кодом (см.
+// openShareCodeModal). Друг вставит его у себя кнопкой 📥.
+async function opShare(id) {
+  const cur = state.openpool.find(x => x.id === id);
+  if (!cur) return toast('аккаунт не найден', 'error');
+  toast('🔗 снимаю сессию профиля…', 'info', 3000);
+  try {
+    const res = await fetch('/__switch/api/op/share', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    const note = data.hasSession
+      ? ` (${data.cookieCount} cookies · ${data.originCount} origins)`
+      : ' (без сессии - получателю придётся войти через Telegram-бота)';
+    const copied = await copyToClipboard(data.share, '', { silent: true });
+    openShareCodeModal({
+      provider: 'OpenPool',
+      subtitle: (cur.email || cur.name || id) + ' ·' + note,
+      code: data.share,
+      copied,
+    });
+    toast(copied
+      ? '✓ share-код скопирован. Отправь его другу - он вставит его кнопкой 📥' + note
+      : '⚠ авто-копия не сработала - скопируй код из окна (📋 или Ctrl+C)' + note,
+      copied ? 'success' : 'warn', 6000);
+  } catch (e) { toast('share: ' + e.message, 'error'); }
+}
+
+function opShowImport(show = true) {
+  $('op-import-form').classList.toggle('hidden', !show);
+  if (show) {
+    $('op-import-text').value = '';
+    $('op-import-preview').innerHTML = '';
+    $('op-import-text').focus();
+  }
+}
+// Импорт чужого share-кода: бэк разбирает base64, кладёт аккаунт в пул и
+// сохраняет его live-сессию - при первом открытии браузера OpenPool уже залогинен.
+async function opImport() {
+  const share = $('op-import-text').value.trim();
+  if (!share) return toast('вставь share-код', 'warn');
+  $('op-import-preview').innerHTML = '<span class="text-violet">импортирую…</span>';
+  try {
+    const res = await fetch('/__switch/api/op/import', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ share }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    $('op-import-preview').innerHTML = '';
+    opShowImport(false);
+    toast(`✓ импортирован ${data.email}${data.hasSession ? ' (с сессией)' : ''}`, 'success', 4000);
+    loadOpSessions(false);
+  } catch (e) {
+    $('op-import-preview').innerHTML = `<span class="text-crimson">${esc(e.message)}</span>`;
+    toast('import: ' + e.message, 'error');
+  }
+}
+
+// Вставить/сменить API-ключ у существующего аккаунта (берётся в консоли openpool.top).
+async function opSetKey(id) {
+  const cur = state.openpool.find(x => x.id === id);
+  if (!cur) return toast('аккаунт не найден', 'error');
+  const msg = [
+    `Вставь API-ключ для аккаунта ${cur.email || cur.name || '?'} (берётся на openpool.top в «API-ключи» после входа через Telegram-бота).`,
+    '',
+    `Сейчас: ***${cur.api_key.slice(-6)}`,
+    'Оставь поле пустым и нажми Отмена - ничего не менять.',
+  ].join('\n');
+  const val = prompt(msg, 'op_');
+  if (val === null || val.trim() === '') return;
+  const newKey = val.trim();
+  if (!/^op_/.test(newKey)) {
+    if (!confirm('Ключ не похож на op_… Всё равно сохранить?')) return;
+  }
+  try {
+    const res = await fetch('/__switch/api/op/key', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, api_key: newKey }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    toast(`✓ ключ обновлён ***${newKey.slice(-6)}${data.wasActive ? ' (активный ключ тоже обновлён)' : ''}`, 'success', 4000);
+    loadOpSessions(false);
+  } catch (e) { toast('set-key: ' + e.message, 'error'); }
+}
+// Редактировать подпись аккаунта. Профиль браузера привязан к id, поэтому
+// переименование не рвёт привязку. API-ключ меняется отдельной кнопкой 🔑 (opSetKey).
+async function opRename(id) {
+  const cur = state.openpool.find(x => x.id === id);
+  if (!cur) return toast('аккаунт не найден', 'error');
+  const emailVal = prompt('Редактировать аккаунт.\n\nПодпись (показывается в таблице):', cur.email || '');
+  if (emailVal === null) return;
+  const email = emailVal.trim();
+  if (!email) return toast('подпись не может быть пустой', 'warn');
+  try {
+    const res = await fetch('/__switch/api/op/rename', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, email, name: email }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    toast(`✓ аккаунт обновлён → ${data.email}`, 'success', 3000);
+    loadOpSessions(false);
+  } catch (e) { toast('rename: ' + e.message, 'error'); }
+}
+
+async function opActivate(api_key) {
+  try {
+    const res = await fetch('/__switch/api/op/activate', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ api_key }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      toast(`🌟 Активен: ${data.email} (${data.mask}) - на следующем запросе`, 'success', 5000);
+      state.current = 'openpool';
+      state.urls.openpool = 'http://localhost:20204';
+      paintStatus();
+      loadOpSessions(false);
+    } else toast('Ошибка: ' + data.error, 'error');
+  } catch (e) { toast('Activate: ' + e.message, 'error'); }
+}
+async function opPing(api_key) {
+  try {
+    toast('🩺 проверяю один ключ…', 'info', 2000);
+    const res = await fetch('/__switch/api/op/ping?api_key=' + encodeURIComponent(api_key));
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    const idx = state.openpool.findIndex(x => x.api_key === api_key);
+    if (idx >= 0) state.openpool[idx].status = data.status;
+    renderOp();
+    renderOpGauge();
+    toast(data.status === 'live' ? '🟢 ключ живой' : '🔴 ключ мёртв', data.status === 'live' ? 'success' : 'error', 3000);
+  } catch (e) { toast('ping: ' + e.message, 'error'); }
+}
+
+async function opOpenLk(id) {
+  if (!id) return;
+  try {
+    const res = await fetch('/__switch/api/op/session/open', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'ошибка');
+    toast(data.already
+      ? '🌐 браузер этого аккаунта уже открыт'
+      : '🌐 открылось окно OpenPool: пройди капчу Guard вручную, Telegram-бот пришлёт код, ключ создастся сам', 'success', 8000);
+  } catch (e) { toast('ЛК: ' + e.message, 'error'); }
+}
+
+async function opCopyKey(api_key) {
+  try {
+    await navigator.clipboard.writeText(api_key);
+    toast(`📋 ключ ***${api_key.slice(-6)} скопирован`, 'success', 2500);
+  } catch (e) { toast('копировать: ' + e.message, 'error'); }
+}
+// Настраиваемый маппинг opus/sonnet/haiku → openpool-модели (как в Custom).
+// Рабочая цель из замера 24.12.2026 - gpt-6.2-sol; пустой тир = «model not supported» без ретрая.
+async function loadOpModelMap() {
+  try {
+    const res = await fetch('/__switch/api/op/modelmap');
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || '?');
+    state.opModelMap = data.modelMap || {};
+    renderOpModelMap();
+  } catch (e) { /* модельмап может отсутствовать - не критично */ }
+}
+
+async function renderOpModelMap() {
+  const mm = state.opModelMap || {};
+  const models = (state.opModels || []).map(m => m.id);
+  const opts = [...new Set(['', ...models, mm.opus, mm.sonnet, mm.haiku].filter(v => typeof v === 'string'))];
+  const sel = (name) => {
+    const val = mm[name] || '';
+    const o = opts.map(id => `<option value="${esc(id)}"${id === val ? ' selected' : ''}>${id ? esc(id) : '- как есть -'}</option>`).join('');
+    return `<label class="flex flex-col gap-1"><span class="text-[10px] text-faint">${name}</span>
+      <select id="op-mm-${name}" class="text-xs bg-elevated border border-line-soft rounded-lg px-2 py-1.5 w-full">${o}</select></label>`;
+  };
+  $('op-modelmap-sel').innerHTML = `<div class="flex gap-2 items-end flex-wrap">
+    ${sel('opus')}${sel('sonnet')}${sel('haiku')}
+    <button onclick='opSaveModelMap()' class="text-xs px-3 py-2 bg-teal/10 border border-teal/50 text-teal rounded-lg hover:bg-teal/20 font-medium">💾 Сохранить</button>
+  </div>`;
+}
+
+async function opSaveModelMap() {
+  const mm = {
+    opus: $('op-mm-opus')?.value || '',
+    sonnet: $('op-mm-sonnet')?.value || '',
+    haiku: $('op-mm-haiku')?.value || '',
+  };
+  try {
+    const res = await fetch('/__switch/api/op/modelmap', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ opus: mm.opus, sonnet: mm.sonnet, haiku: mm.haiku }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      state.opModelMap = data.modelMap || mm;
       toast('✓ маппинг сохранён', 'success', 4000);
     } else toast('Ошибка: ' + data.error, 'error');
   } catch (e) { toast('modelmap: ' + e.message, 'error'); }
@@ -46168,6 +47627,8 @@ function renderXpGauge() {
 
 async function loadXpSessions(probe) {
   if (probe) $('xp-list').innerHTML = `<div class="p-12 text-center text-sky text-xs">📡 пингую ключи…</div>`;
+  const sortEl = $('xp-sort');
+  if (sortEl) sortEl.value = newapiSortMode('xp');
   try {
     const res = await fetch('/__switch/api/xp/sessions' + (probe ? '?probe=1' : ''));
     const data = await res.json();
@@ -46219,14 +47680,7 @@ async function loadXpModels(force) {
   $('xp-models-list').innerHTML = `<span class="text-[10px] text-faint">${esc(lastNote)} · все ключи не вернули моделей</span>`;
 }
 
-// Модели, которые есть в каталоге xpeach, но канала под них в группе `Claude｜Max 号池`
-// нет — запрос гарантированно падает. Живыми пробами 2026-08-19: claude-opus-5 отдаёт
-// 403 "Insufficient account balance" (кончился счёт РЕСЕЛЛЕРА, а не наши 🍑), а после
-// того как New-API отключил канал за hard-ошибку — 500 "可用渠道不存在" (2/2).
-// Каталог их не скрывает, поэтому держим список руками; пусто = вкладка не мешает.
-const XP_DEAD_MODELS = {
-  'claude-opus-5': 'нет канала в группе Claude｜Max 号池: 403 Insufficient account balance → 500 可用渠道不存在 (2026-08-19). Возьми claude-opus-4-8',
-};
+const XP_DEAD_MODELS = {};
 
 async function renderXpModels(models) {
   if (models) state.xpCatalog = { models, complete: true };
@@ -46255,7 +47709,7 @@ async function renderXpModels(models) {
     const badge = openaiOnly ? `<span class="text-[9px] px-1 rounded bg-amber/15 text-amber border border-amber/40" title="только OpenAI-эндпоинт: keepalive :20157 её не отдаст">openai</span>` : '';
     const dead = XP_DEAD_MODELS[id] || '';
     const deadBadge = dead ? `<span class="text-[9px] px-1 rounded bg-crimson/15 text-crimson border border-crimson/40" title="${esc(dead)}">💀 нет канала</span>` : '';
-    return modelPublicationChip("xpeach", id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer ${isActive ? 'bg-emerald/15 border border-emerald/50 text-emerald' : 'bg-rose/10 border border-rose/30 text-rose'}"
+    return modelPublicationChip("xpeach", id, `<span class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono cursor-pointer ${isActive ? 'bg-rose/15 border border-rose/50 text-rose' : 'bg-elevated border border-line-soft text-muted hover:text-ink hover:border-line'}"
       onclick='xpSelectModel(${JSON.stringify(id)})'
       title="клик = применить модель (settings.json + xpeach-active-model.txt) · 📋 = копия">
       ${esc(id)}${badge}${deadBadge}
@@ -46291,14 +47745,11 @@ async function xpSelectModel(id) {
 }
 
 function renderXp() {
-  const all = state.xpeach.slice().sort((a, b) => {
-    const sa = a.status === 'dead' ? 1 : 0;
-    const sb = b.status === 'dead' ? 1 : 0;
-    if (sa !== sb) return sa - sb;
-    return (b.created || '').localeCompare(a.created || '');
-  });
+  const { list: all, total, q } = newapiRows(state.xpeach, 'xp');
   if (!all.length) {
-    $('xp-list').innerHTML = `<div class="p-12 text-center text-faint text-xs">пусто — нажми ➕ Добавить (ключ можно не вписывать: откроется регистрация по рефке) или 📥 Вставить аккаунт</div>`;
+    $('xp-list').innerHTML = `<div class="p-12 text-center text-faint text-xs">${q
+      ? `по фильтру «${esc(q)}» ничего — 0 из ${total}`
+      : 'пусто — нажми ➕ Добавить (ключ можно не вписывать: откроется регистрация по рефке) или 📥 Вставить аккаунт'}</div>`;
     return;
   }
   const rows = all.map(s => {
@@ -46311,16 +47762,16 @@ function renderXp() {
     const statusCell = noKey
       ? NO_KEY_BADGE
       : s.status === 'live'
-      ? '<span class="text-emerald text-[11px] font-medium">🟢 LIVE</span>'
+      ? '<span class="text-rose text-[11px] font-medium">🟢 LIVE</span>'
       : s.status === 'dead'
       ? '<span class="text-crimson text-[11px] font-medium">🔴 DEAD</span>'
       : '<span class="text-faint text-[11px]">⚪ —</span>';
-    const rowClass = s.status === 'dead' ? 'bg-crimson/5' : active ? 'bg-emerald/5' : '';
-    const activeTag = active ? '<span class="text-emerald mr-1" title="активный">🌟</span>' : '';
+    const rowClass = s.status === 'dead' ? 'bg-crimson/5' : active ? 'bg-rose/5' : '';
+    const activeTag = active ? '<span class="text-rose mr-1" title="активный">🌟</span>' : '';
     const balanceCell = xpBalanceCell(s, kJ);
     const keyCell = noKey ? noKeyCell(`xpSetKey(${idJ})`) : `<button onclick='xpActivate(${kJ})' title="Сделать активным (keepalive :20157 → xpeach.codes)"
-          class="font-mono text-[11px] px-2 py-1 rounded border ${active ? 'bg-emerald/10 border-emerald/50 text-emerald' : 'bg-surface border-line-soft text-rose hover:border-rose/50'} transition">${esc(keyMask)}</button>`;
-    return `<tr class="hover:bg-elevated/40 transition ${rowClass}">
+          class="font-mono text-[11px] px-2 py-1 rounded border ${active ? 'bg-rose/10 border-rose/50 text-rose' : 'bg-surface border-line-soft text-muted hover:border-line'} transition">${esc(keyMask)}</button>`;
+    return `<tr data-acct-id="${esc(s.id || '')}" class="hover:bg-elevated/40 transition ${rowClass}">
       <td class="px-3 py-2.5 text-sm text-ink truncate max-w-[220px]" title="${esc(email)}">
         ${activeTag}${esc(email)}
       </td>
@@ -46330,13 +47781,15 @@ function renderXp() {
       <td class="px-3 py-2.5 text-center">${statusCell}</td>
       <td class="px-3 py-2.5 text-center whitespace-nowrap">${balanceCell}</td>
       <td class="px-3 py-2.5 text-center whitespace-nowrap">${newapiGhBadge(s, 'xp')}</td>
+      <td class="px-3 py-2.5 text-center">${newapiCreatedCell(s)}</td>
       <td class="px-3 py-2.5 text-right whitespace-nowrap space-x-1">
         ${noKey ? '' : actBtn(`xpCopyKey(${kJ})`, 'Скопировать API-ключ', '📋', 'sky')}
-        ${actBtn(`xpShare(${idJ})`,     'Поделиться аккаунтом (base64, отдать другу)', '🔗', 'rose')}
+        ${actBtn(`xpShare(${idJ})`,     'Поделиться аккаунтом (base64, отдать другу)', '🔗', 'violet')}
         ${actBtn(`xpSetKey(${idJ})`,    'Вставить/сменить API-ключ', '🔑', 'sky')}
         ${actBtn(`xpRename(${idJ})`,    'Редактировать email и подпись', '✏️', 'sky')}
         ${noKey ? '' : actBtn(`xpActivate(${kJ})`, 'Сделать активным', '🤝', 'amber')}
         ${noKey ? '' : actBtn(`xpPing(${kJ})`,     'Проверить ключ',   '🩺', 'sky')}
+        ${ghCredBtn(s, 'xp', idJ)}
         ${actBtn(`xpOpenLk(${idJ})`,    noKey ? 'Зарегистрироваться по рефке (браузер аккаунта)' : 'Открыть браузер аккаунта (баланс xpeach)', '🌐', 'rose')}
         ${actBtn(`xpDelete(${idJ})`,    'Удалить аккаунт',        '🗑', 'crimson')}
       </td>
@@ -46345,15 +47798,17 @@ function renderXp() {
 
   $('xp-list').innerHTML = table(
     [
-      { label: 'Email' },
+      { label: 'Email', sort: 'email' },
       { label: 'API Key' },
-      { label: 'Status', align: 'center', w: 'w-16' },
-      { label: 'Баланс', align: 'center', w: 'w-24' },
+      { label: 'Status', align: 'center', w: 'w-16', sort: 'status' },
+      { label: 'Баланс', align: 'center', w: 'w-24', sort: 'bal-desc' },
       { label: 'GitHub', align: 'center', w: 'w-28' },
+      { label: 'Добавлен', align: 'center', w: 'w-24', sort: 'date-desc' },
       { label: 'Actions', align: 'right' },
     ],
     rows,
-    `${all.length} ключей`
+    newapiFooter(all, total, 'xp', q),
+    { sortProv: 'xp', accent: 'rose' }
   );
 }
 
@@ -46642,13 +48097,13 @@ async function renderXpModelMap() {
   const opts = [...new Set(['', ...models, mm.opus, mm.sonnet, mm.haiku].filter(v => typeof v === 'string'))];
   const sel = (name) => {
     const val = mm[name] || '';
-    const o = opts.map(id => `<option value="${esc(id)}"${id === val ? ' selected' : ''}>${id ? esc(id) + (XP_DEAD_MODELS[id] ? ' 💀 нет канала' : '') : '— как есть — (дефолт)'}</option>`).join('');
-    return `<label class="flex flex-col gap-1"><span class="text-[10px] text-faint">${name}</span>
-      <select id="xp-mm-${name}" class="text-xs bg-elevated border border-line-soft rounded-lg px-2 py-1.5 w-full">${o}</select></label>`;
+    const o = opts.map(id => `<option value="${esc(id)}"${id === val ? ' selected' : ''}>${id ? esc(id) + (XP_DEAD_MODELS[id] ? ' 💀 нет канала' : '') : '— как есть —'}</option>`).join('');
+    return `<label class="flex flex-col gap-1 min-w-0 w-full sm:w-64"><span class="text-[10px] text-faint">${name}</span>
+      <select id="xp-mm-${name}" class="text-xs bg-elevated border border-line-soft rounded-lg px-2 py-1.5 w-full min-w-0">${o}</select></label>`;
   };
-  $('xp-modelmap-sel').innerHTML = `<div class="flex gap-2 items-end flex-wrap">
+  $('xp-modelmap-sel').innerHTML = `<div class="flex gap-2 items-end flex-wrap w-full min-w-0">
     ${sel('opus')}${sel('sonnet')}${sel('haiku')}
-    <button onclick='xpSaveModelMap()' class="text-xs px-3 py-2 bg-emerald/10 border border-emerald/50 text-emerald rounded-lg hover:bg-emerald/20 font-medium">💾 Сохранить</button>
+    <button onclick='xpSaveModelMap()' class="text-xs px-3 py-2 bg-rose/10 border border-rose/50 text-rose rounded-lg hover:bg-rose/20 font-medium">💾 Сохранить</button>
   </div>`;
 }
 
@@ -49640,6 +51095,9 @@ const MONEY_PROVIDERS = {
   // заявлено), но бэкенд в резерве округляет расход вверх до $5 (KK_GRANT_STEP), и
   // знаменатель шкалы должен совпадать с этим шагом, иначе процент запаса поедет.
   kktoken:     { id: 'kktoken',     p: 'kk', stateKey: 'kktoken',     base: 5,   sym: '$',  label: 'KKtoken',     icon: '🪙', color: 'emerald', reload: () => loadKkSessionsLight() },
+  duduplus:     { id: 'duduplus',     p: 'du', stateKey: 'duduplus',     base: 5,   sym: '$',  label: 'DuduPlus',     icon: '🎲', color: 'yellow', reload: () => loadDuSessionsLight() },
+  // base: 0 - денежного баланса у OpenPool нет, лимиты по рангу (rpm/parallel), не деньги.
+  openpool:     { id: 'openpool',     p: 'op', stateKey: 'openpool',     base: 0,   sym: '$',  label: 'OpenPool',     icon: '🏊', color: 'teal', noMoney: true, noAuto: true, reload: () => loadOpSessionsLight() },
   hollow:     { id: 'hollow',     p: 'hl', stateKey: 'hollow',     base: 5,   sym: '$',  label: 'Hollow',     icon: '🕳', color: 'azure', reload: () => loadHlSessionsLight() },
   jarvis:     { id: 'jarvis',     p: 'jv', stateKey: 'jarvis',     base: 5,   sym: '$',  label: 'JarvisAI',     icon: '🦾', color: 'amber', reload: () => loadJvSessionsLight() },
   openmo:     { id: 'openmo',     p: 'opm', stateKey: 'openmo',     base: 5,   sym: '$',  label: 'OpenMo',     icon: '🌙', color: 'violet', reload: () => loadOpmSessionsLight() },
@@ -52992,7 +54450,7 @@ async function resetRefCodes() {
   // ничего не делает. Поэтому сброс отправляем по списку провайдеров, а не по разметке.
   // Фолбэк-список — только живые шлюзы, без XPeach: он легаси, и в настройках его
   // быть не должно (бэкенд отдаёт ровно этот набор в `providers`).
-  const provs = (REF_CODES && REF_CODES.providers) || ['agentrouter', 'gorouter', 'justwoker', 'seekai', 'tabi', 'truesota', 'kktoken'];
+  const provs = (REF_CODES && REF_CODES.providers) || ['agentrouter', 'gorouter', 'justwoker', 'seekai', 'tabi', 'truesota', 'kktoken', 'xpeach'];
   const patch = {};
   for (const p of provs) patch[p] = '';
   const st = $('ref-codes-status');
@@ -53204,7 +54662,7 @@ const TABS_CONFIG_KEY = 'dashboard-tabs-config-v1';
 // 10.09: `media` добавлена сразу за `custom` — она потребляет каталог моделей тех же
 // кастом-провайдеров. Заменила `video` и `image`, которых в этом списке не было НИКОГДА:
 // обе были хранилищами ключей без генерации и в сайдбаре по умолчанию не показывались.
-const DEFAULT_TABS_VISIBLE = ['fin', 'league', 'github', 'outlook', 'google', 'gemini', 'agentrouter', 'gorouter', 'justwoker', 'kktoken', 'hollow', 'jarvis', 'deepseek', 'openmo', 'nous', 'inferway', 'malibu', 'talos', 'uncensoredlabs', 'xingchi', 'freegg', 'apinex', 'kvotum', 'threerouter', 'premier', 'vani', 'dacall', 'cleanapis', 'artbloom', 'fxqidian', 'lsapi', 'budsin', 'nova', 'odyssey', 'bai', 'getunikey', 'aipm', 'hcnsec', 'aikeysapi', 'rumeng', 'tabi', 'seekai', 'custom', 'a6api', 'media', 'gazai', 'plugins', 'health', 'models', 'api-gateway', 'routes', 'settings'];
+const DEFAULT_TABS_VISIBLE = ['fin', 'league', 'github', 'outlook', 'google', 'gemini', 'agentrouter', 'gorouter', 'justwoker', 'kktoken', 'duduplus', 'openpool', 'hollow', 'jarvis', 'deepseek', 'openmo', 'nous', 'inferway', 'malibu', 'talos', 'uncensoredlabs', 'xingchi', 'freegg', 'apinex', 'kvotum', 'threerouter', 'premier', 'vani', 'dacall', 'cleanapis', 'artbloom', 'fxqidian', 'lsapi', 'budsin', 'nova', 'odyssey', 'bai', 'getunikey', 'aipm', 'hcnsec', 'aikeysapi', 'rumeng', 'tabi', 'seekai', 'xpeach', 'custom', 'a6api', 'media', 'gazai', 'local', 'plugins', 'health', 'models', 'api-gateway', 'routes', 'settings'];
 const EXTRA_NAV = [
   { key: 'whoami', icon: '🔍', label: 'Whoami' },
   { key: 'memory', icon: '🕯', label: 'Чтим память' },
@@ -53297,25 +54755,46 @@ function renderTabsManagerList() {
   if (!visible || !concealed) return;
   const hidden = effectiveHiddenSet();
   const btns = getMainNavButtons();
+  const badMap = (typeof CATALOG_BAD !== 'undefined' && CATALOG_BAD instanceof Map) ? CATALOG_BAD : null;
   // Собираем label из живых DOM-кнопок (иконка + текст).
   const items = btns.map(b => {
     const icon = b.querySelector('span:first-child')?.textContent?.trim() || '•';
     const label = b.querySelector('span.flex-1')?.textContent?.trim() || b.dataset.tab;
-    return { name: b.dataset.tab, icon, label, hidden: hidden.has(b.dataset.tab) };
+    const badNote = badMap ? (badMap.get(b.dataset.tab) || '') : '';
+    return { name: b.dataset.tab, icon, label, badNote, hidden: hidden.has(b.dataset.tab) };
   });
   // Экстра-секции (Whoami / Чтим память) — в конце списка.
-  for (const ex of EXTRA_NAV) items.push({ name: ex.key, icon: ex.icon, label: ex.label, extra: true, hidden: hidden.has(ex.key) });
+  for (const ex of EXTRA_NAV) items.push({ name: ex.key, icon: ex.icon, label: ex.label, badNote: '', extra: true, hidden: hidden.has(ex.key) });
   for (const list of [visible, concealed]) {
     list.innerHTML = items.filter(it => it.hidden === (list === concealed)).map(it => `
       <li data-tab="${esc(it.name)}"${it.extra ? ' data-extra-nav="true"' : ''} class="tabs-manager-row" draggable="${window.Sortable ? 'false' : 'true'}">
         <span class="tabs-manager-handle" role="button" tabindex="0" aria-pressed="false" aria-label="Переместить ${esc(it.label)}" aria-describedby="tabs-manager-instructions">≡</span>
         <span class="tabs-manager-icon" aria-hidden="true">${esc(it.icon)}</span>
         <span class="tabs-manager-label">${esc(it.label)}${it.extra ? '<span class="tabs-manager-section-label">Секция</span>' : ''}</span>
+        ${it.badNote ? `<span class="tabs-manager-bad" aria-hidden="true" title="каталог моделей не отдаётся: ${esc(it.badNote)}">❌</span>` : ''}
       </li>
     `).join('');
-    const count = document.getElementById(list.id + '-count');
-    if (count) count.textContent = String(list.children.length);
     wireTabsReorder(list);
+  }
+  filterTabsManagerList(false);
+}
+function filterTabsManagerList(fromInput = true) {
+  if (fromInput && tabsManagerMove) cancelTabsManagerMove();
+  const input = document.getElementById('tabs-manager-search');
+  const q = (input?.value || '').trim().toLowerCase();
+  for (const list of tabsManagerLists()) {
+    const rows = Array.from(list.children).filter(li => li.matches('li[data-tab]'));
+    let shown = 0;
+    for (const li of rows) {
+      const label = (li.querySelector('.tabs-manager-label')?.textContent || '').toLowerCase();
+      const id = (li.dataset.tab || '').toLowerCase();
+      const match = !q || label.includes(q) || id.includes(q);
+      li.classList.toggle('tabs-manager-filtered', !match);
+      if (match) shown++;
+    }
+    const count = document.getElementById(list.id + '-count');
+    if (count) count.textContent = q ? `${shown}/${rows.length}` : String(rows.length);
+    list.dataset.noMatch = (q && rows.length > 0 && shown === 0) ? 'true' : 'false';
   }
 }
 function tabsManagerLists() {
@@ -53432,12 +54911,20 @@ function wireTabsReorder(list) {
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       const destination = tabsManagerLists()[e.key === 'ArrowLeft' ? 0 : 1];
       if (destination !== from) {
-        const index = Array.from(from.children).indexOf(picked);
-        destination.insertBefore(picked, destination.children[index] || null);
+        const visFrom = Array.from(from.children).filter(li => !li.classList.contains('tabs-manager-filtered'));
+        const visDest = Array.from(destination.children).filter(li => !li.classList.contains('tabs-manager-filtered'));
+        const visIdx = visFrom.indexOf(picked);
+        destination.insertBefore(picked, visDest[visIdx] || null);
       }
-    } else if (e.key === 'ArrowUp' && picked.previousElementSibling) from.insertBefore(picked, picked.previousElementSibling);
-    else if (e.key === 'ArrowDown' && picked.nextElementSibling) from.insertBefore(picked, picked.nextElementSibling.nextElementSibling);
-    else if (e.key === 'Home') from.prepend(picked);
+    } else if (e.key === 'ArrowUp') {
+      let prev = picked.previousElementSibling;
+      while (prev && prev.classList.contains('tabs-manager-filtered')) prev = prev.previousElementSibling;
+      if (prev) from.insertBefore(picked, prev);
+    } else if (e.key === 'ArrowDown') {
+      let next = picked.nextElementSibling;
+      while (next && next.classList.contains('tabs-manager-filtered')) next = next.nextElementSibling;
+      if (next) from.insertBefore(picked, next.nextElementSibling);
+    } else if (e.key === 'Home') from.prepend(picked);
     else if (e.key === 'End') from.appendChild(picked);
     handle.focus({ preventScroll: true });
     const position = Array.from(picked.parentElement.children).indexOf(picked) + 1;
@@ -53462,7 +54949,7 @@ function wireTabsReorder(list) {
     e.preventDefault();
     if (e.dataTransfer && e.dataTransfer.getData('text/plain') !== move.row.dataset.tab) return;
     const next = Array.from(list.children).find(li => {
-      if (li === move.row || !li.matches('li[data-tab]')) return false;
+      if (li === move.row || !li.matches('li[data-tab]') || li.classList.contains('tabs-manager-filtered')) return false;
       const r = li.getBoundingClientRect();
       return e.clientY < r.top + r.height / 2;
     });
@@ -53483,7 +54970,7 @@ function wireTabsReorder(list) {
       if (!tabsManagerLists().includes(target)) { gesture.target = null; return; }
       gesture.target = target;
       const next = Array.from(target.children).find(li => {
-        if (li === gesture.row) return false;
+        if (li === gesture.row || li.classList.contains('tabs-manager-filtered')) return false;
         const rect = li.getBoundingClientRect();
         return point.clientY < rect.top + rect.height / 2;
       });
@@ -53561,7 +55048,7 @@ function wireTabsReorder(list) {
   if (window.Sortable) {
     list._sortable = window.Sortable.create(list, {
       group: { name: 'dashboard-tabs-manager', pull: true, put: true },
-      draggable: 'li.tabs-manager-row[data-tab]',
+      draggable: 'li.tabs-manager-row[data-tab]:not(.tabs-manager-filtered)',
       handle: '.tabs-manager-handle',
       animation: 150,
       forceFallback: true,
@@ -53639,6 +55126,8 @@ function openTabsManager() {
   }
   el.classList.remove('hidden');
   el.style.display = 'flex';
+  const searchEl = document.getElementById('tabs-manager-search');
+  if (searchEl) searchEl.value = '';
   cancelTabsManagerMove();
   renderTabsManagerList();
   if (!el._keyboardWired) {
@@ -53650,9 +55139,13 @@ function openTabsManager() {
         e.preventDefault();
         e.stopPropagation();
         if (tabsManagerMove) cancelTabsManagerMove();
-        else closeTabsManager();
+        else {
+          const s = document.getElementById('tabs-manager-search');
+          if (s && s.value) { s.value = ''; filterTabsManagerList(false); s.focus({ preventScroll: true }); }
+          else closeTabsManager();
+        }
       } else if (e.key === 'Tab') {
-        const controls = Array.from(el.querySelectorAll('button, [tabindex="0"]')).filter(node => !node.disabled && node.getClientRects().length);
+        const controls = Array.from(el.querySelectorAll('button, input, [tabindex="0"]')).filter(node => !node.disabled && node.getClientRects().length);
         const first = controls[0], last = controls[controls.length - 1];
         if ((e.shiftKey && document.activeElement === first) || (!e.shiftKey && document.activeElement === last)) {
           e.preventDefault();
@@ -53690,6 +55183,8 @@ function closeTabsManager() {
 function resetTabsConfig() {
   if (!confirm('Сбросить порядок и видимость всех вкладок?')) return;
   localStorage.removeItem(TABS_CONFIG_KEY);
+  const searchEl = document.getElementById('tabs-manager-search');
+  if (searchEl) searchEl.value = '';
   applyTabsConfig();
   renderTabsManagerList();
   refreshNavCounts(true);
@@ -53802,6 +55297,8 @@ function autoRefreshTick() {
       case 'seekai':        loadSkSessionsLight(); break;
       case 'truesota':      loadTsSessionsLight(); break;
       case 'kktoken':       loadKkSessionsLight(); break;
+      case 'duduplus':       loadDuSessionsLight(); break;
+      case 'openpool':       loadOpSessionsLight(); break;
       case 'hollow':       loadHlSessionsLight(); break;
       case 'jarvis':       loadJvSessionsLight(); break;
       case 'deepseek':       loadDsSessionsLight(); break;
@@ -53847,6 +55344,7 @@ function autoRefreshTick() {
       // на время запроса, и это читалось как «кнопки тухнут сами».
       case 'a6api': if (typeof A6API !== 'undefined') A6API.load({ quiet: true }); break;
       case 'gazai': if (typeof GAZAI !== 'undefined') GAZAI.load(); break;
+      case 'local': if (typeof LOCAL_LLM !== 'undefined') LOCAL_LLM.refresh(); break;
       case 'models': if (typeof MODELS !== 'undefined' && MODELS.load) MODELS.load(); break;
       // grok — свой autopoll (4s) уже отдельно
       // switcher/settings/plugins — статичные, не трогаем
@@ -54315,6 +55813,8 @@ const NAV_COUNT_JOBS = [
   { tab: 'seekai',      fn: () => loadSkSessionsLight() },
   { tab: 'truesota',    fn: () => loadTsSessionsLight() },
   { tab: 'kktoken',     fn: () => loadKkSessionsLight() },
+  { tab: 'duduplus',     fn: () => loadDuSessionsLight() },
+  { tab: 'openpool',     fn: () => loadOpSessionsLight() },
   { tab: 'hollow',     fn: () => loadHlSessionsLight() },
   { tab: 'jarvis',     fn: () => loadJvSessionsLight() },
   { tab: 'deepseek',     fn: () => loadDsSessionsLight() },
@@ -54493,28 +55993,48 @@ function navCountDrop(tab) { _navQ = _navQ.filter(j => j.tab !== tab); }
 // Нет ключей — не судим: это не «не отдаёт каталог», а «нечем спросить».
 const CATALOG_EP = {
   agentrouter: 'ar', gorouter: 'go', justwoker: 'jw', seekai: 'sk', truesota: 'ts',
-  kktoken: 'kk', hollow: 'hl', jarvis: 'jv', deepseek: 'ds', openmo: 'opm', nous: 'ns', inferway: 'iw', malibu: 'mb', talos: 'tq', uncensoredlabs: 'uc', xingchi: 'xc', freegg: 'fg', apinex: 'ax', kvotum: 'kv', threerouter: 'tr', premier: 'pm', vani: 'vn', dacall: 'dc', cleanapis: 'cp', artbloom: 'ab', fxqidian: 'fx', lsapi: 'ls', budsin: 'bd', nova: 'nv', odyssey: 'od', bai: 'bai', getunikey: 'uk', aipm: 'ap',
+  kktoken: 'kk', duduplus: 'du', openpool: 'op', hollow: 'hl', jarvis: 'jv', deepseek: 'ds', openmo: 'opm', nous: 'ns', inferway: 'iw', malibu: 'mb', talos: 'tq', uncensoredlabs: 'uc', xingchi: 'xc', freegg: 'fg', apinex: 'ax', kvotum: 'kv', threerouter: 'tr', premier: 'pm', vani: 'vn', dacall: 'dc', cleanapis: 'cp', artbloom: 'ab', fxqidian: 'fx', lsapi: 'ls', budsin: 'bd', nova: 'nv', odyssey: 'od', bai: 'bai', getunikey: 'uk', aipm: 'ap',
   hcnsec: 'hn', aikeysapi: 'ak', rumeng: 'rm', tabi: 'tb', xpeach: 'xp',
 };
 const CATALOG_BAD = new Map();   // tab -> причина (уезжает в тултип)
 
+function syncTabsManagerCatalogMark(tab, note) {
+  const row = document.querySelector(`#tabs-manager li.tabs-manager-row[data-tab="${tab}"]`);
+  if (!row) return;
+  let el = row.querySelector('.tabs-manager-bad');
+  if (note) {
+    if (!el) {
+      el = document.createElement('span');
+      el.className = 'tabs-manager-bad';
+      el.setAttribute('aria-hidden', 'true');
+      el.textContent = '❌';
+      row.appendChild(el);
+    }
+    el.title = 'каталог моделей не отдаётся: ' + note;
+  } else if (el) {
+    el.remove();
+  }
+}
 function catalogMark(tab, note) {
   CATALOG_BAD.set(tab, note);
   const btn = document.querySelector(`#main-nav > button.nav-btn[data-tab="${tab}"]`);
-  if (!btn) return;
-  let el = btn.querySelector('.catalog-mark');
-  if (!el) {
-    el = document.createElement('span');
-    el.className = 'catalog-mark text-crimson text-[11px] leading-none shrink-0';
-    el.textContent = '❌';
-    btn.insertBefore(el, btn.querySelector('[id^="nav-count-"]'));   // счётчик всегда последний
+  if (btn) {
+    let el = btn.querySelector('.catalog-mark');
+    if (!el) {
+      el = document.createElement('span');
+      el.className = 'catalog-mark text-crimson text-[11px] leading-none shrink-0';
+      el.textContent = '❌';
+      btn.insertBefore(el, btn.querySelector('[id^="nav-count-"]'));   // счётчик всегда последний
+    }
+    el.title = 'каталог моделей не отдаётся: ' + note;
   }
-  el.title = 'каталог моделей не отдаётся: ' + note;
+  syncTabsManagerCatalogMark(tab, note);
 }
 function catalogClear(tab) {
   CATALOG_BAD.delete(tab);
   const el = document.querySelector(`#main-nav > button.nav-btn[data-tab="${tab}"] .catalog-mark`);
   if (el) el.remove();
+  syncTabsManagerCatalogMark(tab, '');
 }
 
 // Один проход на загрузку страницы. Тихо: сетевая ошибка — не повод шуметь в консоли.
@@ -60584,6 +62104,7 @@ setTimeout(() => { ladProbeRole(); }, 2500);
 <script src="/vendor/gazai-tab.js"></script>
 <script src="/vendor/google-tab.js"></script>
 <script src="/vendor/gemini-tab.js"></script>
+<script src="/vendor/local-llm-tab.js"></script>
 
 <!-- Вкладка «Свои прокси» — тем же приёмом: код (window.PROXIES) во внешней паре файлов.
      Регресс — tools/check-proxy-mapping.js (логика пула) и tools/check-proxy-admin.js. -->

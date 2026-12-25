@@ -1,0 +1,792 @@
+/* ════════════════════════════════════════════════════════════════════════════
+   local-llm-tab.css - вкладка «Локальные LLM» (Strata :20333 / шлюз :20332)
+   ────────────────────────────────────────────────────────────────────────────
+   Только родные токены 22 тем дашборда (никаких своих hex и неопределённых sky/teal):
+     --color-bg --color-surface --color-elevated
+     --color-line --color-line-soft
+     --color-ink --color-muted --color-dim --color-faint
+     --color-emerald --color-amber --color-azure --color-violet --color-crimson
+   Адаптивно от 360px до 2560px (2K) без горизонтального скролла.
+   Анимация только по transform/opacity.
+   ════════════════════════════════════════════════════════════════════════════ */
+
+#local-llm-root {
+  max-width: 1480px;
+  margin: 0 auto;
+  padding: 28px 28px 56px;
+  color: var(--color-ink);
+  font-size: 13px;
+}
+
+#local-llm-root * {
+  box-sizing: border-box;
+}
+
+#local-llm-root [hidden] {
+  display: none !important;
+}
+
+#local-llm-root :is(button, input, select, textarea, summary) {
+  font-family: inherit;
+  outline: none;
+}
+
+#local-llm-root :is(button, input, select, textarea, summary):focus-visible {
+  box-shadow: 0 0 0 2px var(--color-bg), 0 0 0 4px var(--color-azure);
+}
+
+.ll-mono {
+  font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.ll-muted {
+  color: var(--color-muted);
+}
+
+/* ── 1. Hero-шапка и Главный рубильник ───────────────────────────────────── */
+.ll-hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 20px 24px;
+  padding: 22px 24px;
+  margin-bottom: 16px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line-soft);
+  border-radius: 14px;
+}
+
+.ll-hero[data-state="running"] {
+  border-color: color-mix(in oklab, var(--color-emerald) 45%, var(--color-line-soft));
+}
+
+.ll-hero[data-state="paused"] {
+  border-color: color-mix(in oklab, var(--color-amber) 52%, var(--color-line-soft));
+}
+
+.ll-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-azure);
+}
+
+.ll-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ll-title {
+  margin: 0;
+  font-size: clamp(22px, 2.2vw, 30px);
+  line-height: 1.1;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+
+.ll-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--color-elevated);
+  border: 1px solid var(--color-line);
+  color: var(--color-muted);
+}
+
+.ll-dot {
+  position: relative;
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-muted);
+}
+
+@keyframes ll-pulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.35); opacity: 0.55; }
+}
+
+.ll-status-pill[data-state="running"] {
+  border-color: color-mix(in oklab, var(--color-emerald) 55%, var(--color-line));
+  background: color-mix(in oklab, var(--color-emerald) 11%, var(--color-elevated));
+  color: var(--color-emerald);
+}
+
+.ll-status-pill[data-state="running"] .ll-dot {
+  background: var(--color-emerald);
+  animation: ll-pulse 2.2s ease-in-out infinite;
+}
+
+.ll-status-pill[data-state="paused"] {
+  border-color: color-mix(in oklab, var(--color-amber) 58%, var(--color-line));
+  background: color-mix(in oklab, var(--color-amber) 12%, var(--color-elevated));
+  color: var(--color-amber);
+}
+
+.ll-status-pill[data-state="paused"] .ll-dot {
+  background: var(--color-amber);
+  border-radius: 2px;
+}
+
+.ll-status-pill[data-state="starting"],
+.ll-status-pill[data-state="unloaded"] {
+  border-color: color-mix(in oklab, var(--color-azure) 52%, var(--color-line));
+  background: color-mix(in oklab, var(--color-azure) 11%, var(--color-elevated));
+  color: var(--color-azure);
+}
+
+.ll-status-pill[data-state="starting"] .ll-dot,
+.ll-status-pill[data-state="unloaded"] .ll-dot {
+  background: var(--color-azure);
+}
+
+.ll-sub {
+  margin: 8px 0 0;
+  color: var(--color-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+  max-width: 780px;
+}
+
+.ll-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* ── Кнопки и поля ───────────────────────────────────────────────────────── */
+.ll-btn,
+.ll-input,
+.ll-select {
+  color: var(--color-ink);
+  background: var(--color-elevated);
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  padding: 8px 13px;
+  min-height: 38px;
+  font-size: 12.5px;
+  line-height: 1.3;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.ll-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.ll-btn:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--color-azure) 10%, var(--color-elevated));
+  border-color: var(--color-azure);
+}
+
+.ll-btn:disabled,
+.ll-input:disabled,
+.ll-select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ll-btn-hero {
+  min-height: 42px;
+  padding: 9px 18px;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 9px;
+}
+
+.ll-btn-go {
+  background: color-mix(in oklab, var(--color-emerald) 16%, var(--color-surface));
+  border-color: color-mix(in oklab, var(--color-emerald) 65%, var(--color-line));
+  color: var(--color-ink);
+}
+
+.ll-btn-go:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--color-emerald) 24%, var(--color-surface));
+  border-color: var(--color-emerald);
+}
+
+.ll-btn-pause {
+  background: color-mix(in oklab, var(--color-amber) 16%, var(--color-surface));
+  border-color: color-mix(in oklab, var(--color-amber) 65%, var(--color-line));
+  color: var(--color-ink);
+}
+
+.ll-btn-pause:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--color-amber) 25%, var(--color-surface));
+  border-color: var(--color-amber);
+}
+
+.ll-btn-stop:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--color-crimson) 14%, var(--color-elevated));
+  border-color: var(--color-crimson);
+  color: var(--color-crimson);
+}
+
+.ll-btn-primary {
+  background: color-mix(in oklab, var(--color-azure) 16%, var(--color-surface));
+  border-color: color-mix(in oklab, var(--color-azure) 65%, var(--color-line));
+  font-weight: 600;
+}
+
+.ll-btn-small {
+  min-height: 30px;
+  padding: 5px 10px;
+  font-size: 11.5px;
+  border-radius: 7px;
+}
+
+/* ── Уведомления ─────────────────────────────────────────────────────────── */
+.ll-banner {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 15px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--color-line);
+  background: var(--color-surface);
+  color: var(--color-muted);
+  line-height: 1.5;
+}
+
+.ll-banner-error {
+  border-color: color-mix(in oklab, var(--color-crimson) 62%, var(--color-line));
+  background: color-mix(in oklab, var(--color-crimson) 9%, var(--color-surface));
+  color: var(--color-ink);
+}
+
+.ll-banner-pause {
+  border-color: color-mix(in oklab, var(--color-amber) 58%, var(--color-line));
+  background: color-mix(in oklab, var(--color-amber) 9%, var(--color-surface));
+  color: var(--color-ink);
+}
+
+/* ── 2. Монитор памяти (VRAM + RAM) ──────────────────────────────────────── */
+.ll-hw-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+.ll-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-line-soft);
+  border-radius: 12px;
+  padding: 18px 20px;
+  min-width: 0;
+}
+
+.ll-hw-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ll-hw-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-muted);
+}
+
+.ll-hw-device {
+  font-size: 11.5px;
+  color: var(--color-muted);
+}
+
+.ll-hw-reading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+.ll-hw-big {
+  font-size: clamp(22px, 2vw, 28px);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.ll-hw-big small {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--color-muted);
+  margin-left: 4px;
+}
+
+.ll-hw-used {
+  font-size: 11.5px;
+  color: var(--color-muted);
+}
+
+.ll-meter {
+  position: relative;
+  height: 9px;
+  margin-top: 12px;
+  border-radius: 999px;
+  background: var(--color-elevated);
+  border: 1px solid var(--color-line-soft);
+  overflow: hidden;
+}
+
+.ll-meter-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--color-azure);
+  transition: width 0.28s ease;
+}
+
+.ll-meter-fill[data-tone="ok"] {
+  background: var(--color-emerald);
+}
+
+.ll-meter-fill[data-tone="warn"] {
+  background: var(--color-amber);
+}
+
+.ll-meter-fill[data-tone="bad"] {
+  background: var(--color-crimson);
+}
+
+.ll-hw-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 11px;
+  font-size: 11.5px;
+  flex-wrap: wrap;
+}
+
+.ll-verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+}
+
+.ll-verdict[data-verdict="ok"],
+.ll-verdict[data-verdict="loaded"] {
+  color: var(--color-emerald);
+}
+
+.ll-verdict[data-verdict="warn"] {
+  color: var(--color-amber);
+}
+
+.ll-verdict[data-verdict="bad"] {
+  color: var(--color-crimson);
+}
+
+/* ── 3. Живая телеметрия движка (4 плитки) ───────────────────────────────── */
+.ll-tele-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.ll-tele-tile {
+  background: var(--color-surface);
+  border: 1px solid var(--color-line-soft);
+  border-radius: 11px;
+  padding: 14px 16px;
+  min-width: 0;
+}
+
+.ll-tele-cap {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-muted);
+}
+
+.ll-tele-val {
+  margin-top: 7px;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.ll-tele-sub {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--color-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ── 4. Секция Модели и публикации в /models ─────────────────────────────── */
+.ll-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.ll-section-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.ll-models-card {
+  margin-bottom: 14px;
+}
+
+/* Скрываем лишний селект аккаунта от generic model-test, когда профиль один */
+#local-llm-root #mt-controls-loc {
+  margin-bottom: 10px;
+}
+
+.ll-model-list {
+  display: grid;
+  gap: 10px;
+}
+
+.ll-model-item {
+  border: 1px solid var(--color-line-soft);
+  border-radius: 10px;
+  background: var(--color-elevated);
+  padding: 12px 14px;
+  transition: border-color 0.14s ease;
+}
+
+.ll-model-item[data-active="true"] {
+  border-color: color-mix(in oklab, var(--color-azure) 45%, var(--color-line-soft));
+}
+
+.ll-model-item > .mp-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.ll-model-item .mp-choice {
+  flex: 1 1 300px;
+  padding: 0;
+}
+
+.ll-model-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ll-model-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ll-model-title strong {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.ll-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 500;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line-soft);
+  color: var(--color-muted);
+}
+
+.ll-badge-accent {
+  border-color: color-mix(in oklab, var(--color-azure) 45%, var(--color-line-soft));
+  color: var(--color-azure);
+}
+
+.ll-model-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--color-muted);
+}
+
+.ll-copy-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  color: var(--color-ink);
+  cursor: pointer;
+}
+
+.ll-copy-pill:hover {
+  border-color: var(--color-azure);
+  color: var(--color-azure);
+}
+
+/* ── 5. Быстрые настройки (минимум на виду) ──────────────────────────────── */
+.ll-quick-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.4fr) minmax(180px, 1.1fr) auto minmax(110px, 0.55fr) auto;
+  gap: 12px;
+  align-items: end;
+}
+
+.ll-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ll-field > span {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--color-muted);
+}
+
+.ll-input,
+.ll-select {
+  width: 100%;
+  min-width: 0;
+}
+
+.ll-ctx-pills {
+  display: inline-flex;
+  background: var(--color-elevated);
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  padding: 3px;
+  gap: 3px;
+  min-height: 38px;
+  align-items: center;
+}
+
+.ll-ctx-pill {
+  border: 0;
+  background: transparent;
+  color: var(--color-muted);
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ll-ctx-pill[data-selected="true"] {
+  background: color-mix(in oklab, var(--color-azure) 18%, var(--color-surface));
+  color: var(--color-ink);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-azure) 55%, var(--color-line));
+}
+
+/* ── 6. Спойлеры (Расширенные настройки и Логи) ──────────────────────────── */
+.ll-spoilers {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.ll-spoiler {
+  background: var(--color-surface);
+  border: 1px solid var(--color-line-soft);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.ll-spoiler > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 20px;
+  cursor: pointer;
+  user-select: none;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.ll-spoiler > summary::-webkit-details-marker {
+  display: none;
+}
+
+.ll-spoiler > summary:hover {
+  background: color-mix(in oklab, var(--color-elevated) 55%, var(--color-surface));
+}
+
+.ll-spoiler-chev {
+  font-size: 11px;
+  color: var(--color-muted);
+  transition: transform 0.16s ease;
+}
+
+.ll-spoiler[open] .ll-spoiler-chev {
+  transform: rotate(90deg);
+}
+
+.ll-spoiler-body {
+  padding: 16px 20px 20px;
+  border-top: 1px solid var(--color-line-soft);
+}
+
+.ll-adv-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 14px;
+}
+
+.ll-span-2 {
+  grid-column: span 2;
+}
+
+.ll-span-full {
+  grid-column: 1 / -1;
+}
+
+.ll-adv-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-line-soft);
+  flex-wrap: wrap;
+}
+
+.ll-log-box {
+  margin: 0;
+  max-height: 260px;
+  overflow: auto;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--color-elevated);
+  border: 1px solid var(--color-line-soft);
+  color: var(--color-muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ── Адаптивность: ноутбук / планшет / телефон / 2K ──────────────────────── */
+@media (min-width: 1700px) {
+  #local-llm-root {
+    max-width: 1640px;
+    padding: 34px 36px 64px;
+  }
+}
+
+@media (max-width: 1180px) {
+  .ll-quick-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ll-adv-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 880px) {
+  .ll-hero {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+  }
+  .ll-controls {
+    justify-content: flex-start;
+  }
+  .ll-hw-grid {
+    grid-template-columns: 1fr;
+  }
+  .ll-tele-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  #local-llm-root {
+    padding: 16px 12px 42px;
+  }
+  .ll-hero,
+  .ll-card {
+    padding: 15px 14px;
+  }
+  .ll-controls {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+  }
+  .ll-controls .ll-btn-hero {
+    grid-column: 1 / -1;
+  }
+  .ll-tele-grid,
+  .ll-quick-grid,
+  .ll-adv-grid {
+    grid-template-columns: 1fr;
+  }
+  .ll-span-2 {
+    grid-column: auto;
+  }
+  .ll-ctx-pills {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .ll-ctx-pill {
+    flex: 1;
+    text-align: center;
+  }
+  .ll-model-item > .mp-chip {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .ll-model-item .mp-choice {
+    flex: 1 1 auto;
+    width: 100%;
+  }
+}

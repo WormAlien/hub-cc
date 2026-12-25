@@ -1,4 +1,5 @@
 /* Темы и шрифты основного дашборда. Ширина зависит от раскрытия боковой панели. */
+@media (max-width:1023px) { #tab-ranking { min-height:100dvh } }
 #provider-rank { container: rank / inline-size; color:var(--color-ink); font-size:14px; line-height:1.5; overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
 #provider-rank[hidden], #provider-rank [hidden] { display:none!important }
 #provider-rank * { box-sizing:border-box; min-width:0 }
@@ -15,53 +16,57 @@
 #provider-rank button:disabled { cursor:default; opacity:.6 }
 #provider-rank :focus-visible { outline:2px solid var(--color-azure); outline-offset:2px }
 #provider-rank :is(select,input:not([type=checkbox]),textarea) { display:block; width:100%; margin-top:4px; background:var(--color-bg) }
-#provider-rank .pr-model { max-width:min(360px,90cqi) }
-#provider-rank .pr-chip { font-size:12px; border-radius:16px; white-space:normal }
+#provider-rank .pr-search { display:flex; align-items:center; gap:8px; margin:16px 0 0 }
+#provider-rank .pr-search input { margin:0; flex:1; background:var(--color-surface) }
+#provider-rank .pr-chip { font:12px/1.5 monospace; border-radius:6px; text-align:left; overflow-wrap:anywhere }
+#provider-rank .pr-suggest:not(:empty), #provider-rank #pr-options { margin-top:10px }
+#provider-rank .pr-toggle[aria-expanded=true] { border-color:var(--color-azure) }
+#provider-rank .pr-meta, #provider-rank .pr-legend, #provider-rank .pr-caption { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; justify-content:space-between; font-size:12px; color:var(--color-muted) }
+#provider-rank .pr-meta { margin:14px 0 10px }
+#provider-rank .pr-legend span::before { content:''; display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:5px; background:var(--tone) }
+#provider-rank .pr-empty:empty { display:none }
 #provider-rank :is(.pr-live,.pr-alert):not(:empty) { padding:8px 0; font-weight:500 }
-#provider-rank :is(.pr-alert,.pr-unstable,.pr-limited) { color:var(--color-amber) }
-#provider-rank :is(.pr-down,[role=alert]) { color:var(--color-crimson) }
-#provider-rank .pr-stable { color:var(--color-emerald) }
-#provider-rank .pr-cards { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin:16px 0 }
-#provider-rank :is(article,.pr-panel,dialog) { border:1px solid var(--color-line); background:var(--color-surface); color:var(--color-ink); padding:16px; border-radius:14px }
-#provider-rank article { display:flex; align-items:flex-start; flex-direction:column; gap:4px }
-#provider-rank article:first-child { border-top:3px solid var(--color-azure) }
-#provider-rank article h3 { color:var(--color-muted); font-size:13px }
-#provider-rank article strong { font-size:20px }
-#provider-rank article button { margin-top:auto }
-#provider-rank :is(.pr-open,button[type=submit]) { border-color:var(--color-azure); background:color-mix(in srgb,var(--color-azure) 14%,var(--color-surface)) }
-#provider-rank .pr-panel label:first-child { flex:1 1 180px }
-#provider-rank .pr-row { border-top:1px solid var(--color-line-soft) }
-#provider-rank summary { display:grid; grid-template-columns:14px 1.5fr 1.25fr 1.35fr .85fr .9fr 1fr 1fr; align-items:center; gap:10px; padding:12px 4px; font-size:13px }
-#provider-rank summary::-webkit-details-marker { display:none }
-#provider-rank summary::before { content:'›'; font-size:22px; text-align:center }
-#provider-rank details[open] summary::before { transform:rotate(90deg) }
-#provider-rank .pr-detail { padding:16px; background:var(--color-bg); display:grid; grid-template-columns:1fr 1fr; gap:14px; border-radius:10px; margin-bottom:12px }
-#provider-rank .pr-wide { grid-column:1/-1 }
-#provider-rank .pr-history { display:flex; margin-top:6px; font:12px/22px monospace; text-align:center; gap:1px }
-#provider-rank .pr-history span { flex:1; background:color-mix(in srgb,currentColor 12%,transparent) }
-#provider-rank footer { padding:16px 0 }
-#provider-rank dialog { margin:auto; width:min(470px,94vw); max-height:90dvh; overflow:auto }
+#provider-rank .pr-alert { color:var(--color-amber) }
+#provider-rank [role=alert] { color:var(--color-crimson) }
+#provider-rank .pr-stable { --tone:var(--color-emerald) }
+#provider-rank :is(.pr-unstable,.pr-limited) { --tone:var(--color-amber) }
+#provider-rank .pr-down { --tone:var(--color-crimson) }
+#provider-rank :is(.pr-unknown,.pr-sparse) { --tone:var(--color-line) }
+#provider-rank :is(.pr-cards,.pr-other) { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,245px),1fr)); align-items:start; gap:16px }
+#provider-rank .pr-row { display:flex; flex-direction:column; gap:10px; border:1px solid var(--color-line-soft); background:var(--color-surface); padding:0 16px 14px; border-radius:8px; overflow:hidden; transition:border-color .15s }
+#provider-rank .pr-row::before { content:''; height:4px; margin:0 -16px 2px; background:var(--tone) }
+#provider-rank .pr-row:hover { border-color:var(--color-line) }
+#provider-rank .pr-head { display:grid; grid-template-columns:40px 1fr auto; gap:10px; align-items:center }
+#provider-rank .pr-icon { display:grid; place-items:center; aspect-ratio:1; border-radius:6px; border:1px solid color-mix(in srgb,var(--tone) 50%,transparent); background:var(--color-elevated); font-size:18px }
+#provider-rank .pr-status { display:inline-block; padding:1px 5px; border:1px solid color-mix(in srgb,currentColor 25%,transparent); border-radius:4px; font-size:11px; background:color-mix(in srgb,currentColor 7%,transparent) }
+#provider-rank .pr-row:not(.pr-unknown,.pr-sparse) .pr-status { color:var(--tone) }
+#provider-rank .pr-head strong { font-size:18px; letter-spacing:-.03em }
+#provider-rank .pr-head h3, #provider-rank .pr-primary { text-overflow:ellipsis; white-space:nowrap; overflow:hidden }
+#provider-rank .pr-caption b { font-weight:500; color:var(--color-azure) }
+#provider-rank .pr-primary { border-color:var(--color-line-soft); padding:6px 10px; min-height:32px }
+#provider-rank .pr-history { display:flex; gap:3px; height:17px; margin-top:-5px }
+#provider-rank .pr-history span { flex:1; border-radius:2px; background:var(--tone) }
+#provider-rank .pr-actions { display:flex; gap:8px; margin-top:3px }
+#provider-rank .pr-actions button { flex:1; padding:5px; min-height:32px; font-size:12px; border-color:var(--color-line-soft) }
+#provider-rank .pr-more { background:transparent; color:var(--color-muted) }
+#provider-rank .pr-detail { border-top:1px solid var(--color-line-soft); padding-top:10px; font-size:13px }
+#provider-rank .pr-models { display:grid; gap:5px; max-height:240px; overflow:auto; padding:4px }
+#provider-rank .pr-detail section+section { margin-top:12px }
+#provider-rank .pr-unrated { margin-top:16px; border-top:1px solid var(--color-line-soft) }
+#provider-rank summary { padding:14px 4px; font-size:13px; color:var(--color-muted) }
+#provider-rank footer { padding:16px 0; font-size:12px; color:var(--color-muted) }
+#provider-rank .pr-sent { margin-left:auto; font-size:12px }
+#provider-rank dialog { margin:auto; width:min(470px,94vw); max-height:90dvh; overflow:auto; border:1px solid var(--color-line); background:var(--color-surface); color:var(--color-ink); padding:16px; border-radius:12px }
 #provider-rank dialog::backdrop { background:rgb(0 0 0 / .52) }
 #provider-rank form { display:grid; gap:12px }
 #provider-rank form h3 { font-size:18px }
 #provider-rank form p:empty { display:none }
 #provider-rank pre { white-space:pre-wrap; font-size:12px; background:var(--color-bg); padding:10px; border-radius:8px }
-@container rank (max-width:940px) {
-  #provider-rank summary { grid-template-columns:14px repeat(3,1fr) }
-  #provider-rank summary::before { grid-row:1/4 }
-  #provider-rank summary span:first-child { grid-column:span 2 }
-}
 @container rank (max-width:720px) {
-  #provider-rank :is(.pr-cards,.pr-detail) { grid-template-columns:1fr; gap:8px }
-  #provider-rank :is(.pr-panel,.pr-detail,article) { padding:10px }
-  #provider-rank article:not(:first-child) { display:grid; grid-template-columns:1fr auto; gap:2px 8px }
-  #provider-rank article:not(:first-child) :is(div,p,code) { grid-column:1/-1 }
-  #provider-rank article:not(:first-child) button { grid-column:2; grid-row:1/3; margin:auto 0 }
-  #provider-rank article:not(:first-child) strong { font-size:16px }
-  #provider-rank :is(button,select,input:not([type=checkbox])) { min-height:44px }
-  #provider-rank .pr-panel label { flex:1 1 120px }
-  #provider-rank .pr-panel label:first-child { flex-basis:100% }
-  #provider-rank summary { grid-template-columns:12px repeat(2,1fr); gap:8px }
-  #provider-rank summary::before { grid-row:1/5; align-self:start }
-  #provider-rank .pr-chips { max-height:104px; overflow:auto; padding:3px }
+  #provider-rank h2 { font-size:19px }
+  #provider-rank :is(button,select,input:not([type=checkbox])), #provider-rank .pr-actions button { min-height:44px }
+  #provider-rank .pr-sent { margin-left:0 }
+  #provider-rank .pr-search input { font-size:16px }
+  #provider-rank .pr-legend { font-size:11px; gap:8px }
+  #provider-rank #pr-options label { flex:1 1 120px }
 }

@@ -65,6 +65,13 @@ function testSelectedModelAndSearch() {
   };
   assert.deepEqual(RankView.build(data, { model: 'model-b', now }).rows.map(x => x.provider), ['beta']);
   assert.deepEqual(RankView.build(data, { query: 'second', now }).rows.map(x => x.provider), ['beta']);
+  data.inventory[0].models.push('claude-opus-4-6','claude-opus-4-5');
+  data.pairs.push(pair('alpha','claude-opus-4-6','down',0));
+  const filtered = RankView.build(data,{query:'OPUS 4',now}).rows;
+  assert.equal(filtered.length,1);
+  assert.equal(filtered[0].model,'claude-opus-4-6');
+  assert.equal(filtered[0].status,'down');
+  assert.equal(filtered[0].pairs.length,2);
 }
 
 function testFiltersAndExpiredMarks() {

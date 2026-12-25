@@ -23,7 +23,9 @@
   const modelList = value => Array.isArray(value) ? value.filter(x => typeof x === 'string' && x.length) : [];
 
   function comparePair(a, b) {
-    const statusRank = { stable: 5, unstable: 4, limited: 3, sparse: 2, unknown: 1, down: 0 };
+    // A confirmed outage must remain visible even if the provider also lists
+    // unmeasured models. Otherwise the catalog entry hides the outage.
+    const statusRank = { stable: 5, unstable: 4, limited: 3, down: 2, sparse: 1, unknown: 0 };
     const ar = statusRank[a.status] ?? 1;
     const br = statusRank[b.status] ?? 1;
     return br - ar || (b.rate ?? -1) - (a.rate ?? -1)
@@ -45,6 +47,11 @@
     options = options && typeof options === 'object' ? options : {};
     const now = numeric(options.now) ?? numeric(data.generatedAt) ?? Date.now();
     const query = String(options.query || '').trim().toLocaleLowerCase();
+    const words = query.split(/\s+/);
+    const matchesQuery = value => {
+      const text = value.toLocaleLowerCase();
+      return words.every(word => text.includes(word));
+    };
     const selectedModel = String(options.model || '');
     const filter = FILTERS.has(options.filter) ? options.filter : 'all';
     const inventory = Array.isArray(data.inventory) ? data.inventory : [];
@@ -87,9 +94,9 @@
       const candidates = Array.from(provider.models).sort((a, b) => a.localeCompare(b));
       candidates.forEach(model => modelSet.add(model));
       if (selectedModel && !provider.models.has(selectedModel)) continue;
-      const providerMatch = !query || [label, provider.id].some(s => s.toLocaleLowerCase().includes(query));
+      const providerMatch = !query || [label, provider.id].some(matchesQuery);
       const eligible = (selectedModel ? [selectedModel] : candidates)
-        .filter(model => providerMatch || model.toLocaleLowerCase().includes(query));
+        .filter(model => providerMatch || matchesQuery(model));
       if (!eligible.length && (candidates.length || !providerMatch)) continue;
       const active = marks.filter(x => x && x.provider === provider.id && (fresh(x.expiresAt, now)
         || (typeof x.up === 'boolean' && x.expiresAt === null)));

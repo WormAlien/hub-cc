@@ -18,9 +18,17 @@ const inventory = [
     ['kktoken','KkToken','unknown'], ['openpool','OpenPool','unknown'],
 ].map(([provider,label,access],index)=>({provider,label,access,models:index===7?[]:[model,'gemini-3-pro','claude-opus-4-6']}));
 const rows = inventory.slice(0,6).flatMap(({provider},i)=>[1,2,3,4,5].map(member=>({
-    provider,model,at:now-300000,success:i===4?0:12,failure:i===4?8:i===5?3:0,
+    provider,model,at:now-300000,success:i===4?0:12,failure:i===4?8:i===5?3:i===1&&member===1?1:0,
     limit:0,ttft:1100+i*260,tps:58-i*4,member:String(member)
 })));
+const recent = rows.slice();
+for (let h=1;h<24;h++) {
+    for (const [i,r] of recent.entries()) {
+        const x=(h+Math.floor(i/5)*3)%19;
+        if (x!==16) rows.push({...r,at:now-h*3600000,success:x===8?0:8,failure:x===8?7:x===2?2:0});
+    }
+}
+for (const r of recent.slice(0,5)) rows.push({...r,model:'claude-opus-4-6',success:6,failure:2});
 const marks = [{provider:'xpeach',model:'',registration:'open',recommended:true,note:'Условия проверены сегодня',updatedAt:now,expiresAt:now+86400000}];
 const reports = [{provider:'xpeach',model,success:8,closed:0,failed:0,paid:0,lastSuccess:now-3600000}];
 async function run(browser, mobile) {
@@ -55,26 +63,47 @@ async function run(browser, mobile) {
         await root.getByText('AgentRouter',{exact:false}).first().waitFor();
         await page.evaluate(()=>document.fonts.ready);
         await page.waitForFunction(()=>{
-            const r=document.querySelector('.pr-cards').getBoundingClientRect();
-            return r.top >= 0 && r.top < innerHeight-100;
+            const r=document.querySelector('.pr-cards .pr-row').getBoundingClientRect();
+            return r.top >= 0 && r.bottom <= innerHeight;
         });
         await shot('overview');
         assert.deepEqual(events,[]);
         assert.ok(await root.evaluate(el=>el.scrollWidth<=el.clientWidth+2),'panel must fit the viewport');
         assert.ok((await root.innerText()).includes('XPeach'));
+        assert.equal(await root.locator('.pr-cards .pr-row').count(),6);
+        assert.equal(await root.locator('.pr-other .pr-row').count(),0);
+        assert.match(await root.locator('.pr-unrated summary').innerText(),/Без рейтинга \(2\)/);
+        const bar=root.locator('.pr-history').first();
+        assert.equal(await bar.locator('span').count(),24);
+        assert.equal(await bar.textContent(),'');
+        assert.equal(await bar.evaluate(el=>new Set(Array.from(el.children,n=>getComputedStyle(n).backgroundColor)).size),4);
+        await root.locator('.pr-unrated summary').click();
+        await root.locator('.pr-other [data-provider="openpool"]').first().waitFor();
+        await root.locator('.pr-unrated summary').click();
+        await page.waitForFunction(()=>!document.querySelector('.pr-other .pr-row'));
         const search = root.locator('input[type="search"]').first();
         await search.fill('Inferway');
         await root.getByText('Inferway',{exact:false}).first().waitFor();
-        await search.fill('');
-        await root.locator('.pr-model').selectOption(model);
-        assert.equal(await root.locator('.pr-row').count(),7);
+        assert.equal(await root.locator('.pr-row').count(),1);
+        await search.fill('OPUS 4');
+        assert.equal(await root.locator('.pr-row').count(),1);
+        assert.match(await root.locator('.pr-row').innerText(),/claude-opus-4-6/);
+        await shot('search');
+        await root.locator('.pr-suggest .pr-chip').first().click();
+        assert.equal(await search.inputValue(),'claude-opus-4-6');
+        assert.equal(await root.locator('.pr-suggest .pr-chip').count(),0);
+        await search.fill('gpt');
+        await root.locator('.pr-suggest .pr-chip').first().click();
+        assert.equal(await search.inputValue(),model);
+        assert.equal(await root.locator('.pr-row').count(),6);
+        await root.locator('.pr-toggle').click();
         await root.locator('.pr-filter').selectOption('connect');
         assert.equal(await root.locator('.pr-row').count(),1);
         await root.locator('.pr-filter').selectOption('all');
         await root.locator('.pr-sort').selectOption('tps');
         await root.locator('.pr-direction').click();
-        await root.locator('.pr-row[data-provider="agentrouter"] summary').click();
-        await root.locator('.pr-history').waitFor();
+        await root.locator('.pr-row[data-provider="agentrouter"] .pr-more').click();
+        await root.locator('.pr-detail').waitFor();
         await shot('detail');
         await root.locator('.pr-report').click();
         await root.locator('[name=result]').selectOption('success');
@@ -97,13 +126,15 @@ async function run(browser, mobile) {
         await root.getByText('Настроить отправку').waitFor();
         await root.locator('.pr-period').selectOption('24h');
         await page.waitForFunction(()=>!document.querySelector('.pr-live').textContent.includes('Обновляем'));
-        await root.locator('.pr-cards .pr-open').first().click();
+        await root.locator('.pr-cards .pr-row[data-provider="agentrouter"] .pr-open').click();
         await page.locator('[data-tab-content="agentrouter"].active').waitFor();
         assert.equal(await page.locator('#ranking-viewport').count(),0);
         assert.equal(record.forbidden.filter(r=>r.path.includes('model-tests')).length,0);
         online = false;
         await page.evaluate(()=>showTab('ranking'));
         await root.getByText(/Лига не подключена|локальн|Мои данные|свои данные/i).first().waitFor();
+        assert.equal(await root.locator('.pr-row').count(),0);
+        assert.ok(await root.locator('.pr-unrated').isVisible());
         await shot('offline');
         assert.deepEqual(errors,[]);
         console.log(`PASS ${name}: navigation, overview, search, offline, ${events.length} explicit actions`);

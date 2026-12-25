@@ -3,7 +3,7 @@
   'use strict';
   const api = '/__switch/api/rank';
   const фильтры = { model: '', query: '', filter: 'all' };
-  const состояния = { stable:'✓ Стабильно', unstable:'! С перебоями', down:'× Сбой', limited:'◷ Лимиты', unknown:'? Нет свежих данных', sparse:'· Мало данных' };
+  const состояния = { stable:'Стабильно', unstable:'Перебои', down:'Сбой', limited:'Лимиты', unknown:'Нет данных', sparse:'Мало данных' };
   const доступ = { ready:'Есть доступ', empty:'Нет остатка', none:'Нет подключения', unknown:'Нужно проверить' };
   const условия = { unknown:'Условия неизвестны', open:'Регистрация открыта', closed:'Регистрация закрыта', invite:'По приглашению', paid:'Нужна оплата' };
   const источники = { local:'У меня', league:'Лига', catalog:'Каталог' };
@@ -17,7 +17,7 @@
   const варианты = (словарь, выбор) => Object.entries(словарь).map(([k,v]) => `<option value="${э(k)}" ${k===выбор?'selected':''}>${э(v)}</option>`).join('');
   const модели = (список, пусто, выбор) => `<option value="">${пусто}</option>` + список.map(m => `<option ${m===выбор?'selected':''} value="${э(m)}">${э(m)}</option>`).join('');
   const пара = r => `data-provider="${э(r.provider)}" data-model="${э(r.model)}"`;
-  const открыть = r => `<button type="button" class="pr-open" ${пара(r)}>${r.access==='ready'?'Открыть модель':'К провайдеру'} ↗</button>`;
+  const открыть = r => `<button type="button" class="pr-open" ${пара(r)} aria-label="Открыть ${э(r.label)}">Открыть ↗</button>`;
   const статус = r => `<span class="pr-${э(r.status)}">${э(состояния[r.status] || состояния.unknown)}</span>`;
   const скорость = r => r.ttft == null ? 'н/д' : `${число(r.ttft)} мс`;
   const доля = r => r.rate == null ? 'н/д' : `${число(r.rate)}%`;
@@ -25,42 +25,62 @@
   const подтверждено = r => (данные.confirmed || []).some(x => x.provider===r.provider && x.model===r.model);
   const срез = (model='',query='',filter='all') => window.RankView.build(данные,{model,query,filter});
 
-  function карточка(заголовок,r,причина,новый=false) {
-    const шапка = `<h3>${заголовок}</h3>`;
-    if (!r) return `<article>${шапка}<p>${причина}</p></article>`;
-    const факт = новый ? `${э(условия[r.mark?.registration])} · первых ответов: ${число(r.report?.success)}` : `${статус(r)} · ${э(доступ[r.access])}`;
-    return `<article>${шапка}<strong>${э(r.label)}</strong><code>${э(r.model)}</code>
-      <div>${факт}</div><p>${доля(r)} · ${число(r.tps)} ток/с · ${скорость(r)}<br>${число(r.members)} уст. · ${когда(новый?r.report?.lastSuccess:r.lastSuccess)}</p>${открыть(r)}</article>`;
+  const значки = new Map();
+  let названия = [], скрытые = [];
+  const естьРейтинг = r => r.source==='league' && Number.isFinite(r.rate) && r.members>=3
+    && r.status!=='sparse' && (r.success+r.failure)>=20;
+
+  function история(r) {
+    return `<div class="pr-history" role="group" aria-label="Доступность по часам за сутки">${Array.from({length:24},(_,i)=>{
+      const s=r.history?.[i] || 'unknown';
+      const t=new Date(данные.generatedAt-(23-i)*3600000);
+      const label=`${String(t.getHours()).padStart(2,'0')}:00 · ${состояния[s] || состояния.unknown}`;
+      return `<span class="pr-${э(s)}" role="img" title="${э(label)}" aria-label="${э(label)}"></span>`;
+    }).join('')}</div>`;
+  }
+
+  function карточка(r,метка) {
+    const icon=значки.get(r.provider) || r.label.slice(0,2);
+    const оценка=естьРейтинг(r);
+    return `<article class="pr-row pr-${э(r.status)}" ${пара(r)}>
+      <div class="pr-head"><span class="pr-icon" aria-hidden="true">${э(icon)}</span>
+        <div><h3 title="${э(r.label)}">${э(r.label)}</h3><span class="pr-status">${э(состояния[r.status])}</span></div>
+        ${оценка?`<strong title="Успешные ответы за выбранный период">${доля(r)}</strong>`:''}</div>
+      <div class="pr-caption">${метка?`<b>${метка}</b>`:`<span>${э(доступ[r.access])}</span>`}
+        <span>${r.tps!=null?число(r.tps)+' ток/с':''}</span></div>
+      ${r.model?`<button class="pr-chip pr-primary" data-model="${э(r.model)}" title="Сравнить ${э(r.model)}">${э(r.model)}</button>`:'<small>Нет моделей в каталоге</small>'}
+      ${r.lastSeen?`<div class="pr-caption"><span>Аптайм за 24 ч</span><span>${когда(r.lastSeen)}</span></div>${история(r)}`:''}
+      <div class="pr-actions">${открыть(r)}<button type="button" class="pr-more" aria-expanded="false" aria-label="Подробнее: ${э(r.label)}">Подробнее</button></div>
+    </article>`;
   }
 
   function подробности(r) {
     const {mark:m,report:a,local:l} = r;
     const отметка = m ? `${typeof m.up==='boolean' ? (m.up?'Шлюз работает':'Шлюз недоступен') : условия[m.registration]}
       ${m.recommended?' · рекомендован':''} · ${дата(m.updatedAt)} ${m.expiresAt?'до '+дата(m.expiresAt):''}<br>${э(m.note)}` : 'Нет актуальной отметки';
-    const история = (r.history||[]).map((s,i) => {
-      const подпись = `${i===23?'Текущий час':`${23-i} ч назад`}: ${s==='unknown'?'нет данных':состояния[s]}`;
-      return `<span class="pr-${э(s)}" role="img" title="${э(подпись)}" aria-label="${э(подпись)}">${({stable:'✓',unstable:'!',down:'×'}[s]||'·')}</span>`;
-    }).join('');
     const публичный = каталог().find(x => x.provider===r.provider);
-    return `<div class="pr-detail"><section><h4>Ответы за период</h4>
-      <p>Успехи: ${число(r.success)} · сбои: ${число(r.failure)} · лимиты: ${число(r.limit)} · ${число(r.tps)} ток/с</p>
-      ${l?`<p>У меня: ${статус(l)} · ответы: ${число(l.success)} · лимиты: ${число(l.limit)} · последний успех: ${дата(l.lastSuccess)}</p>`:''}
-      <h4>По часам за сутки</h4><div class="pr-history">${история || 'Истории пока нет'}</div>
-      <p>✓ стабильно · ! перебои · × сбой · точка: нет данных</p>${открыть(r)}</section>
+    return `<div class="pr-detail"><section><h4>${э(источники[r.source])} · ${э(доступ[r.access])}</h4>
+      ${r.lastSeen?`<p>Успехи: ${число(r.success)} · сбои: ${число(r.failure)} · лимиты: ${число(r.limit)}<br>До ответа: ${скорость(r)} · установок: ${число(r.members)}<br>Последний успех: ${дата(r.lastSuccess)}</p>`:''}
+      ${l && r.source!=='local'?`<p>У меня: ${статус(l)} · ответы: ${число(l.success)} · лимиты: ${число(l.limit)}</p>`:''}</section>
       <section><h4>Владелец · ${m?.model?'модель':'провайдер'}</h4><p>${отметка}</p>
       <h4>Новые аккаунты за 7 дней</h4><p>${a?`Первый ответ: ${число(a.success)} (${дата(a.lastSuccess)}) · закрыто: ${число(a.closed)} · нужна оплата: ${число(a.paid)} · не получилось: ${число(a.failed)}`:'Недостаточно отчётов'}</p>
       ${публичный?`<button class="pr-report" ${пара(r)} ${данные.online?'':'disabled'}>Сообщить о регистрации</button>`:''}</section>
-      <section class="pr-wide"><h4>Модели провайдера</h4><div class="pr-flex">${r.pairs.map(p => `<button class="pr-chip" data-model="${э(p.model)}">${э(p.model)} · ${p.lastSuccess?'подтверждена':p.source==='catalog'?'заявлена':'без успехов'} · ${статус(p)}</button>`).join('')}</div></section></div>`;
+      ${r.pairs.length?`<section><h4>Модели</h4><div class="pr-models">${r.pairs.map(p => `<button class="pr-chip" data-model="${э(p.model)}">${э(p.model)} · ${статус(p)}</button>`).join('')}</div></section>`:''}</div>`;
   }
 
-  function строка(r) {
-    const неоднородно = !фильтры.model && new Set(r.pairs.filter(x=>!['unknown','sparse'].includes(x.status)).map(x=>x.status)).size>1;
-    const попытки = (r.success||0)+(r.failure||0);
-    const поле = (имя,значение) => `<span><small>${имя}</small>${значение}</span>`;
-    return `<details class="pr-row" ${пара(r)}><summary><span><b>${э(r.label)}</b><code>${э(r.model)}</code></span>
-      <span>${статус(r)}<code>${э(источники[r.source])}${неоднородно?' · часть моделей со сбоями':''}</code></span>
-      ${поле('Ответы',попытки?`${число(r.success)} / ${число(попытки)} · ${доля(r)}`:'н/д')}
-      ${поле('Установки',число(r.members))}${поле('До ответа',скорость(r))}${поле('Успех',когда(r.lastSuccess))}${поле('Мой доступ',э(доступ[r.access]))}</summary></details>`;
+  function сетка(блок,строки,метки=new Map()) {
+    const раскрыты = new Set([...блок.querySelectorAll('.pr-row:has(.pr-detail)')].map(x=>x.dataset.provider));
+    блок.innerHTML=строки.map(r=>карточка(r,метки.get(r.provider))).join('');
+    блок.querySelectorAll('.pr-more').forEach((b,i)=>{
+      b.onclick=()=>{
+        const card=b.closest('.pr-row'), detail=card.querySelector('.pr-detail');
+        if (detail) detail.remove();
+        else card.insertAdjacentHTML('beforeend',подробности(строки[i]));
+        b.setAttribute('aria-expanded',String(!detail));
+        b.textContent=detail?'Подробнее':'Свернуть';
+      };
+      if (раскрыты.has(строки[i].provider)) b.onclick();
+    });
   }
 
   function сравнить(a,b) {
@@ -70,49 +90,46 @@
   }
 
   function список() {
-    const строки = [...срез(фильтры.model,фильтры.query,фильтры.filter).rows];
+    const q=фильтры.query.trim();
+    фильтры.model=названия.find(m=>m===q) || названия.find(m=>m.toLowerCase()===q.toLowerCase()) || '';
+    const query=фильтры.model?'':q;
+    const слова=q.toLowerCase().split(/\s+/);
+    const подсказки=q?названия.filter(m=>m!==фильтры.model && слова.every(s=>m.toLowerCase().includes(s))).slice(0,6):[];
+    найти('.pr-suggest').innerHTML=подсказки.map(m=>`<button class="pr-chip" data-model="${э(m)}">${э(m)}</button>`).join('');
+    const view=срез(фильтры.model,query,фильтры.filter);
+    const {best,backup,connect}=данные.currentPairs
+      ? window.RankView.build({...данные,pairs:данные.currentPairs,localPairs:данные.currentLocalPairs},{model:фильтры.model,query,filter:фильтры.filter})
+      : view;
+    const метки=new Map();
+    for (const [r,label] of [[best,'Лучший сейчас'],[backup,'Резерв'],[connect,'Для подключения']]) {
+      if (r && view.rows.some(x=>x.provider===r.provider && x.model===r.model)) метки.set(r.provider,label);
+    }
+    const строки = view.rows.filter(естьРейтинг);
+    скрытые = view.rows.filter(r=>!естьРейтинг(r));
     if (сортировка!=='rank') строки.sort(сравнить);
     else if (направление<0) строки.reverse();
     найти('.pr-direction').textContent = направление>0?'↑ По возрастанию':'↓ По убыванию';
-    найти('.pr-count').textContent = `Провайдеров: ${строки.length}`;
-    const блок = найти('.pr-list');
-    const раскрыты = new Set([...блок.querySelectorAll('details[open]')].map(x=>x.dataset.provider));
-    блок.innerHTML = строки.map(строка).join('') || '<p>Нет данных по этому выбору. Попробуйте другую модель или сбросьте фильтры.</p>';
-    блок.querySelectorAll('details').forEach((узел,i) => {
-      узел.ontoggle = () => {
-        if (узел.open && узел.childElementCount===1) узел.insertAdjacentHTML('beforeend',подробности(строки[i]));
-      };
-      узел.open = раскрыты.has(строки[i].provider);
-    });
-  }
-
-  function рекомендации() {
-    const {best,backup,connect,rows} = данные.currentPairs
-      ? window.RankView.build({...данные,pairs:данные.currentPairs,localPairs:данные.currentLocalPairs},{model:фильтры.model})
-      : срез(фильтры.model);
-    const сбой = фильтры.model && rows.filter(r=>r.status==='down').length>=2;
-    const замена = сбой && best;
-    найти('.pr-alert').innerHTML = сбой ? `Сбой у нескольких провайдеров. ${замена?`Доступно: ${э(замена.label)} · ${э(замена.model)} ${открыть(замена)}`:'Подтверждённой замены пока нет.'}` : '';
-    найти('.pr-cards').innerHTML = карточка('Работать сейчас',best,'Нет стабильного варианта с подтверждённым доступом.') +
-      карточка('Запасной вариант',backup,'Второй доступный провайдер пока не подтверждён.') +
-      карточка('Где открыть аккаунт',connect,'Нужны свежие ответы, условия приёма и три подтверждения новых пользователей.',true);
-    список();
+    найти('.pr-count').textContent = `В рейтинге: ${строки.length} · ${найти('.pr-period').selectedOptions[0].textContent}`;
+    найти('.pr-alert').textContent=фильтры.model && строки.filter(r=>r.status==='down').length>=2 ? 'Сбой у нескольких провайдеров' : '';
+    найти('.pr-empty').textContent=строки.length?'':скрытые.length?'Для оценки нужны 20 запросов от 3 установок.':'Совпадений нет. Измени поиск или фильтры.';
+    найти('.pr-legend').hidden=!строки.length;
+    сетка(найти('.pr-cards'),строки,метки);
+    const spoiler=найти('.pr-unrated');
+    spoiler.hidden=!скрытые.length;
+    spoiler.querySelector('summary').textContent=`Без рейтинга (${скрытые.length})`;
+    if (spoiler.open) сетка(найти('.pr-other'),скрытые);
   }
 
   function показатьДанные() {
     const d=данные;
-    const все=срез();
-    if (!все.models.includes(фильтры.model)) фильтры.model='';
-    найти('.pr-model').innerHTML=модели(все.models,'Все модели',фильтры.model);
+    названия=срез().models;
     найти('.pr-period').value=d.period;
-    найти('.pr-info').textContent=`${d.online?'Лига и мои данные':'Лига недоступна. Только мои данные'} · ${дата(d.generatedAt)}. ${d.error||''}`;
+    найти('.pr-info').textContent=`${d.online?'Лига':'Только мои данные'} · ${дата(d.generatedAt)}${d.error?' · '+d.error:''}`;
     найти('.pr-sharing').textContent=d.sharing?'Выключить отправку':'Настроить отправку';
     найти('.pr-sharing').disabled=false;
     найти('.pr-sent').textContent=d.sharing?`Отправка включена · последняя сводка: ${дата(d.lastSent)}`:'Отправка сводок выключена';
     найти('.pr-admin').hidden=!d.admin;
-    const чипы=[...new Set(все.rows.flatMap(r=>r.pairs.filter(p=>p.lastSuccess).map(p=>p.model)))].slice(0,6);
-    найти('.pr-chips').innerHTML=чипы.map(m=>`<button class="pr-chip" data-model="${э(m)}">${э(m)}</button>`).join('');
-    рекомендации();
+    список();
   }
 
   // Нативный диалог удерживает фокус и возвращает его на кнопку после закрытия.
@@ -229,22 +246,39 @@
   }
 
   function каркас() {
-    корень.innerHTML=`<header class="pr-flex"><h2>Рейтинг провайдеров</h2><button class="pr-refresh">Обновить</button><button class="pr-admin" hidden>Отметки владельца</button></header>
-      <p class="pr-info"></p><div class="pr-live" role="status"></div>
-      <div class="pr-flex"><label>Модель<select class="pr-model"><option value="">Все модели</option></select></label><div class="pr-chips pr-flex"></div></div>
-      <div class="pr-alert" role="status"></div><section class="pr-cards" aria-label="Рекомендации сейчас"></section>
-      <section class="pr-panel"><div class="pr-flex"><label>Поиск<input type="search" class="pr-query" placeholder="Провайдер или модель"></label>
-      <label>Показать<select class="pr-filter">${варианты({all:'Все',ready:'Есть доступ',connect:'Можно подключить',issues:'Проблемы'})}</select></label>
-      <label>Период<select class="pr-period">${варианты({'30m':'30 минут','24h':'24 часа','7d':'7 дней'})}</select></label>
-      <label>Сортировка<select class="pr-sort">${варианты(порядок)}</select></label><button class="pr-direction">↑ По возрастанию</button><button class="pr-reset">Сбросить</button></div>
-      <p><span class="pr-count" role="status"></span> · Статус за 30 минут. Ответы / попытки без лимитов, процент взвешен по установкам. До ответа: медиана. Автопроверок нет.</p>
-      <div class="pr-list"></div></section><footer class="pr-flex"><span class="pr-sent"></span><button class="pr-sharing" disabled>Настроить отправку</button></footer>
+    for (const nav of document.querySelectorAll('.nav-btn[data-tab]')) {
+      значки.set(nav.dataset.tab,nav.querySelector('span')?.textContent.trim());
+    }
+    корень.innerHTML=`<header class="pr-flex"><h2>Рейтинг провайдеров</h2><button class="pr-refresh">Обновить</button></header>
+      <div class="pr-live" role="status"></div>
+      <div class="pr-search"><input type="search" class="pr-query" aria-label="Поиск по моделям и провайдерам" placeholder="Модель или провайдер" autocomplete="off" spellcheck="false">
+      <button class="pr-toggle" aria-controls="pr-options" aria-expanded="false">Фильтры</button></div>
+      <div class="pr-suggest pr-flex" aria-label="Подходящие модели"></div>
+      <div id="pr-options" class="pr-flex" hidden>
+        <label>Показать<select class="pr-filter">${варианты({all:'Все',ready:'Есть доступ',connect:'Можно подключить',issues:'Проблемы'})}</select></label>
+        <label>Период<select class="pr-period">${варианты({'30m':'30 минут','24h':'24 часа','7d':'7 дней'})}</select></label>
+        <label>Сортировка<select class="pr-sort">${варианты(порядок)}</select></label><button class="pr-direction">↑ По возрастанию</button><button class="pr-reset">Сбросить</button>
+        <button class="pr-admin" hidden>Отметки владельца</button>
+      </div>
+      <div class="pr-alert" role="status"></div>
+      <div class="pr-meta"><span class="pr-count" role="status"></span><div class="pr-legend" hidden><span class="pr-stable">Стабильно</span><span class="pr-unstable">Перебои</span><span class="pr-down">Сбой</span><span class="pr-unknown">Нет данных</span></div></div>
+      <div class="pr-list"><section class="pr-cards" aria-label="Провайдеры с рейтингом"></section><p class="pr-empty"></p>
+        <details class="pr-unrated" hidden><summary></summary><div class="pr-other"></div></details></div>
+      <footer class="pr-flex"><span class="pr-info"></span><span class="pr-sent"></span><button class="pr-sharing" disabled>Настроить отправку</button></footer>
       <dialog aria-labelledby="pr-title"></dialog>`;
+    найти('.pr-unrated').ontoggle=e=>{
+      if (e.target.open) сетка(найти('.pr-other'),скрытые);
+      else найти('.pr-other').replaceChildren();
+    };
+    найти('.pr-toggle').onclick=e=>{
+      const options=найти('#pr-options');
+      options.hidden=!options.hidden;
+      e.currentTarget.setAttribute('aria-expanded',String(!options.hidden));
+    };
     найти('.pr-refresh').onclick=()=>загрузить();
     найти('.pr-period').onchange=()=>загрузить();
     найти('.pr-query').oninput=e=>{ фильтры.query=e.target.value; if (данные) список(); };
     найти('.pr-filter').onchange=e=>{ фильтры.filter=e.target.value; if (данные) список(); };
-    найти('.pr-model').onchange=e=>{ фильтры.model=e.target.value; if (данные) рекомендации(); };
     найти('.pr-sort').onchange=e=>{
       сортировка=e.target.value;
       направление=['rank','label','ttft'].includes(сортировка)?1:-1;
@@ -258,11 +292,15 @@
       if (b.matches('.pr-direction')) { направление*=-1; список(); }
       if (b.matches('.pr-open')) window.rankOpenProvider(b.dataset.provider,b.dataset.model);
       if (b.matches('.pr-chip,.pr-reset')) {
-        фильтры.query=найти('.pr-query').value='';
-        фильтры.filter=найти('.pr-filter').value='all';
-        фильтры.model=найти('.pr-model').value=b.dataset.model||'';
-        рекомендации();
-        найти('.pr-model').focus();
+        фильтры.query=найти('.pr-query').value=b.dataset.model||'';
+        if (b.matches('.pr-reset')) {
+          фильтры.filter=найти('.pr-filter').value='all';
+          сортировка=найти('.pr-sort').value='rank'; направление=1;
+          найти('.pr-period').value='30m';
+          if (данные.period!=='30m') загрузить();
+        }
+        список();
+        найти('.pr-query').focus();
       }
       if (b.matches('.pr-sharing')) данные.sharing?отправить('sharing',{enabled:false}):согласие();
       if (b.matches('.pr-report')) отчёт(b.dataset);

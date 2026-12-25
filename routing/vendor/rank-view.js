@@ -22,6 +22,29 @@
   const count = value => Number.isFinite(value) ? Math.max(0, value) : 0;
   const modelList = value => Array.isArray(value) ? value.filter(x => typeof x === 'string' && x.length) : [];
 
+  function rated(r) {
+    return r.source==='league' && Number.isFinite(r.rate) && r.members>=3
+      && r.status!=='sparse' && r.success+r.failure>=20;
+  }
+  function measuredHere(r) {
+    return r.source==='local' && Number.isFinite(r.rate) && r.success+r.failure>=20;
+  }
+  function modelGroup(r) {
+    if (rated(r)) return 0;
+    if (measuredHere(r)) return 1;
+    return r.source==='catalog' ? 3 : 2;
+  }
+  // The featured pair stays first so the rate and history have a clear owner.
+  function modelListForCard(row) {
+    const featured = row.pairs.find(p=>p.model===row.model);
+    const visible = featured && featured.source!=='catalog' ? [featured] : [];
+    for (const p of row.pairs) {
+      if (visible.length===3) break;
+      if (p!==featured && p.success>0 && (rated(p) || measuredHere(p)) && p.source===row.source) visible.push(p);
+    }
+    return { visible, more:row.pairs.filter(p=>!visible.includes(p)) };
+  }
+
   function comparePair(a, b) {
     // A confirmed outage must remain visible even if the provider also lists
     // unmeasured models. Otherwise the catalog entry hides the outage.
@@ -117,12 +140,12 @@
         const status = STATUSES.has(metrics.status) ? metrics.status : 'unknown';
         const view = { ...metrics, status, mark, report, source: pair ? 'league' : local ? 'local' : 'catalog' };
         return { view, local };
-      }).sort((a, b) => comparePair(a.view, b.view));
+      }).sort((a, b) => modelGroup(a.view)-modelGroup(b.view) || comparePair(a.view, b.view));
       const pairs = eligible.length ? ranked.map(x => x.view) : [];
       const matches = ranked.map(({ view, local }) => {
         const { mark, report, model } = view;
         const last = usableReportTime(report);
-        const connect = !closed && access === 'none' && view.status === 'stable' && count(report?.success) >= 3
+        const connect = !closed && rated(view) && access === 'none' && view.status === 'stable' && count(report?.success) >= 3
           && fresh(last, now - 7 * 86400000) && last <= now && !report.closed
           && typeof mark?.up !== 'boolean' && REGISTRATION.has(mark?.registration)
           && ['open', 'invite', 'paid'].includes(mark.registration);
@@ -141,12 +164,12 @@
       const bReady = b.access === 'ready' && b.status === 'stable' ? 1 : 0;
       return bReady - aReady || comparePair(a, b) || a.label.localeCompare(b.label);
     });
-    const best = rows.find(row => row.access === 'ready' && row.status === 'stable') || null;
+    const best = rows.find(row => rated(row) && row.access === 'ready' && row.status === 'stable') || null;
     const backup = best ? alternatives.filter(row => row.provider !== best.provider && row.model === best.model
-      && row.access === 'ready' && row.status === 'stable').sort(comparePair)[0] || null : null;
+      && rated(row) && row.access === 'ready' && row.status === 'stable').sort(comparePair)[0] || null : null;
     const connectRow = alternatives.filter(row => row.connect).sort(comparePair)[0] || null;
     return { rows, best, backup, connect: connectRow, models: Array.from(modelSet).sort((a, b) => a.localeCompare(b)) };
   }
 
-  return { build };
+  return { build, rated, measuredHere, modelListForCard };
 });

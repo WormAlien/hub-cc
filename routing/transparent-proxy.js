@@ -51555,7 +51555,7 @@ if (req.method === 'POST' && req.url === '/__switch/api/custom/scan')           
             // вкладкой «Свои прокси»: её `proxies-tab.js` и `.css` попали в исключение не
             // сразу, и сделанное в них было не проверить перезагрузкой. Дописывая вкладку
             // с внешними файлами - дописывай сюда её префикс.
-            const FRESH_PREFIXES = ['models-tab', 'api-gateway-tab', 'model-publication', 'model-test', 'proxies-tab', 'media-tab', 'google-tab', 'gemini-tab', 'a6api-tab', 'local-llm-tab'];
+            const FRESH_PREFIXES = ['models-tab', 'api-gateway-tab', 'model-publication', 'model-test', 'proxies-tab', 'media-tab', 'google-tab', 'gemini-tab', 'a6api-tab', 'local-llm-tab', 'rank-view', 'provider-rank', 'hub-updates'];
             const name = parts[parts.length - 1];
             const fresh = FRESH_PREFIXES.some(p => name.startsWith(p));
             res.writeHead(200, {
